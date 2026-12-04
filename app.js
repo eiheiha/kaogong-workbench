@@ -201,7 +201,7 @@ function buildPlan(){
  if(cur)free.push(cur);
  free.forEach(function(b){b.used=b.start});
  var assigned=[],overflow=[],prefs=ST.prefs||defaultPrefs();
- tasks.forEach(function(task){var c=task.custom;if(c){for(var i=0;i<free.length;i++){var b=free[i];if(c.start>=b.start&&c.start<c.end){assigned.push({task:task,block:i,start:c.start,end:c.start+task.est});b.used=Math.max(b.used,c.start+task.est);return}}}});
+ tasks.forEach(function(task){var c=task.custom;if(c){var ci=0;for(var i=0;i<free.length;i++){if(c.start>=free[i].start)ci=i}var cb=free[ci],cs=Math.max(cb.start,Math.min(c.start,cb.end-task.est));assigned.push({task:task,block:ci,start:cs,end:cs+task.est});cb.used=Math.max(cb.used,cs+task.est)}});
  function place(list,onlyPref){
   list.forEach(function(task){
    if(assigned.some(function(a){return a.task.key===task.key}))return;
@@ -225,7 +225,7 @@ function scheduleSheet(){
  var f=(ST.schedule&&ST.schedule.fixed)||defaultSchedule().fixed;
  var h='<h2>编辑固定时间</h2><div class="note">这些时段不会被安排学习任务；其余时间按 10 分钟切成学习块。</div>';
  f.forEach(function(x,i){h+='<div class="grid3" style="gap:6px;margin-top:10px;align-items:end;"><div class="field" style="margin:0;"><label>事项</label><input id="fx-l-'+i+'" value="'+esc(x.label)+'"></div><div class="field" style="margin:0;"><label>开始</label><input id="fx-s-'+i+'" type="time" value="'+esc(x.start)+'"></div><div class="field" style="margin:0;"><label>结束</label><input id="fx-e-'+i+'" type="time" value="'+esc(x.end)+'"></div></div><button class="toggle" data-act="del-fixed" data-i="'+i+'">删除这段</button>'});
- h+='<button class="btn wide" data-act="add-fixed" style="margin-top:12px;">+ 加一段固定时间</button><button class="btn wide" data-act="prefs-sheet" style="margin-top:6px;">设置时段偏好</button><button class="btn wide" data-act="ai-import-sheet" style="margin-top:6px;">导入 AI 时间表</button><button class="btn primary wide" data-act="save-schedule">保存</button>';
+ h+='<button class="btn wide" data-act="add-fixed" style="margin-top:12px;">+ 加一段固定时间</button><button class="btn wide" data-act="fixed-ai-sheet" style="margin-top:6px;">AI 导入固定时间</button><button class="btn wide" data-act="prefs-sheet" style="margin-top:6px;">设置时段偏好</button><button class="btn wide" data-act="ai-import-sheet" style="margin-top:6px;">导入 AI 今日任务</button><button class="btn primary wide" data-act="save-schedule">保存</button>';
  showSheet(h);
 }
 function addFixed(){var f=(ST.schedule&&ST.schedule.fixed)||defaultSchedule().fixed;f.push({id:uid(),label:'固定事项',start:'12:00',end:'13:00'});ST.schedule=ST.schedule||{};ST.schedule.fixed=f;save();scheduleSheet()}
@@ -248,57 +248,41 @@ function togglePref(slot,ty){var p=ST.prefs||defaultPrefs(),arr=p[slot]||[],ix=a
 function aiImportSheet(){
  showSheet('<h2>导入 AI 时间表</h2><div class="note">把别的 AI 生成的时间表粘进来，每行一个任务，如：<br>08:00-09:30 资料分析限时训练<br>19:30 网课第7讲 45分钟</div><div class="field" style="margin-top:12px;"><textarea id="ai-plan-text" style="min-height:110px" placeholder="08:00-09:30 资料分析限时训练"></textarea></div><button class="btn primary wide" data-act="ai-import-apply">解析并替换今日安排</button>');
 }
+function parseRange(line){
+ var str=String(line||'').trim().replace(/^\s*[-•*)·]+/,'').replace(/^\d+[.．、)]\s*/,'');
+ var m=str.match(/(\d{1,2}):(\d{2})\s*[-–—~至到]+\s*(\d{1,2}):(\d{2})/),st,en,label;
+ if(m){st=(parseInt(m[1],10)*60+parseInt(m[2],10));en=(parseInt(m[3],10)*60+parseInt(m[4],10));label=str.replace(/^\s*\d{1,2}:\d{2}\s*[-–—~至到]+\s*\d{1,2}:\d{2}\s*/,'')}
+ else{
+  var one=str.match(/(\d{1,2}):(\d{2})/);if(!one)return null;
+  st=(parseInt(one[1],10)*60+parseInt(one[2],10));
+  var dm=str.match(/(\d+)\s*分钟/);en=st+(dm?parseInt(dm[1],10):30);
+  label=str.replace(/^\s*\d{1,2}:\d{2}\s*/,'');
+ }
+ label=label.replace(/^\s*[-•*:]\s*/,'').replace(/[（(]\s*\d+\s*分钟\s*[)）]/g,'').trim();
+ return {st:st,en:en,label:label||'任务'};
+}
 function aiImportApply(){
  var txt=document.getElementById('ai-plan-text').value,pd=planData(),out=[];
  String(txt).split(/[\n\r]+/).forEach(function(line){
-  var mm=String(line).match(/(\d{1,2}):(\d{2})\s*[-–—~至]?\s*(\d{1,2})?:?(\d{2})?/);
-  if(!mm)return;
-  var st=(parseInt(mm[1],10)*60+parseInt(mm[2],10));
-  var en=mm[3]?parseInt(mm[3],10)*60+(parseInt(mm[4]||0,10)):null;
-  var label=String(line).replace(/^\s*\d{1,2}:\d{2}\s*[-–—~至]?\s*(\d{1,2}:?\d{2})?\s*/,'').trim();
-  var em=label.match(/(\d+)\s*分钟/),est=em?parseInt(em[1],10):(en?en-st:30);
-  if(!label)return;
-  out.push({key:'ai'+uid(),label:label,est:Math.max(5,est),start:st,type:typeOfTask(label)});
+  var r=parseRange(line);if(!r)return;
+  var est=r.en>r.st?r.en-r.st:30;
+  out.push({key:'ai'+uid(),label:r.label,est:est,start:r.st,type:typeOfTask(r.label)});
  });
- if(!out.length){toast('没识别到任务，请按示例格式写');return}
- pd.custom=out;save();hideSheet();toast('已导入 '+out.length+' 项');go('work');
+ if(!out.length){toast('没识别到任务，请按 08:00-09:30 任务 的格式写');return}
+ pd.custom=out;save();hideSheet();toast('已导入 '+out.length+' 项任务');go('work');
 }
-var THRESH={'言语理解':60,'判断推理':60,'资料分析':90,'数量':90,'常识':40,'政治理论':40};
-function limitOf(m){return THRESH[m]||60}
-function timerSheet(){
- var mods=['言语理解','判断推理','资料分析','数量','常识','政治理论'];
- showSheet('<h2>限时训练</h2><div class="note">按模块预设单题阈值；超时会自动标记，可一键记成错题。</div><div class="field" style="margin-top:12px;"><label>模块</label><select id="tm-mod">'+mods.map(function(x){return '<option>'+x+'</option>'}).join('')+'</select></div><div class="grid2"><div class="field"><label>题量</label><input id="tm-count" type="number" value="10"></div><div class="field"><label>单题秒数</label><input id="tm-limit" type="number" value="60"></div></div><button class="btn primary wide" data-act="timer-start">开始计时</button>');
+function fixedAiSheet(){
+ showSheet('<h2>AI 导入固定时间</h2><div class="note">把 AI 生成的时间表粘进来，每行如 <br>23:00-06:30 睡觉<br>12:00-13:00 午饭<br>跨午夜的时间会自动拆成两段。会替换现有固定时间。</div><div class="field" style="margin-top:12px;"><textarea id="fixed-ai-text" style="min-height:130px" placeholder="23:00-06:30 睡觉"></textarea></div><button class="btn primary wide" data-act="fixed-ai-apply">解析并替换固定时间</button>');
 }
-function startTimer(){
- var mod=document.getElementById('tm-mod').value,cnt=Math.max(1,num(document.getElementById('tm-count').value)||10),lim=Math.max(5,num(document.getElementById('tm-limit').value)||limitOf(mod));
- var tk='tm'+Date.now(),now=new Date(),sm=Math.floor((now.getHours()*60+now.getMinutes())/10)*10,pd=planData();
- pd.custom=pd.custom||[];pd.custom.push({key:tk,label:mod+' 限时训练',est:Math.ceil(cnt*lim/60),start:sm,type:'focus'});
- UI.timer={mod:mod,count:cnt,limit:lim,idx:1,records:[],t0:Date.now(),interval:null,key:tk};save();
- document.getElementById('tm-mod').addEventListener('change',function(){document.getElementById('tm-limit').value=limitOf(this.value)});
- showTimer();
-}
-function showTimer(){
- var tm=UI.timer;if(!tm)return;
- showSheet('<h2>限时训练</h2><div class="note teal" style="margin-bottom:12px;">'+esc(tm.mod)+' · 第 '+tm.idx+' / '+tm.count+' 题 · 阈值 '+tm.limit+' 秒</div><div style="text-align:center;padding:16px 0;"><div id="timer-elapsed" style="font-size:34px;font-weight:600;">0</div><div class="tiny muted">已用秒数</div></div><button class="btn primary wide" data-act="timer-next">完成本题，下一题</button><button class="btn wide" data-act="timer-finish">提前结束</button>');
- if(tm.interval)clearInterval(tm.interval);
- tm.interval=setInterval(function(){var el=document.getElementById('timer-elapsed');if(el)el.textContent=Math.round((Date.now()-tm.t0)/1000)},250);
-}
-function timerNext(){
- var tm=UI.timer;if(!tm)return;
- var sec=Math.round((Date.now()-tm.t0)/1000);
- tm.records.push({no:tm.idx,sec:sec,over:sec>tm.limit});
- tm.idx++;
- if(tm.idx>tm.count)finishTimer();else{tm.t0=Date.now();showTimer()}
-}
-function finishTimer(){
- var tm=UI.timer;if(!tm)return;if(tm.interval){clearInterval(tm.interval);tm.interval=null}
- var pd=planData(),used=Math.max(1,Math.round(tm.records.reduce(function(a,b){return a+b.sec},0)/60));
- if(tm.key){pd.actual=pd.actual||{};pd.actual[tm.key]=used;save()}
- var over=tm.records.filter(function(x){return x.over}).length;
- var h='<h2>训练结束</h2><div class="note teal" style="margin-bottom:12px;">共 '+tm.records.length+' 题 · 超时 '+over+' 题 · 平均 '+Math.round(tm.records.reduce(function(a,b){return a+b.sec},0)/Math.max(1,tm.records.length))+' 秒</div>';
- tm.records.forEach(function(r){h+='<div class="row" style="padding:6px 0;border-top:.5px solid #EFEFE9;"><span class="grow">第 '+r.no+' 题</span><span class="pill '+(r.over?'red':'teal')+'">'+r.sec+' 秒'+(r.over?' · 超时':'')+'</span></div>'});
- h+='<button class="btn wide" data-act="timer-to-mistake" style="margin-top:12px;">把超时题记成错题</button><button class="btn wide" data-act="timer-to-note">记一条知识点</button><button class="btn wide" data-act="timer-close">关闭</button>';
- showSheet(h);
+function fixedAiApply(){
+ var txt=document.getElementById('fixed-ai-text').value,out=[];
+ String(txt).split(/[\n\r]+/).forEach(function(line){
+  var r=parseRange(line);if(!r)return;
+  if(r.en>r.st)out.push({id:uid(),label:r.label,start:fmtMin(r.st),end:fmtMin(r.en)});
+  else{out.push({id:uid(),label:r.label,start:fmtMin(r.st),end:'24:00'});out.push({id:uid(),label:r.label,start:'00:00',end:fmtMin(r.en)})}
+ });
+ if(!out.length){toast('没识别到时间段');return}
+ ST.schedule=ST.schedule||{};ST.schedule.fixed=out;save();hideSheet();toast('已生成 '+out.length+' 段固定时间');go('work');
 }
 function findPlanItem(key){
  var plan=buildPlan(),it=null;plan.assigned.forEach(function(a){if(a.task.key===key)it=a.task});return it;
@@ -506,7 +490,7 @@ function renderMe(){
  h+='<div class="card"><div class="head" style="margin-bottom:6px"><h2>70 / 75 / 80 分档标准</h2><button class="btn sm" data-act="tier-sheet">编辑</button></div><div class="tiny muted">记卷时选档自动预填计划正确数、用时和正确率。政治+常识合计 15 分钟。</div>'+['70','75','80'].map(function(k){var t=ST.tiers[k]||{};return '<div class="row"><span class="pill gray">'+k+' 档</span><span class="grow tiny muted">'+XC.map(function(m){return m.name.slice(0,2)+' '+(t[m.key]?t[m.key].c:'—')+'/'+m.total}).join('　')+'</span></div>'}).join('')+'</div>';
  h+='<div class="card"><h2 style="margin-bottom:9px">数据管理</h2><div class="note blue" style="margin-bottom:10px">数据只存在这台手机的浏览器里。换手机或清理浏览器前，先导出备份（含错题图片）。</div><button class="qa" data-act="export"><span class="ico" style="background:var(--bluebg);color:var(--blue)">出</span><span>导出备份 JSON</span></button><button class="qa" data-act="import"><span class="ico" style="background:var(--purplebg);color:var(--purple)">入</span><span>导入备份</span></button><input type="file" id="import-file" accept="application/json" style="display:none"><button class="btn danger wide" data-act="clear-all">清空全部数据</button></div>';
  h+='<div class="card"><h2 style="margin-bottom:8px;">像 APP 一样全屏</h2><div class="note blue">用手机 Chrome 打开这个地址 → 右上角菜单 → 「添加到主屏幕」或「安装应用」，然后从桌面图标打开，就没有浏览器工具栏了。WorkBuddy 内置浏览器里点安装可能不生效。</div></div>';
- h+='<div class="small muted" style="text-align:center;padding:8px 0 20px">考公工作台 · 本地离线版 v9</div>';
+ h+='<div class="small muted" style="text-align:center;padding:8px 0 20px">考公工作台 · 本地离线版 v10</div>';
  document.getElementById('page-me').innerHTML=h;
 }
 
@@ -759,10 +743,12 @@ document.addEventListener('click',function(e){
 else if(a==='schedule-sheet'){scheduleSheet()}
  else if(a==='save-schedule'){saveSchedule()}
  else if(a==='add-fixed'){addFixed()}
- else if(a==='del-fixed'){delFixed(v)}
+ else if(a==='del-fixed'){delFixed(el.getAttribute('data-i'))}
  else if(a==='prefs-sheet'){prefsSheet()}
  else if(a==='toggle-pref'){togglePref(el.getAttribute('data-slot'),v)}
  else if(a==='save-prefs'){ST.prefs=ST.prefs||defaultPrefs();save();hideSheet();toast('偏好已保存');renderWork()}
+ else if(a==='fixed-ai-sheet'){fixedAiSheet()}
+ else if(a==='fixed-ai-apply'){fixedAiApply()}
  else if(a==='ai-import-sheet'){aiImportSheet()}
  else if(a==='ai-import-apply'){aiImportApply()}
  else if(a==='reroll-plan'){toast('已按偏好重排');renderWork()}
