@@ -584,8 +584,27 @@ function pdfGenerate(){
  var jobs=qs.map(function(qb,i){var ab=as[i]||null;return Promise.all([renderPdfCrop(imp.qDoc,qb.page,qb,Math.min(1.5,340/imp.qDoc.getPage(1).then?1:1)),ab?renderPdfCrop(imp.aDoc,ab.page,ab,Math.min(1.5,340/imp.aDoc.getPage(1).then?1:1)):Promise.resolve('')]).then(function(r){var id=uid(),qNo=String(start+i),m={id:id,examType:'xingce',sourceType:'PDF 导入',sourceName:imp.qName,sourceDetail:'PDF 第'+qb.page+'页',module:module,subModule:'',qNo:qNo,content:'（PDF 框选题）',answer:'（见解析图）',answerImgId:r[1]?'ans-'+id:'',category:'',reasonCode:'',reasonDetail:'',fixMethod:'',concrete:'',baseDate:today(),due:today(),srs:{due:today(),interval:0,reps:0,lapses:0},rounds:[],imgId:'img-'+id,review5:{},createdAt:Date.now()};return idbPut(m.imgId,r[0]).then(function(){return idbPut(m.answerImgId,r[1])}).then(function(){ST.mistakes.push(m)})})});
  Promise.all(jobs).then(function(){save();hideSheet();toast('已生成 '+qs.length+' 道错题');go('mistakes')}).catch(function(err){toast('生成失败：'+(err&&err.message||''))});
 }
+function packImportSheet(){
+ var inp=document.createElement('input');inp.type='file';inp.accept='.json,.txt,application/json';inp.style.display='none';
+ document.body.appendChild(inp);
+ inp.addEventListener('change',function(){
+  var f=inp.files[0];if(!f)return;var r=new FileReader();
+  r.onload=function(){var pack;try{pack=JSON.parse(r.result)}catch(err){toast('文件解析失败');return}
+   var items=pack&&pack.items;if(!items||!items.length){toast('框选包里没有条目');return}
+   toast('正在导入 '+items.length+' 道题…');
+   Promise.all(items.map(function(it){
+    var id=uid(),img=it.img||'',aimg=it.answerImg||'';
+    var m={id:id,examType:'xingce',sourceType:it.sourceType||'PDF 导入',sourceName:it.sourceName||'',sourceDetail:it.sourceDetail||'',module:it.module||'言语理解',subModule:'',qNo:it.qNo||'',content:it.content||'',answer:it.answer||'',category:it.category||'',reasonCode:it.reasonCode||'',reasonDetail:it.reasonDetail||'',fixMethod:it.fixMethod||'',concrete:it.concrete||'',baseDate:today(),due:today(),srs:{due:today(),interval:0,reps:0,lapses:0},rounds:[],imgId:img?'img-'+id:'',answerImgId:aimg?'ans-'+id:'',review5:{},createdAt:Date.now()};
+    var p1=img?idbPut(m.imgId,img):Promise.resolve(),p2=aimg?idbPut(m.answerImgId,aimg):Promise.resolve();
+    return Promise.all([p1,p2]).then(function(){ST.mistakes.push(m)}).catch(function(){ST.mistakes.push(m)});
+   })).then(function(){save();hideSheet();toast('已导入 '+items.length+' 道错题');go('mistakes')});
+  };
+  r.readAsText(f);
+ });
+ inp.click();
+}
 function renderMistakes(){
- var h='<div class="head"><h1>错题本</h1><div><button class="btn sm" data-act="ms-new" data-type="mistake">里程碑</button> <button class="btn sm" data-act="pdf-import-sheet">PDF 框选</button> <button class="btn primary sm" data-act="new-mistake">+ 记一道</button></div></div>';
+ var h='<div class="head"><h1>错题本</h1><div><button class="btn sm" data-act="ms-new" data-type="mistake">里程碑</button> <button class="btn sm" data-act="pack-import">导入框选包</button> <button class="btn sm" data-act="pdf-import-sheet">PDF 框选</button> <button class="btn primary sm" data-act="new-mistake">+ 记一道</button></div></div>';
  h+='<div class="chips"><button class="chip '+(UI.mistakeFilter==='全部'?'on':'')+'" data-act="mistake-filter" data-v="全部">全部来源</button>'+SRC_TYPES.map(function(s){return '<button class="chip '+(UI.mistakeFilter===s?'on':'')+'" data-act="mistake-filter" data-v="'+s+'">'+s+'</button>'}).join('')+'</div>';
  var list=ST.mistakes.filter(function(x){return UI.mistakeFilter==='全部'||x.sourceType===UI.mistakeFilter});
  if(!list.length){h+='<div class="card"><div class="empty">还没有错题。教材、APP、网课里的错题都能记，录入后自动生成闪卡并按间隔安排复习。</div></div>'}
@@ -615,7 +634,7 @@ function renderMe(){
  h+='<div class="card"><div class="head" style="margin-bottom:6px"><h2>70 / 75 / 80 分档标准</h2><button class="btn sm" data-act="tier-sheet">编辑</button></div><div class="tiny muted">记卷时选档自动预填计划正确数、用时和正确率。政治+常识合计 15 分钟。</div>'+['70','75','80'].map(function(k){var t=ST.tiers[k]||{};return '<div class="row"><span class="pill gray">'+k+' 档</span><span class="grow tiny muted">'+XC.map(function(m){return m.name.slice(0,2)+' '+(t[m.key]?t[m.key].c:'—')+'/'+m.total}).join('　')+'</span></div>'}).join('')+'</div>';
  h+='<div class="card"><h2 style="margin-bottom:9px">数据管理</h2><div class="note blue" style="margin-bottom:10px">数据只存在这台手机的浏览器里。换手机或清理浏览器前，先导出备份（含错题图片）。</div><button class="qa" data-act="export"><span class="ico" style="background:var(--bluebg);color:var(--blue)">出</span><span>导出备份 JSON</span></button><button class="qa" data-act="import"><span class="ico" style="background:var(--purplebg);color:var(--purple)">入</span><span>导入备份</span></button><input type="file" id="import-file" accept="application/json" style="display:none"><button class="btn danger wide" data-act="clear-all">清空全部数据</button></div>';
  h+='<div class="card"><h2 style="margin-bottom:8px;">像 APP 一样全屏</h2><div class="note blue">用手机 Chrome 打开这个地址 → 右上角菜单 → 「添加到主屏幕」或「安装应用」，然后从桌面图标打开，就没有浏览器工具栏了。WorkBuddy 内置浏览器里点安装可能不生效。</div></div>';
- h+='<div class="small muted" style="text-align:center;padding:8px 0 20px">考公工作台 · 本地离线版 v11</div>';
+ h+='<div class="small muted" style="text-align:center;padding:8px 0 20px">考公工作台 · 本地离线版 v12</div>';
  document.getElementById('page-me').innerHTML=h;
 }
 
@@ -934,6 +953,7 @@ else if(a==='schemes-sheet'){schemesSheet()}
  else if(a==='ana-src'){UI.source=v;UI.anaPaper='';renderAnalysis()}
  else if(a==='toggle-sub-ana'){UI.subAna[v]=!UI.subAna[v];renderAnalysis()}
  else if(a==='mistake-filter'){UI.mistakeFilter=v;renderMistakes()}
+ else if(a==='pack-import'){packImportSheet()}
  else if(a==='pdf-import-sheet'){pdfImportSheet()}
  else if(a==='pdf-page'){var w2=el.getAttribute('data-which');renderPdfSide(w2,UI.pdfImp[w2+'Page']+parseInt(el.getAttribute('data-d'),10))}
  else if(a==='pdf-generate'){pdfGenerate()}

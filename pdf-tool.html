@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>考公工作台 · 电脑端 PDF 框选</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:#F7F7F3;color:#2C2C2A;font-size:14px}
+header{background:#fff;border-bottom:1px solid #E8E8E2;padding:14px 22px;display:flex;justify-content:space-between;align-items:center}
+h1{font-size:17px;margin:0;font-weight:600}header .small{color:#888780;font-size:12px}
+.wrap{max-width:1280px;margin:0 auto;padding:18px}
+.card{background:#fff;border:1px solid #E8E8E2;border-radius:12px;padding:16px;margin-bottom:14px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px}
+.field{margin-bottom:10px}.field label{display:block;font-size:12px;color:#5F5E5A;margin-bottom:4px}
+input,select,textarea,button{font-family:inherit;font-size:13px}
+input,select,textarea{width:100%;border:1px solid #D3D1C7;border-radius:8px;padding:7px 9px;background:#fff;color:#2C2C2A}
+textarea{resize:vertical;min-height:52px}
+button{border:1px solid #D3D1C7;border-radius:8px;background:#fff;padding:7px 12px;cursor:pointer}
+button.primary{background:#1D9E75;border-color:#1D9E75;color:#fff}
+button.danger{background:#FCEBEB;border-color:#F09595;color:#A32D2D}
+button:disabled{opacity:.45;cursor:not-allowed}
+.row{display:flex;gap:8px;align-items:center}
+.pdfbox{position:relative;border:1px solid #E8E8E2;border-radius:10px;overflow:hidden;background:#F1EFE8}
+.pdfbox canvas{display:block;width:100%}.pdfbox .base{height:auto}.pdfbox .over{position:absolute;left:0;top:0;touch-action:none}
+.tip{font-size:12px;color:#5F5E5A;background:#E6F1FB;border-radius:8px;padding:9px 11px;margin-bottom:12px}
+.item{border:1px solid #E8E8E2;border-radius:10px;padding:12px;margin-bottom:10px;background:#fff}
+.itemhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+.itemhead b{font-size:13px}.thumb{width:92px;height:92px;object-fit:contain;background:#F1EFE8;border-radius:8px}
+.small{font-size:12px}.muted{color:#888780}.boxrow{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+</style>
+</head>
+<body>
+<header><h1>考公工作台 · 电脑端 PDF 框选</h1><span class="small">框选后导出 JSON，发送到手机导入即可</span></header>
+<div class="wrap">
+<div class="card">
+<div class="tip">用法：分别上传题目 PDF 和答案 PDF → 在两侧页面上拖拽框选题目/解析 → 生成条目 → 填好字段 → 导出框选包。题号按框选顺序配对应答案。</div>
+<div class="grid3">
+<div class="field"><label>题目 PDF</label><input type="file" id="qfile" accept="application/pdf"></div>
+<div class="field"><label>答案 PDF</label><input type="file" id="afile" accept="application/pdf"></div>
+<div class="field"><label>默认模块</label><select id="module"></select></div>
+</div>
+<div class="grid3">
+<div class="field"><label>来源名称</label><input id="sourceName" placeholder="如 超格行测套卷一"></div>
+<div class="field"><label>来源位置</label><input id="sourceDetail" placeholder="如 p12"></div>
+<div class="field"><label>题号从</label><input id="startNo" type="number" value="1"></div>
+</div>
+<div class="grid3">
+<div class="field"><label>默认一级错因</label><select id="category"></select></div>
+<div class="field"><label>默认细分原因</label><select id="reasonCode"></select></div>
+<div class="field"><label>默认题目内容</label><input id="content" placeholder="可留空，导入后在 APP 补"></div>
+</div>
+<div class="grid3">
+<div class="field"><label>默认答案 / 解析</label><input id="answer" placeholder="可留空"></div>
+<div class="field"><label>默认具体原因</label><input id="reasonDetail"></div>
+<div class="field"><label>默认改正方法</label><input id="fixMethod"></div>
+</div>
+<div class="field"><label>默认具体实操</label><input id="concrete"></div>
+</div>
+
+<div class="grid2">
+<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px;"><b>题目 PDF</b><div class="row"><button onclick="pageStep('q',-1)">上一页</button><span id="qpage" class="small muted">—</span><button onclick="pageStep('q',1)">下一页</button></div></div><div class="pdfbox"><canvas id="qbase" class="base"></canvas><canvas id="qover" class="over"></canvas></div><div class="row" style="margin-top:8px;"><button onclick="clearBoxes('q')">清空框选</button><span id="qcount" class="small muted">已框 0 块</span></div></div>
+<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px;"><b>答案 PDF</b><div class="row"><button onclick="pageStep('a',-1)">上一页</button><span id="apage" class="small muted">—</span><button onclick="pageStep('a',1)">下一页</button></div></div><div class="pdfbox"><canvas id="abase" class="base"></canvas><canvas id="aover" class="over"></canvas></div><div class="row" style="margin-top:8px;"><button onclick="clearBoxes('a')">清空框选</button><span id="acount" class="small muted">已框 0 块</span></div></div>
+</div>
+
+<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:10px;"><b>条目列表</b><div class="row"><button id="genBtn" class="primary" onclick="generateItems()">生成条目</button><button id="exportBtn" onclick="exportPack()" disabled>导出框选包</button></div></div><div id="items"></div></div>
+</div>
+
+<script src="vendor/pdf.min.js"></script>
+<script>
+var CATS=['一、知识盲区类（不会，底层知识点没掌握）','二、审题理解类（会知识点，但读题踩坑）','三、计算操作失误类（知识点懂，题看懂，粗心出错）','四、做题策略和时间类（能力能做出来，受节奏影响丢分）'];
+var DICT=[
+ ['1.1','公式 / 口诀记混、记错、不会用','整理一页速记卡，每天晨读背诵；错题旁边附对应公式，同考点攒 5 道集中练'],
+ ['1.2','考点完全不熟悉，没学过该题型规律','回看超格基础课对应小节，听完立刻做 5 道同考点例题，补齐体系'],
+ ['1.3','词语、常识积累不足（言语成语、常识判断）','建立积累本，每日固定背诵 5 个成语 / 常识，滚动复习'],
+ ['1.4','规律识别失败（图推、类比找不到对应规律）','按规律分类刷题，做完总结特征图，建立特征图笔记'],
+ ['1.5','概念理解不清（定义、逻辑、资料统计术语）','摘抄术语定义，标注关键词，对比易混概念（如比重、平均数）'],
+ ['2.1','看错设问：选是 / 选非、不正确 / 符合、前提 / 结论','拿到题第一时间圈出设问词，选非题打 × 标记'],
+ ['2.2','漏看限定条件：时间、主体、范围、数量、单位','读题干同步圈画限定要素，资料题优先圈时间、主体'],
+ ['2.3','材料信息抓取错误：找错数据、找错文段重点','资料先看题干再回材料定位；言语先抓主题词，再看选项'],
+ ['2.4','题干理解偏差，主观脑补信息，过度解读','忠于原文，不额外加条件，选项信息必须在文段找到对应依据'],
+ ['2.5','选项陷阱识别不出（无关项、偷换概念、对比陷阱）','错题单独标注陷阱类型，每周集中复盘陷阱选项'],
+ ['3.1','基础计算错误：加减乘除、小数点、量级算错','计算不跳步，养成估算、反向验算习惯；每天 5 道速算练习'],
+ ['3.2','抄数错误：抄错题干数据、抄错选项数字','抄完数字回头核对一遍，草稿分区，一题一块草稿'],
+ ['3.3','步骤跳步，中间过程出错','难题关键步骤写出来，不心算硬扛'],
+ ['3.4','单位换算、同比环比、基期现期搞混（不是公式不会，是细节混淆）','题干圈出同比 / 环比，草稿标注基期、现期'],
+ ['3.5','涂卡失误（填错题号、串行）','做完一个模块统一涂卡，边涂边对照题号，不要全部做完再涂'],
+ ['4.1','耗时过长，会做但没时间做完，被迫蒙题','严格执行单题时间阈值，超过 1.5min 直接标记跳过'],
+ ['4.2','难题恋战，在单题纠结太久挤压后面简单题时间','建立取舍意识，优先保简单、高性价比题目'],
+ ['4.3','做题顺序不合理，优势模块没优先拿分','固定适合自己的做题顺序，模考全程沿用，不断微调'],
+ ['4.4','心态慌乱，紧张导致发挥失常','模考全真模拟，适应限时压力；遇到难题深呼吸，先跳过'],
+ ['4.5','蒙题侥幸（蒙对 / 蒙错，本身无解题思路）','蒙题题目标记，复盘时弄懂考点，后续不再靠蒙']
+];
+var XC=[
+ {key:'politics',name:'政治理论',total:20,subs:[]},
+ {key:'common',name:'常识',total:15,subs:[]},
+ {key:'verbal',name:'言语理解',total:30,subs:[{key:'logic',name:'逻辑填空',total:15},{key:'reading',name:'片段阅读',total:15}]},
+ {key:'math',name:'数量',total:10,subs:[]},
+ {key:'judge',name:'判断推理',total:35,subs:[{key:'graphic',name:'图形推理',total:10},{key:'definition',name:'定义判断',total:10},{key:'analogy',name:'类比推理',total:5},{key:'logicj',name:'逻辑判断',total:5},{key:'group',name:'一拖五',total:5}]},
+ {key:'data',name:'资料分析',total:20,subs:[]}
+];
+if(window.pdfjsLib)pdfjsLib.GlobalWorkerOptions.workerSrc='vendor/pdf.worker.min.js';
+var S={qDoc:null,aDoc:null,qPage:1,aPage:1,qBoxes:{},aBoxes:{},items:[],qScale:1,aScale:1};
+var $=function(id){return document.getElementById(id)};
+$('module').innerHTML=XC.map(function(m){return '<option>'+m.name+'</option>'}).join('');
+$('category').innerHTML=CATS.map(function(c,i){return '<option value="'+i+'">'+c+'</option>'}).join('');
+function fillReason(){var pre=String(parseInt($('category').value,10)+1);$('reasonCode').innerHTML=DICT.filter(function(x){return x[0][0]===pre}).map(function(x){return '<option value="'+x[0]+'">'+x[0]+' '+x[1]+'</option>'}).join('')}
+$('category').onchange=fillReason;fillReason();
+['q','a'].forEach(function(w){
+ $('qfile')&&0;
+ $(w==='q'?'qfile':'afile').addEventListener('change',function(e){var f=e.target.files[0];if(!f)return;f.arrayBuffer().then(function(ab){return pdfjsLib.getDocument({data:ab}).promise}).then(function(doc){S[w+'Doc']=doc;renderPage(w,1)}).catch(function(err){alert('PDF 读取失败：'+err.message)})});
+});
+function renderPage(w,n){var doc=S[w+'Doc'];if(!doc)return;n=Math.max(1,Math.min(doc.numPages,n));S[w+'Page']=n;$(w+'page').textContent=n+' / '+doc.numPages;doc.getPage(n).then(function(page){var base=$(w+'base'),v0=page.getViewport({scale:1}),scale=Math.min(2,620/v0.width),vp=page.getViewport({scale:scale});S[w+'Scale']=scale;base.width=Math.round(vp.width);base.height=Math.round(vp.height);page.render({canvasContext:base.getContext('2d'),viewport:vp}).then(function(){setupOverlay(w,base)})})}
+function pageStep(w,d){if(!S[w+'Doc'])return;renderPage(w,S[w+'Page']+d)}
+function setupOverlay(w,base){var ov=$(w+'over'),ctx=ov.getContext('2d'),key=w+'Boxes',boxes=S[key][S[w+'Page']]||(S[key][S[w+'Page']]=[]),drag=null;ov.width=base.width;ov.height=base.height;function draw(){ctx.clearRect(0,0,ov.width,ov.height);boxes.forEach(function(b,i){ctx.strokeStyle='#0F6E56';ctx.lineWidth=2;ctx.strokeRect(b.x,b.y,b.w,b.h);ctx.fillStyle='#0F6E56';ctx.font='14px sans-serif';ctx.fillText(String(i+1),b.x+4,b.y+17)});$(w+'count').textContent='已框 '+allBoxes(w).length+' 块'}function pt(e){var r=ov.getBoundingClientRect();return{x:(e.clientX-r.left)*ov.width/r.width,y:(e.clientY-r.top)*ov.height/r.height}}ov.onpointerdown=function(e){drag=pt(e);boxes.push({page:S[w+'Page'],x:drag.x,y:drag.y,w:1,h:1});draw();try{ov.setPointerCapture(e.pointerId)}catch(err){}};ov.onpointermove=function(e){if(!drag)return;var p=pt(e),b=boxes[boxes.length-1];b.x=Math.min(drag.x,p.x);b.y=Math.min(drag.y,p.y);b.w=Math.abs(p.x-drag.x);b.h=Math.abs(p.y-drag.y);draw()};ov.onpointerup=function(){drag=null};draw()}
+function allBoxes(w){var out=[];Object.keys(S[w+'Boxes']).sort(function(a,b){return a-b}).forEach(function(pg){S[w+'Boxes'][pg].forEach(function(b){out.push(Object.assign({},b,{page:parseInt(pg,10)}))})});return out}
+function clearBoxes(w){S[w+'Boxes']={};var ov=$(w+'over');ov.getContext('2d').clearRect(0,0,ov.width,ov.height);$(w+'count').textContent='已框 0 块'}
+function crop(doc,box,scale){return doc.getPage(box.page).then(function(page){var v0=page.getViewport({scale:1}),s=Math.min(2,620/v0.width),vp=page.getViewport({scale:s}),c=document.createElement('canvas');c.width=Math.round(vp.width);c.height=Math.round(vp.height);return page.render({canvasContext:c.getContext('2d'),viewport:vp}).then(function(){var out=document.createElement('canvas'),k=s/scale,sx=Math.round(box.x*k),sy=Math.round(box.y*k),sw=Math.max(1,Math.round(box.w*k)),sh=Math.max(1,Math.round(box.h*k));out.width=sw;out.height=sh;out.getContext('2d').drawImage(c,sx,sy,sw,sh,0,0,sw,sh);return out.toDataURL('image/jpeg',.85)})})}
+function generateItems(){
+ var qs=allBoxes('q'),as=allBoxes('a');if(!qs.length){alert('请先框选题目');return}
+ $('genBtn').disabled=true;$('genBtn').textContent='生成中…';
+ var start=parseInt($('startNo').value,10)||1;
+ Promise.all(qs.map(function(qb,i){return crop(S.qDoc,qb,S.qScale).then(function(qimg){var ab=as[i];return (ab&&S.aDoc?crop(S.aDoc,ab,S.aScale):Promise.resolve('')).then(function(aimg){return {qNo:String(start+i),module:$('module').value,sourceType:'PDF 导入',sourceName:$('sourceName').value.trim(),sourceDetail:$('sourceDetail').value.trim(),content:$('content').value.trim(),answer:$('answer').value.trim(),category:$('category').selectedOptions[0].text,reasonCode:$('reasonCode').value,reasonDetail:$('reasonDetail').value.trim(),fixMethod:$('fixMethod').value.trim(),concrete:$('concrete').value.trim(),img:qimg,answerImg:aimg,page:qb.page}})})})).then(function(items){S.items=items;renderItems();$('exportBtn').disabled=false;$('genBtn').disabled=false;$('genBtn').textContent='重新生成条目'})}
+function renderItems(){
+ $('items').innerHTML=S.items.map(function(it,i){return '<div class="item"><div class="itemhead"><b>第 '+esc(it.qNo)+' 题 · PDF 第 '+it.page+' 页</b><span class="small muted">'+(it.answerImg?'题目 + 解析图':'仅题目图')+'</span></div><div class="row"><img class="thumb" src="'+it.img+'"><div style="flex:1"><div class="grid3"><div class="field"><label>题号</label><input data-i="'+i+'" data-f="qNo" value="'+esc(it.qNo)+'"></div><div class="field"><label>模块</label><select data-i="'+i+'" data-f="module">'+XC.map(function(m){return '<option '+(m.name===it.module?'selected':'')+'>'+m.name+'</option>'}).join('')+'</select></div><div class="field"><label>来源名称</label><input data-i="'+i+'" data-f="sourceName" value="'+esc(it.sourceName)+'"></div></div></div></div><div class="grid2"><div class="field"><label>题目内容 / 关键词</label><input data-i="'+i+'" data-f="content" value="'+esc(it.content)+'"></div><div class="field"><label>答案 / 解析</label><input data-i="'+i+'" data-f="answer" value="'+esc(it.answer)+'"></div><div class="field"><label>一级错因</label><select data-i="'+i+'" data-f="category">'+CATS.map(function(c,j){return '<option value="'+j+'" '+(c===it.category?'selected':'')+'>'+c+'</option>'}).join('')+'</select></div><div class="field"><label>细分原因</label><input data-i="'+i+'" data-f="reasonCode" value="'+esc(it.reasonCode)+'"></div><div class="field"><label>具体原因</label><input data-i="'+i+'" data-f="reasonDetail" value="'+esc(it.reasonDetail)+'"></div><div class="field"><label>改正方法</label><input data-i="'+i+'" data-f="fixMethod" value="'+esc(it.fixMethod)+'"></div><div class="field"><label>具体实操</label><input data-i="'+i+'" data-f="concrete" value="'+esc(it.concrete)+'"></div></div></div>'}).join('');
+ Array.prototype.forEach.call(document.querySelectorAll('#items [data-f]'),function(el){el.onchange=function(){var i=parseInt(el.getAttribute('data-i'),10),f=el.getAttribute('data-f');S.items[i][f]=el.value}})
+}
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+function exportPack(){var pack={app:'kaogong-workbench',version:1,createdAt:new Date().toISOString(),items:S.items};var blob=new Blob([JSON.stringify(pack)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='考公错题框选包.json';a.click();setTimeout(function(){URL.revokeObjectURL(a.href)},1000)}
+</script>
+</body>
+</html>
