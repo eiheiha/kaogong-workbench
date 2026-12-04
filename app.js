@@ -194,7 +194,7 @@ function buildPlan(){
  ST.tasks.filter(function(x){return x.date===t}).forEach(function(x){push('t'+x.id,x.text,15)});
  ST.materials.forEach(function(m){var tp=(m.topics||[]).find(function(x){return x.status==='在看'});if(tp)push('m'+m.id,m.name+' · '+tp.name,20)});
  ST.courses.forEach(function(c){push('c'+c.id,c.name+' · 第'+(c.mainNext||1)+'讲',25)});
- (pd.custom||[]).forEach(function(c){tasks.push({key:c.key,label:c.label,est:c.est,type:c.type||'focus',custom:c})});
+ (pd.custom||[]).forEach(function(c){if(pd.removed[c.key])return;tasks.push({key:c.key,label:c.label,est:c.est,type:c.type||'focus',custom:c})});
  var fixed=(ST.schedule&&ST.schedule.fixed)||defaultSchedule().fixed;
  var free=[],cur=null;
  for(var m=0;m<1440;m+=10){var busy=fixed.some(function(f){return m>=minOf(f.start)&&m<minOf(f.end)});if(!busy){if(!cur)cur={start:m,end:m+10};else cur.end=m+10}else if(cur){free.push(cur);cur=null}}
@@ -225,7 +225,7 @@ function scheduleSheet(){
  var f=(ST.schedule&&ST.schedule.fixed)||defaultSchedule().fixed;
  var h='<h2>编辑固定时间</h2><div class="note">这些时段不会被安排学习任务；其余时间按 10 分钟切成学习块。</div>';
  f.forEach(function(x,i){h+='<div class="grid3" style="gap:6px;margin-top:10px;align-items:end;"><div class="field" style="margin:0;"><label>事项</label><input id="fx-l-'+i+'" value="'+esc(x.label)+'"></div><div class="field" style="margin:0;"><label>开始</label><input id="fx-s-'+i+'" type="time" value="'+esc(x.start)+'"></div><div class="field" style="margin:0;"><label>结束</label><input id="fx-e-'+i+'" type="time" value="'+esc(x.end)+'"></div></div><button class="toggle" data-act="del-fixed" data-i="'+i+'">删除这段</button>'});
- h+='<button class="btn wide" data-act="add-fixed" style="margin-top:12px;">+ 加一段固定时间</button><button class="btn wide" data-act="fixed-ai-sheet" style="margin-top:6px;">AI 导入固定时间</button><button class="btn wide" data-act="prefs-sheet" style="margin-top:6px;">设置时段偏好</button><button class="btn wide" data-act="ai-import-sheet" style="margin-top:6px;">导入 AI 今日任务</button><button class="btn primary wide" data-act="save-schedule">保存</button>';
+ h+='<button class="btn wide" data-act="add-fixed" style="margin-top:12px;">+ 加一段固定时间</button><button class="btn wide" data-act="fixed-ai-sheet" style="margin-top:6px;">AI 导入固定时间</button><button class="btn wide" data-act="prefs-sheet" style="margin-top:6px;">设置时段偏好</button><button class="btn wide" data-act="ai-import-sheet" style="margin-top:6px;">导入 AI 今日任务</button><button class="btn wide" data-act="restore-plan-items" style="margin-top:6px;">恢复今天跳过的任务</button><button class="btn primary wide" data-act="save-schedule">保存</button>';
  showSheet(h);
 }
 function addFixed(){var f=(ST.schedule&&ST.schedule.fixed)||defaultSchedule().fixed;f.push({id:uid(),label:'固定事项',start:'12:00',end:'13:00'});ST.schedule=ST.schedule||{};ST.schedule.fixed=f;save();scheduleSheet()}
@@ -289,7 +289,7 @@ function findPlanItem(key){
 }
 function planEdit(key){
  var it=findPlanItem(key);if(!it)return;var pd=planData();
- showSheet('<h2>编辑安排</h2><div class="note" style="margin-bottom:12px;">'+esc(it.label)+'</div><div class="field"><label>计划时长（分钟）</label><input id="pe-est" type="number" value="'+(pd.est[key]||it.est)+'"></div><button class="btn primary wide" data-act="plan-save" data-key="'+esc(key)+'">保存</button><button class="btn wide" data-act="plan-move" data-key="'+esc(key)+'">换到下一个时段</button><button class="btn danger wide" data-act="plan-remove" data-key="'+esc(key)+'">今天不安排这项</button>');
+ var isCus=(pd.custom||[]).some(function(c){return c.key===key});showSheet('<h2>编辑安排</h2><div class="note" style="margin-bottom:12px;">'+esc(it.label)+'</div><div class="field"><label>计划时长（分钟）</label><input id="pe-est" type="number" value="'+(pd.est[key]||it.est)+'"></div><button class="btn primary wide" data-act="plan-save" data-key="'+esc(key)+'">保存</button><button class="btn wide" data-act="plan-move" data-key="'+esc(key)+'">换到下一个时段</button><button class="btn danger wide" data-act="plan-remove" data-key="'+esc(key)+'">'+(isCus?'删除这项':'今天不安排这项')+'</button>');
 }
 function confirmActual(key){
  var t=today(),pd=planData(),it=findPlanItem(key);
@@ -741,6 +741,7 @@ document.addEventListener('click',function(e){
  else if(a==='timer-to-mistake'){var tm2=UI.timer;if(!tm2)return;tm2.records.filter(function(x){return x.over}).forEach(function(r){ST.mistakes.push({id:uid(),examType:'xingce',sourceType:'自由来源',sourceName:'限时训练',sourceDetail:'第'+r.no+'题',module:tm2.mod,subModule:'',qNo:String(r.no),content:'限时训练超时题',answer:'',category:'',reasonCode:'',reasonDetail:'',fixMethod:'',concrete:'',baseDate:today(),due:today(),srs:{due:today(),interval:0,reps:0,lapses:0},rounds:[],imgId:'',createdAt:Date.now()})});save();toast('超时题已记入错题本');hideSheet();go('mistakes')}
  else if(a==='timer-to-note'){var tm3=UI.timer;if(!tm3)return;noteForm(null,{type:'timer',id:'timer',label:tm3.mod+' 限时训练'})}
 else if(a==='schedule-sheet'){scheduleSheet()}
+ else if(a==='restore-plan-items'){var pd9=planData();pd9.removed={};save();toast('已恢复');renderWork()}
  else if(a==='save-schedule'){saveSchedule()}
  else if(a==='add-fixed'){addFixed()}
  else if(a==='del-fixed'){delFixed(el.getAttribute('data-i'))}
@@ -755,7 +756,7 @@ else if(a==='schedule-sheet'){scheduleSheet()}
  else if(a==='plan-edit'){planEdit(el.getAttribute('data-key'))}
  else if(a==='plan-save'){var pk=el.getAttribute('data-key'),pd1=planData(),ev=num(document.getElementById('pe-est').value);if(ev&&ev>0)pd1.est[pk]=Math.round(ev);save();hideSheet();renderWork();toast('已保存')}
  else if(a==='plan-move'){var pk2=el.getAttribute('data-key'),pd2=planData(),pb=buildPlan().free.length,old=pd2.assign[pk2];pd2.assign[pk2]=((old==null?-1:old)+1)%Math.max(1,pb);save();hideSheet();renderWork();toast('已换时段')}
- else if(a==='plan-remove'){var pk3=el.getAttribute('data-key'),pd3=planData();pd3.removed[pk3]=true;save();hideSheet();renderWork();toast('今天不安排这项')}
+ else if(a==='plan-remove'){var pk3=el.getAttribute('data-key'),pd3=planData(),ci=(pd3.custom||[]).findIndex(function(c){return c.key===pk3});if(ci>=0){pd3.custom.splice(ci,1);delete pd3.est[pk3];delete pd3.assign[pk3];delete pd3.removed[pk3];delete pd3.actual[pk3];toast('已删除这项')}else{pd3.removed[pk3]=true;toast('今天不安排这项')}save();hideSheet();renderWork()}
  else if(a==='plan-done'){confirmActual(el.getAttribute('data-key'))}
  else if(a==='confirm-actual'){var ak=UI.pendingKey,av=num(document.getElementById('pa-act').value),pd4=planData();if(ak){toggleDone(today(),ak);pd4.actual=pd4.actual||{};pd4.actual[ak]=av&&av>0?Math.round(av):0;save()}UI.pendingKey=null;hideSheet();renderWork()}
  else if(a==='toggle-task'){toggleDone(today(),v);renderWork()}
