@@ -5,17 +5,17 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>考公工作台 · 电脑端 PDF 框选</title>
 <style>
-*{box-sizing:border-box}html,body{height:100%}
-body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:#F7F7F3;color:#2C2C2A;font-size:14px;overflow:hidden}
-header{background:#fff;border-bottom:1px solid #E8E8E2;padding:13px 22px;display:flex;justify-content:space-between;align-items:center;flex:0 0 auto}
+*{box-sizing:border-box}html{height:100%}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:#F7F7F3;color:#2C2C2A;font-size:14px;min-height:100%;overflow:auto}
+header{background:#fff;border-bottom:1px solid #E8E8E2;padding:13px 22px;display:flex;justify-content:space-between;align-items:center;flex:0 0 auto;position:sticky;top:0;z-index:60}
 h1{font-size:17px;margin:0;font-weight:600}header .small{color:#888780;font-size:12px}
-.wrap{max-width:1860px;margin:0 auto;padding:12px 18px 14px;height:calc(100vh - 50px);display:flex;flex-direction:column;min-height:0}
+.wrap{max-width:1860px;margin:0 auto;padding:12px 18px 14px;height:auto;min-height:calc(100vh - 50px);display:flex;flex-direction:column}
 .topcard{flex:0 0 auto;margin-bottom:12px}
-.workbench{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.92fr) minmax(0,1.15fr);gap:12px;align-items:stretch;flex:1;min-height:0}
+.workbench{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.92fr) minmax(0,1.15fr);gap:12px;align-items:stretch;flex:1;min-height:calc(100vh - 210px)}
 .grid4{display:grid;grid-template-columns:1.15fr 1.15fr .7fr .55fr .7fr .95fr;gap:10px}
 .card{background:#fff;border:1px solid #E8E8E2;border-radius:12px;padding:14px;margin-bottom:14px}
 .workbench>.card{margin:0;min-height:0;display:flex;flex-direction:column}
-.workbench>.card>.stage{flex:1;min-height:0;display:block;overflow-y:auto;overflow-x:hidden}
+.workbench>.card>.stage{flex:none;min-height:0;display:block;overflow:visible}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 .grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px}
 .field{margin-bottom:8px}.field label{display:block;font-size:12px;color:#5F5E5A;margin-bottom:4px}
@@ -37,12 +37,16 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .stage .layer.appendon{outline:2px dashed #E59333;outline-offset:-4px}
 .box{position:absolute;border:2px solid #1D9E75;background:rgba(29,158,117,.07);border-radius:3px;line-height:1;pointer-events:auto;cursor:move}
 .box.cont{border-color:#378ADD;background:rgba(55,138,221,.08)}
-.box .rs{position:absolute;width:11px;height:11px;background:#fff;border:2px solid #1D9E75;border-radius:3px;pointer-events:auto}
+.box .rs{position:absolute;width:11px;height:11px;background:#fff;border:2px solid #1D9E75;border-radius:3px;pointer-events:auto;z-index:2}
 .box.cont .rs{border-color:#378ADD}
 .box .rs.nw{left:-6px;top:-6px;cursor:nwse-resize}
 .box .rs.ne{right:-6px;top:-6px;cursor:nesw-resize}
 .box .rs.sw{left:-6px;bottom:-6px;cursor:nesw-resize}
 .box .rs.se{right:-6px;bottom:-6px;cursor:nwse-resize}
+.box .rs.n,.box .rs.s{left:50%;transform:translateX(-50%);width:22px;height:10px;border-radius:5px}
+.box .rs.e,.box .rs.w{top:50%;transform:translateY(-50%);width:10px;height:22px;border-radius:5px}
+.box .rs.n{top:-6px;cursor:ns-resize}.box .rs.s{bottom:-6px;cursor:ns-resize}
+.box .rs.w{left:-6px;cursor:ew-resize}.box .rs.e{right:-6px;cursor:ew-resize}
 .box .num{position:absolute;left:-2px;top:-19px;background:#1D9E75;color:#fff;font-size:12px;line-height:18px;padding:0 6px;border-radius:4px 4px 4px 0;pointer-events:auto}
 .box.cont .num{background:#378ADD}
 .box .del{position:absolute;right:-9px;top:-9px;width:18px;height:18px;background:#E24B4A;color:#fff;border-radius:50%;font-size:13px;line-height:18px;text-align:center;cursor:pointer;pointer-events:auto}
@@ -51,7 +55,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .appendbar{display:flex;gap:10px;align-items:center;justify-content:space-between;background:#FFF1E4;border:1px solid #F0C49B;color:#8A4B16;border-radius:8px;padding:7px 11px;margin-top:10px;font-size:12px}
 .itemcard{display:flex;flex-direction:column;overflow:hidden}
 .itemcard .itemhead2{flex:0 0 auto;margin-bottom:8px}
-#items{min-height:0;overflow-y:auto;overflow-x:hidden;padding-right:4px}
+#items{flex:1;min-height:120px;overflow-y:auto;overflow-x:hidden;padding-right:4px}
 .item{border:1px solid #E8E8E2;border-radius:10px;padding:12px;margin-bottom:12px;background:#fff;cursor:default}
 .item.active{border-color:#1D9E75;box-shadow:0 0 0 2px rgba(29,158,117,.12)}
 .itemhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
@@ -105,6 +109,8 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .zoompan .layer:not(.zoomselect) *{pointer-events:none}
 .zoompan .box{border-width:3px}
 .zoompan .box .rs{width:16px;height:16px;border-width:3px}
+.zoompan .box .rs.n,.zoompan .box .rs.s{width:30px;height:14px;border-radius:7px}
+.zoompan .box .rs.e,.zoompan .box .rs.w{width:14px;height:30px;border-radius:7px}
 .zoompan .box .num{font-size:15px;line-height:24px}
 .zoombadge{position:absolute;left:12px;bottom:12px;background:rgba(0,0,0,.6);color:#fff;padding:6px 10px;border-radius:8px;font-size:12px;line-height:1.5;pointer-events:none}
 </style>
@@ -113,7 +119,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
 <header><h1>考公工作台 · 电脑端 PDF 框选</h1><span class="small">左边固定、右边滚动 · 跨页可续框拼接 · 导出 JSON 发手机导入</span></header>
 <div class="wrap">
 <div class="card topcard">
-<div class="tip">上传 PDF → 左栏拖矩形框一道题（可拖动、拖四角改大小、红 × 删除）→ 右边填错因 → 导出。跨页题 / 解析用条目里的「＋续框」翻页再框。想用手机里已有的套卷和知识点：先在 APP「我的 → 电脑端 PDF 框选工具」点「导出套卷+知识点给电脑」，再在这里导入。</div>
+<div class="tip">上传 PDF → 左栏拖矩形框一道题（可拖动、拖四角或四条边改大小、红 × 删除）→ 右边填错因 → 导出。跨页题 / 解析用条目里的「＋续框」翻页再框。想用手机里已有的套卷和知识点：先在 APP「我的 → 电脑端 PDF 框选工具」点「导出套卷+知识点给电脑」，再在这里导入。</div>
 <div class="grid4">
 <div class="field"><label>题目 PDF</label><input type="file" id="qfile" accept="application/pdf"></div>
 <div class="field"><label>答案 PDF（可选）</label><input type="file" id="afile" accept="application/pdf"></div>
@@ -311,7 +317,7 @@ function setupBoxes(w){
    setupBoxes(w);updateCount(w);
    Promise.all([rebuildImages('q'),rebuildImages('a')]).then(scheduleRender);
   };
-  ['nw','ne','sw','se'].forEach(function(k){var h=document.createElement('span');h.className='rs '+k;h.setAttribute('data-k',k);h.title='拖此角调整大小';d.appendChild(h)});
+  ['nw','ne','sw','se','n','s','e','w'].forEach(function(k){var h=document.createElement('span');h.className='rs '+k;h.setAttribute('data-k',k);h.title='拖这里调整大小';d.appendChild(h)});
   d.onpointerdown=function(e){
    if(e.target.classList.contains('del'))return;
    e.stopPropagation();e.preventDefault();
