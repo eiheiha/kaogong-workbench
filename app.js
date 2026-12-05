@@ -1571,6 +1571,7 @@ function packImportSheet(){
   var f=inp.files[0];if(!f)return;var r=new FileReader();
   r.onload=function(){var pack;try{pack=JSON.parse(r.result)}catch(err){toast('文件解析失败');return}
    var items=pack&&pack.items;if(!items||!items.length){toast('框选包里没有条目');return}
+   UI.incomingNotes=(pack.notes&&pack.notes.length)?pack.notes:null;
    toast('正在导入 '+items.length+' 道题…');
    applyPack(items);
   };
@@ -1589,12 +1590,14 @@ function applyPack(items){Promise.all(items.map(function(it){
       var key=String(t==null?'':t).trim().replace(/[：:。.\s]+$/g,'').replace(/\s+/g,' ');
       if(!key)return;
       var n=(ST.notes||[]).find(function(x){var xt=String((x&&x.term)||'').trim().replace(/[：:。.\s]+$/g,'').replace(/\s+/g,' ');return xt===key});
-      if(!n){n={id:uid(),term:key,meaning:'',example:'',module:mm.module||'言语理解',links:[],srs:{due:today(),interval:0,reps:0,lapses:0},rounds:[],createdAt:Date.now()};ST.notes.push(n)}
+      var fromPack=(UI.incomingNotes||[]).find(function(x){var xt=String((x&&x.term)||'').trim().replace(/[：:。.\s]+$/g,'').replace(/\s+/g,' ');return xt===key});
+      if(!n){n=Object.assign({id:uid(),term:key,module:mm.module||'言语理解',links:[],srs:{due:today(),interval:0,reps:0,lapses:0},rounds:[],createdAt:Date.now()},fromPack||{});ST.notes.push(n)}
+      else if(fromPack){Object.keys(fromPack).forEach(function(k){if(['id','links','srs','rounds','createdAt'].indexOf(k)<0)n[k]=fromPack[k]})}
       n.links=n.links||[];
       if(!n.links.some(function(l){return l&&l.type==='mistake'&&l.id===mm.id}))n.links.push({type:'mistake',id:mm.id});
      });
     });
-   })).then(function(){save();hideSheet();toast('已导入 '+items.length+' 道错题');go('mistakes')});}
+   })).then(function(){UI.incomingNotes=null;save();hideSheet();toast('已导入 '+items.length+' 道错题');go('mistakes')});}
 function sourceOfMistake(m){return String((m&&m.sourceName)||'').trim()||'未标来源'}
 function sourceOfNote(n){
  var lk=(n&&n.links)||[];
@@ -2308,6 +2311,17 @@ function wordCardHTML(n){
  h+='<div style="display:flex;gap:6px;margin-top:8px"><button class="btn sm" data-act="edit-note" data-id="'+n.id+'">编辑</button><button class="btn sm danger" data-act="del-note" data-id="'+n.id+'">删</button></div></div>';
  return h;
 }
+/* 按模块字段的通用渲染：数量/资料/判断/常识/政治知识点在手机上也能看到公式、方法等 */
+var NOTE_FIELD_LABELS={qtype:'题型/考点',formula:'核心公式',method:'解题思路',tips:'技巧/速算',pitfall:'易错点',condition:'适用条件',rule:'判定规则',point:'考点内容',memory:'记忆要点',source:'出处/时间',note:'自由补充',summary:'摘要',nuance:'侧重辨析',collocations:'常见搭配',context:'适用语境',confusables:'易混点',tone:'感情色彩',group:'分组',category:'分类'};
+var NOTE_EXTRA_KEYS=['qtype','formula','method','tips','pitfall','condition','rule','point','memory','source','note','nuance','context','tone','group','category'];
+function noteExtraFieldsHTML(n,skipWord){
+ var h='';
+ if(n.kind!=='word'||!skipWord){
+  NOTE_EXTRA_KEYS.forEach(function(k){var v=n[k];if(v)h+='<div class="tiny" style="margin-top:7px;line-height:1.6"><b>'+esc(NOTE_FIELD_LABELS[k]||k)+'</b>：'+esc(Array.isArray(v)?v.join('、'):v)+'</div>'});
+ }
+ ['collocations','confusables'].forEach(function(k){if(n[k]&&n[k].length&&(n.kind!=='word'||!skipWord))h+='<div class="tiny muted" style="margin-top:6px">'+esc(NOTE_FIELD_LABELS[k]||k)+'：'+esc(n[k].join('、'))+'</div>'});
+ return h;
+}
 function wordFlashDetail(n){
  if(n.kind!=='word')return '';
  var h='';
@@ -2325,6 +2339,8 @@ function syncNoteDraft(){
  UI.noteDraft.meaning=document.getElementById('nt-meaning').value.trim();
  UI.noteDraft.example=document.getElementById('nt-example').value.trim();
  UI.noteDraft.module=document.getElementById('nt-module').value;
+ var extra=['qtype','formula','method','tips','pitfall','condition','rule','point','memory','source','note'];
+ extra.forEach(function(k){var el=document.getElementById('nt-'+k);if(!el)return;var v=String(el.value||'').trim();if(v)UI.noteDraft[k]=v;else delete UI.noteDraft[k]});
 }
 function renderNoteSheet(){
  var d=UI.noteDraft,mods=XC.map(function(m){return m.name}).concat(SL.map(function(s){return s.name}));
@@ -2333,6 +2349,10 @@ function renderNoteSheet(){
  h+='<div class="field"><label>释义</label><textarea id="nt-meaning" style="min-height:54px" placeholder="含义、感情色彩、适用对象">'+esc(d.meaning)+'</textarea></div>';
  h+='<div class="field"><label>例句（保留题目语境最好）</label><textarea id="nt-example" style="min-height:54px">'+esc(d.example)+'</textarea></div>';
  h+='<div class="field"><label>所属模块</label><select id="nt-module">'+mods.map(function(x){return '<option '+(d.module===x?'selected':'')+'>'+x+'</option>'}).join('')+'</select></div>';
+ h+='<div class="divider"></div><div class="small muted" style="margin-bottom:7px;">按模块补充（数量填公式/方法，资料填公式/速算，判断填考点/规则，常识与政治填考点/记忆要点；没有就留空）</div>';
+ [['qtype','题型 / 考点'],['formula','核心公式'],['method','解题思路 / 方法'],['tips','技巧 / 速算'],['pitfall','易错点'],['condition','适用条件'],['rule','判定规则'],['point','考点内容'],['memory','记忆要点'],['source','出处 / 时间'],['note','自由补充']].forEach(function(p){
+  h+='<div class="field"><label>'+p[1]+'</label><textarea id="nt-'+p[0]+'" style="min-height:46px" placeholder="可留空">'+esc(d[p[0]]||'')+'</textarea></div>';
+ });
  h+='<div class="divider"></div><div class="small muted" style="margin-bottom:7px;">关联来源（可多个）</div>';
  if(!d.links.length)h+='<div class="tiny muted" style="padding:6px 0;">暂无，下面添加</div>';
  d.links.forEach(function(l,i){h+='<div class="row" style="padding:6px 0;border-top:.5px solid #EFEFE9;"><span class="grow tiny">'+esc(linkLabel(l))+'</span><button class="toggle" data-act="remove-note-link" data-i="'+i+'">移除</button></div>'});
@@ -2374,7 +2394,7 @@ function noteFlash(id,keepReveal){
   h+='<div class="card tight" style="text-align:center;"><div class="tiny muted">'+esc(n.module||'')+'</div><div style="font-size:22px;font-weight:600;margin:10px 0;">'+esc(n.term)+'</div><div class="tiny muted">先想含义和用法，再展开</div></div>';
   if(!UI.noteRevealed)h+='<div class="note" style="margin-bottom:10px;">回想释义和例句，再对照答案。</div><button class="btn primary wide" data-act="note-reveal" data-id="'+id+'">显示释义</button>';
   else{
-  h+='<div class="card tight"><div class="row" style="margin-bottom:6px;"><h3>释义 / 例句</h3><span class="toggle" data-act="note-hide" data-id="'+id+'">收起</span></div><div style="font-size:13px;line-height:1.6;">'+esc(n.meaning||'（没填释义）')+'</div>'+(n.example?'<div style="font-size:12px;line-height:1.6;margin-top:9px;color:var(--muted2)">例：'+esc(n.example)+'</div>':'')+wordFlashDetail(n)+'</div>';
+  h+='<div class="card tight"><div class="row" style="margin-bottom:6px;"><h3>释义 / 例句</h3><span class="toggle" data-act="note-hide" data-id="'+id+'">收起</span></div><div style="font-size:13px;line-height:1.6;">'+esc(n.meaning||'（没填释义）')+'</div>'+(n.example?'<div style="font-size:12px;line-height:1.6;margin-top:9px;color:var(--muted2)">例：'+esc(n.example)+'</div>':'')+noteExtraFieldsHTML(n,true)+wordFlashDetail(n)+'</div>';
   }
  }
  if(UI.noteRevealed){
