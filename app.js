@@ -45,7 +45,9 @@ var FORMULA_SNIPPETS={
  frac:'设总量 = （分母的最小公倍数）\n甲:乙 = 3:4 → 甲 = 3份，乙 = 4份，总量 = 7份',
  prob:'【题型】排列组合 · 概率\n【识别】只选人不排顺序 → 用 C\n【列式】总数 = C(n,m)；有利 = ...\n【计算】所求概率 = 有利/总数 = ...\n【答案】\n【易错】',
  eng:'【题型】工程问题\n【设总量】设总量 = ...（时间的最小公倍数）\n【效率】甲 = 总量/时间；乙 = ...\n【列式】合作 = 总量/(甲效+乙效) = ...\n【答案】\n【易错】',
- eq:'设未知数为 x\n列式：... = ...\n解得：x = ...\n答：...'
+ eq:'设未知数为 x\n列式：... = ...\n解得：x = ...\n答：...',
+ gpos:'【图推·定位（刘一恒口诀）】\n元素相同 → 位置（平移/旋转/翻转）\n元素相似 → 样式（加减同异/黑白运算/遍历）\n元素不同 → 属性（对称/曲直/开闭）\n属性无果 → 数量（点/线/面/角/素）\n出现黑白块 → 先数个数：相等看位置/相邻比较/图形关系，不等看数量/部分数/黑白运算\n【本题特征】\n【定位考点】\n【规律】\n【答案】',
+ grev:'【图推·考点框架（3+3）】\n位置：平移(方向/步数/轨迹)、旋转(角度/顺逆)、翻转、相邻比较、标记作用\n样式：黑白运算、加减同异(求同/求异/相加)、遍历\n属性：对称性(轴/中心/方向/数量)、曲直性、开闭性\n数量：面、笔画(奇点0或2一笔画)、点(交点/切点)、线(直/曲/平行)、元素(种类/个数/换算)、角(直角)\n图形间关系：相离/相交/包含/重合/公共边/距离\n其他：黑白块、汉字数字字母、复合、空间类\n【本题用的考点】\n【易错】'
 };
 function insertFormulaToAnswer(kind){
  var ta=document.getElementById('m-answer');if(!ta)return;
@@ -54,7 +56,7 @@ function insertFormulaToAnswer(kind){
  ta.value=before+sep+t+tail+after;ta.focus();
  var pos=(before+sep+t+tail).length;try{ta.setSelectionRange(pos,pos)}catch(err){}
 }
-function formulaBarHTML(){return '<div class="row" style="flex-wrap:wrap;gap:5px;margin-top:5px">'+[['c','C(n,m)'],['a','A(n,m)'],['frac','分数比例'],['prob','概率模板'],['eng','工程模板'],['eq','方程模板']].map(function(x){return '<button class="btn sm" type="button" data-finsert="'+x[0]+'" style="width:auto;flex:0 0 auto;margin-bottom:0">'+x[1]+'</button>'}).join('')+'</div>'}
+function formulaBarHTML(){return '<div class="row" style="flex-wrap:wrap;gap:5px;margin-top:5px">'+[['c','C(n,m)'],['a','A(n,m)'],['frac','分数比例'],['prob','概率模板'],['eng','工程模板'],['eq','方程模板'],['gpos','图推·定位'],['grev','图推·考点']].map(function(x){return '<button class="btn sm" type="button" data-finsert="'+x[0]+'" style="width:auto;flex:0 0 auto;margin-bottom:0">'+x[1]+'</button>'}).join('')+'</div>'}
 var SOURCES=['国考','广东省考','陕西省考','模拟卷','其他'];
 var SRC_TYPES=['教材 / 习题册','APP 刷题','网课讲义','自由来源'];
 var ROUND_GAP=[1,3,7,15,30],ROUND_NAME=['第一轮','第二轮','第三轮','第四轮','第五轮'];
