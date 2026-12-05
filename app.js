@@ -196,16 +196,20 @@ function planData(){var t=today();ST.dayPlan=ST.dayPlan||{};ST.dayPlan[t]=ST.day
 function activeScheme(){var wd=weekday(today()),found=ST.scheduleSchemes.find(function(x){return (x.days||[]).indexOf(wd)>=0});if(found)return found;return ST.scheduleSchemes.find(function(x){return !(x.days&&x.days.length)})||ST.scheduleSchemes[0]}
 function currentFixed(){var sc=activeScheme();return sc&&sc.fixed?sc.fixed:(ST.schedule&&ST.schedule.fixed)||defaultSchedule().fixed}
 function setFixed(arr){var sc=activeScheme();if(sc)sc.fixed=arr;ST.schedule.fixed=arr}
-function buildPlan(){
+function collectTasks(){
  var t=today(),pd=planData(),tasks=[];
- function push(key,label,est){if(pd.removed[key])return;tasks.push({key:key,label:label,est:pd.est[key]||est,type:typeOfTask(label)})}
- dueMistakes().forEach(function(x){push('r'+x.m.id,(x.m.module||'错题')+' · 闪卡',5)});
- noteQueue().list.forEach(function(x){push('n'+x.n.id,x.n.term+' · 知识点',3)});
- ST.habits.filter(function(h){return habitDueOn(h,t)}).forEach(function(x){push('h'+x.id,x.text,10)});
- ST.tasks.filter(function(x){return x.date===t}).forEach(function(x){push('t'+x.id,x.text,15)});
- ST.materials.forEach(function(m){var tp=(m.topics||[]).find(function(x){return x.status==='在看'});if(tp)push('m'+m.id,m.name+' · '+tp.name,20)});
- ST.courses.forEach(function(c){push('c'+c.id,c.name+' · 第'+(c.mainNext||1)+'讲',25)});
- (pd.custom||[]).forEach(function(c){if(pd.removed[c.key])return;tasks.push({key:c.key,label:c.label,est:c.est,type:c.type||'focus',custom:c})});
+ function push(key,label,est,source){if(pd.removed[key])return;tasks.push({key:key,label:label,est:pd.est[key]||est,type:typeOfTask(label),source:source||''})}
+ dueMistakes().forEach(function(x){push('r'+x.m.id,(x.m.module||'错题')+' · 闪卡',5,'到期闪卡')});
+ noteQueue().list.forEach(function(x){push('n'+x.n.id,x.n.term+' · 知识点',3,'到期知识点')});
+ ST.habits.filter(function(h){return habitDueOn(h,t)}).forEach(function(x){push('h'+x.id,x.text,10,'固定习惯')});
+ ST.tasks.filter(function(x){return x.date===t}).forEach(function(x){push('t'+x.id,x.text,15,'临时清单')});
+ ST.materials.forEach(function(m){var tp=(m.topics||[]).find(function(x){return x.status==='在看'});if(tp)push('m'+m.id,m.name+' · '+tp.name,20,'学习资料')});
+ ST.courses.forEach(function(c){push('c'+c.id,c.name+' · 第'+(c.mainNext||1)+'讲',25,'网课进度')});
+ (pd.custom||[]).forEach(function(c){if(pd.removed[c.key])return;tasks.push({key:c.key,label:c.label,est:c.est,type:c.type||'focus',source:'今日安排',custom:c})});
+ return tasks;
+}
+function buildPlan(){
+ var t=today(),pd=planData(),tasks=collectTasks();
  var fixed=currentFixed();
  var free=[],cur=null;
  for(var m=0;m<1440;m+=10){var busy=fixed.some(function(f){return m>=minOf(f.start)&&m<minOf(f.end)});if(!busy){if(!cur)cur={start:m,end:m+10};else cur.end=m+10}else if(cur){free.push(cur);cur=null}}
@@ -377,12 +381,15 @@ function renderWork(){
  var weekStart=addDays(t,-((weekday(t)+6)%7));
  var weekPapers=ST.papers.filter(function(p){return p.date>=weekStart&&p.date<=t}).length;
  var plan=buildPlan();
+ var pool=collectTasks(),auto=pool.filter(function(x){return x.source==='学习资料'||x.source==='网课进度'||x.source==='今日安排'});
+ total+=auto.length;auto.forEach(function(x){if(isDone(t,x.key))doneN++});
  var h='<div class="head"><div><h1>工作台</h1><div class="small muted">'+(d.getMonth()+1)+'月'+d.getDate()+'日 周'+wk+'</div></div><span class="pill teal">连续 '+streak()+' 天</span></div>';
  h+='<div class="card"><div class="head" style="margin-bottom:8px;"><h2>今日安排</h2><div><button class="toggle" data-act="ai-import-sheet">导入 AI</button> · <button class="toggle" data-act="schedule-sheet">固定时间</button> · <button class="toggle" data-act="reroll-plan">重排</button></div></div>';
+ h+='<div class="tiny muted" style="margin:-2px 0 8px;">这里排的就是下方「今日任务」；学习资料和网课进度会自动加入，可在下方点「不安排」移除。</div>';
  var t2=today(),pd2=planData(),fixed2=(ST.schedule&&ST.schedule.fixed)||defaultSchedule().fixed;
  var rows=[];
  fixed2.forEach(function(f){rows.push({start:minOf(f.start),end:minOf(f.end),label:f.label,fixed:true})});
- plan.assigned.forEach(function(a){rows.push({start:a.start,end:a.end,label:a.task.label,key:a.task.key,est:a.task.est,type:a.task.type})});
+ plan.assigned.forEach(function(a){rows.push({start:a.start,end:a.end,label:a.task.label,key:a.task.key,est:a.task.est,type:a.task.type,source:a.task.source})});
  rows.sort(function(x,y){return x.start-y.start});
  var shown=0;
  rows.forEach(function(r){
@@ -390,7 +397,7 @@ function renderWork(){
   if(r.fixed)h+='<div style="display:flex;gap:10px;align-items:baseline;padding:6px 0;border-top:.5px solid #EFEFE9;"><span class="tiny muted" style="width:44px;flex:none;">'+fmtMin(r.start)+'</span><span class="small muted">'+esc(r.label)+' · '+fmtMin(r.end)+'</span></div>';
   else{
    var dn=isDone(t2,r.key),act=pd2.actual&&pd2.actual[r.key],color=r.type==='focus'?'#0F6E56':r.type==='memory'?'#185FA5':r.type==='course'?'#854F0B':'#5F5E5A';
-   h+='<div style="display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-top:.5px solid #EFEFE9;"><span class="tiny muted" style="width:44px;flex:none;">'+fmtMin(r.start)+'</span><div style="flex:1;border-left:2px solid '+color+';padding-left:9px;min-width:0;"><div style="display:flex;justify-content:space-between;gap:6px;align-items:center;"><span class="check '+(dn?'on':'')+'" data-act="plan-done" data-key="'+esc(r.key)+'">'+(dn?'✓':'')+'</span><span class="grow" style="font-size:12px;'+(dn?' text-decoration:line-through;color:var(--muted)':'')+'">'+esc(r.label)+'</span><button class="toggle" data-act="plan-edit" data-key="'+esc(r.key)+'">编辑</button></div><div class="tiny muted">'+fmtMin(r.start)+' – '+fmtMin(r.end)+' · '+r.est+' 分钟'+(act!=null?' · 实际 '+act+' 分钟':'')+'</div></div></div>';
+   h+='<div style="display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-top:.5px solid #EFEFE9;"><span class="tiny muted" style="width:44px;flex:none;">'+fmtMin(r.start)+'</span><div style="flex:1;border-left:2px solid '+color+';padding-left:9px;min-width:0;"><div style="display:flex;justify-content:space-between;gap:6px;align-items:center;"><span class="check '+(dn?'on':'')+'" data-act="plan-done" data-key="'+esc(r.key)+'">'+(dn?'✓':'')+'</span><span class="grow" style="font-size:12px;'+(dn?' text-decoration:line-through;color:var(--muted)':'')+'">'+esc(r.label)+'</span><button class="toggle" data-act="plan-edit" data-key="'+esc(r.key)+'">编辑</button></div><div class="tiny muted">'+fmtMin(r.start)+' – '+fmtMin(r.end)+' · '+r.est+' 分钟'+(r.source?' · 来自'+esc(r.source):'')+(act!=null?' · 实际 '+act+' 分钟':'')+'</div></div></div>';
   }
  });
  if(!shown)h+='<div class="tiny muted">今天没有可排的任务</div>';
@@ -423,7 +430,12 @@ function renderWork(){
  if(!manual.length)h+='<div class="tiny muted" style="padding:6px 0;">拍照或语音建清单，也可以手动加</div>';
  manual.forEach(function(x){h+=taskRow('t'+x.id,x.text,'<button class="btn sm danger" data-act="del-task" data-id="'+x.id+'">删</button>','')});
  h+='<div class="grid2" style="margin-top:12px"><button class="btn" data-act="import-sheet">清单导入</button><button class="btn" data-act="manual-task-sheet">手动添加</button></div>';
- h+='<div class="grid2" style="margin-top:8px"><button class="btn" data-act="habit-sheet">管理周期任务</button></div></div>';
+ h+='<div class="grid2" style="margin-top:8px"><button class="btn" data-act="habit-sheet">管理周期任务</button></div>';
+ h+='<div class="divider"></div><div class="small muted" style="margin-bottom:6px;">自动加入今日安排</div>';
+ if(!auto.length)h+='<div class="tiny muted" style="padding:6px 0;">没有自动任务，今日安排只按上面的清单一一排</div>';
+ auto.forEach(function(x){h+=taskRow(x.key,x.label,'<button class="toggle" data-act="plan-remove" data-key="'+esc(x.key)+'">'+(x.source==='今日安排'?'删除':'不安排')+'</button>',x.source+' · '+x.est+' 分钟')});
+ if(Object.keys(pd2.removed||{}).some(function(k){return pd2.removed[k]}))h+='<div style="margin-top:6px"><button class="toggle" data-act="restore-plan-items">恢复今天跳过的任务</button></div>';
+ h+='</div>';
  h+='<div class="card"><div class="head"><h2>考试倒计时</h2><button class="btn sm" data-act="countdown-sheet">+ 添加</button></div>';
  if(!ST.countdowns.length)h+='<div class="empty" style="padding:12px">还没有添加考试或模考日期</div>';
  ST.countdowns.slice().sort(function(a,b){return a.date<b.date?-1:1}).forEach(function(c){
