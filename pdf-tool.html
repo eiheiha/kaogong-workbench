@@ -15,7 +15,7 @@ h1{font-size:17px;margin:0;font-weight:600}header .small{color:#888780;font-size
 .grid4{display:grid;grid-template-columns:1.2fr 1.2fr .8fr .6fr 1fr;gap:10px}
 .card{background:#fff;border:1px solid #E8E8E2;border-radius:12px;padding:14px;margin-bottom:14px}
 .workbench>.card{margin:0;min-height:0;display:flex;flex-direction:column}
-.workbench>.card>.stage{flex:1;min-height:0;display:flex;justify-content:center;align-items:flex-start;overflow:hidden}
+.workbench>.card>.stage{flex:1;min-height:0;display:block;overflow-y:auto;overflow-x:hidden}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 .grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px}
 .field{margin-bottom:8px}.field label{display:block;font-size:12px;color:#5F5E5A;margin-bottom:4px}
@@ -29,8 +29,10 @@ button.danger{background:#FCEBEB;border-color:#F09595;color:#A32D2D}
 button.sm{padding:4px 9px;font-size:12px}
 button:disabled{opacity:.45;cursor:not-allowed}
 .row{display:flex;gap:8px;align-items:center}
-.stage{position:relative;width:max-content;max-width:100%;margin:0 auto;line-height:0;background:#F1EFE8;border:1px solid #E8E8E2;border-radius:10px;overflow:visible;user-select:none;-webkit-user-select:none}
-.stage .pg{display:block;width:auto;height:auto;max-width:100%;max-height:100%;pointer-events:none;-webkit-user-drag:none;border-radius:9px}
+.stage{position:relative;width:100%;margin:0;line-height:0;background:#F1EFE8;border:1px solid #E8E8E2;border-radius:10px;overflow:visible;user-select:none;-webkit-user-select:none}
+.stage .pg{display:block;width:100%;height:auto;pointer-events:none;-webkit-user-drag:none;border-radius:9px}
+.stage.fit-height{width:max-content;max-width:100%;margin:0 auto}
+.stage.fit-height .pg{width:auto;height:auto;max-width:100%;max-height:calc(100vh - 250px)}
 .stage .layer{position:absolute;left:0;top:0;width:100%;height:100%;cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cpath d='M16 1v30M1 16h30' stroke='%23111' stroke-width='5'/%3E%3Cpath d='M16 1v30M1 16h30' stroke='%23fff' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='5' fill='none' stroke='%23E24B4A' stroke-width='2.5'/%3E%3C/svg%3E") 16 16,crosshair;touch-action:none}
 .stage .layer.appendon{outline:2px dashed #E59333;outline-offset:-4px}
 .box{position:absolute;border:2px solid #1D9E75;background:rgba(29,158,117,.07);border-radius:3px;line-height:1;pointer-events:auto;cursor:move}
@@ -60,6 +62,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .fchip b{cursor:pointer;color:#A32D2D;margin-left:3px;font-weight:600}
 .fchip.kt{background:#E1F5EE;border-color:#9DD9C4;color:#0F6E56}
 .fchip.kt b{color:#A32D2D}
+.knowbox{border:1px solid #9DD9C4;background:#F4FBF8;border-radius:8px;padding:8px 9px}
 .libstat{font-size:12px;color:#0F6E56;margin-top:8px}
 .shots{display:flex;flex-direction:column;gap:4px}
 .shotlabel{font-size:12px;color:#5F5E5A;margin-top:4px}
@@ -72,7 +75,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .rcardhead b{font-size:12px;color:#0F6E56}
 .rcard .grid3{gap:8px}
 .small{font-size:12px}.muted{color:#888780}
-@media(max-width:1150px){body{overflow:auto}.wrap{height:auto}.workbench{grid-template-columns:1fr 1fr}.workbench>.card>.stage{flex:none;display:block;overflow:visible}.stage .pg{max-height:calc(100vh - 275px)}.itemcard{grid-column:1/-1;max-height:70vh}#items{height:60vh}}
+@media(max-width:1150px){body{overflow:auto}.wrap{height:auto}.workbench{grid-template-columns:1fr 1fr}.workbench>.card>.stage{flex:none;display:block;overflow:visible;max-height:none}.stage .pg{max-height:none}.stage.fit-height .pg{max-height:calc(100vh - 275px)}.itemcard{grid-column:1/-1;max-height:70vh}#items{height:60vh}}
 @media(max-width:760px){.workbench{grid-template-columns:1fr}.grid4{grid-template-columns:1fr 1fr}}
 .zoomoverlay{position:fixed;inset:0;z-index:9999;background:#262624;display:flex;flex-direction:column}
 .zoombar{flex:0 0 auto;background:#fff;padding:8px 14px;display:flex;gap:8px;align-items:center;border-bottom:1px solid #E8E8E2;flex-wrap:wrap}
@@ -110,8 +113,8 @@ button:disabled{opacity:.45;cursor:not-allowed}
 </div>
 
 <div class="workbench">
-<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px;"><b>题目 PDF</b><div class="row"><button onclick="pageStep('q',-1)">上一页</button><input id="qjump" type="number" min="1" value="1" title="输入页码回车跳转" style="width:62px" onchange="jumpPage('q',this.value)"><span id="qpage" class="small muted">/ — 页</span><button onclick="pageStep('q',1)">下一页</button></div></div><div class="stage"><img id="qimg" class="pg" alt="题目页"><div id="qlayer" class="layer"></div></div><div class="row" style="margin-top:8px;"><button class="primary" onclick="openZoom('q')">⤢ 放大到满屏</button><button onclick="clearBoxes('q')">清空题目框</button><span id="qcount" class="small muted">已框 0 块</span></div></div>
-<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px;"><b>答案 PDF</b><div class="row"><button onclick="pageStep('a',-1)">上一页</button><input id="ajump" type="number" min="1" value="1" title="输入页码回车跳转" style="width:62px" onchange="jumpPage('a',this.value)"><span id="apage" class="small muted">/ — 页</span><button onclick="pageStep('a',1)">下一页</button></div></div><div class="stage"><img id="aimg" class="pg" alt="答案页"><div id="alayer" class="layer"></div></div><div class="row" style="margin-top:8px;"><button class="primary" onclick="openZoom('a')">⤢ 放大到满屏</button><button onclick="clearBoxes('a')">清空答案框</button><span id="acount" class="small muted">已框 0 块</span></div></div>
+<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px;"><b>题目 PDF</b><div class="row"><button onclick="pageStep('q',-1)">上一页</button><input id="qjump" type="number" min="1" value="1" title="输入页码回车跳转" style="width:62px" onchange="jumpPage('q',this.value)"><span id="qpage" class="small muted">/ — 页</span><button onclick="pageStep('q',1)">下一页</button></div></div><div class="stage"><img id="qimg" class="pg" alt="题目页"><div id="qlayer" class="layer"></div></div><div class="row" style="margin-top:8px;"><button class="primary" onclick="openZoom('q')">⤢ 放大到满屏</button><button id="qfit" onclick="toggleFit('q')" title="切换页面显示方式">↔ 撑满宽度</button><button onclick="clearBoxes('q')">清空题目框</button><span id="qcount" class="small muted">已框 0 块</span></div></div>
+<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px;"><b>答案 PDF</b><div class="row"><button onclick="pageStep('a',-1)">上一页</button><input id="ajump" type="number" min="1" value="1" title="输入页码回车跳转" style="width:62px" onchange="jumpPage('a',this.value)"><span id="apage" class="small muted">/ — 页</span><button onclick="pageStep('a',1)">下一页</button></div></div><div class="stage"><img id="aimg" class="pg" alt="答案页"><div id="alayer" class="layer"></div></div><div class="row" style="margin-top:8px;"><button class="primary" onclick="openZoom('a')">⤢ 放大到满屏</button><button id="afit" onclick="toggleFit('a')" title="切换页面显示方式">↔ 撑满宽度</button><button onclick="clearBoxes('a')">清空答案框</button><span id="acount" class="small muted">已框 0 块</span></div></div>
 <div class="card itemcard"><div class="row itemhead2" style="justify-content:space-between;"><b>错题条目</b><div class="row"><span id="itemCount" class="small muted">0 道</span><button id="genBtn" onclick="generateItems()">按当前框重建</button><button id="exportBtn" class="primary" onclick="exportPack()">导出框选包</button></div></div><div id="items"><div class="muted small">在题目 PDF 上拖拽框选，拖一道就出一道错题。跨页的题用条目里的「＋续框」补充。</div></div></div>
 </div>
 </div>
@@ -356,13 +359,17 @@ function dropBox(i,w,id){
  rebuildImages(w).then(function(){refreshItemDOM(i);if(w==='a')refreshAnswerSelects();else{var sel=document.querySelector('#items .item[data-idx="'+i+'"] select[data-f="answerId"]');if(sel)sel.value=it.answerId||''}});
 }
 function answerOptions(empty){return '<option value="">'+esc(empty)+'</option>'+allBoxes('a').map(function(ab,i){return '<option value="'+ab.id+'">答案第 '+ab.page+' 页 · 第 '+(i+1)+' 块</option>'}).join('')}
-function addNoteTerm(i,t){if(!t||!S.items[i])return;var a=S.items[i].noteTerms||(S.items[i].noteTerms=[]);if(a.indexOf(t)<0)a.push(t);refreshItemDOM(i)}
+function addNoteTerm(i,t){if(!t||!S.items[i])return;var a=S.items[i].noteTerms||(S.items[i].noteTerms=[]);t=String(t).trim();if(!t||a.indexOf(t)>=0)return;a.push(t);refreshItemDOM(i)}
+function addNoteInput(i){var inp=$('know-in-'+i);if(!inp)return;addNoteTerm(i,inp.value);inp.value='';inp.focus()}
 function dropNote(i,j){if(!S.items[i])return;var a=S.items[i].noteTerms||[];if(a[j]!=null){a.splice(j,1);refreshItemDOM(i)}}
 function shotsHTML(it,i){
  var ns=it.noteTerms||[];
  var nchips=ns.map(function(t,j){return '<span class="fchip kt">'+esc(t)+' <b title="移除知识点" onclick="dropNote('+i+','+j+')">×</b></span>'}).join('');
- var know='<div class="boxline"><span class="small muted">关联知识点：</span>'+nchips+'<select style="width:auto;min-width:130px;padding:3px 6px" onchange="addNoteTerm('+i+',this.value);this.value=\'\'">'+noteOptions()+'</select></div>';
- return '<div class="shots">'+boxChips('q',it,i)+boxChips('a',it,i)+know+'<div class="shotlabel">题目图</div><img class="bigthumb" src="'+(it.img||'')+'" alt="题目">'+(it.answerImg?'<div class="shotlabel">解析图（已拼接）</div><img class="bigthumb" src="'+it.answerImg+'" alt="解析">':'<div class="shotlabel muted">未连接解析图</div>')+'</div>';
+ var know='<div class="knowbox" style="margin:8px 0"><div class="small" style="color:#0F6E56;font-weight:600;margin-bottom:5px">关联知识点 <span class="muted" style="font-weight:400">· 直接输入或从资料库选，可多选</span></div>'+
+  '<div class="boxline" style="min-height:26px">'+(ns.length?nchips:'<span class="muted" style="font-size:12px">还没关联知识点</span>')+'</div>'+
+  '<div class="row" style="margin-top:6px"><input id="know-in-'+i+'" placeholder="例如：资料分析 · 基期计算" style="flex:1" onkeydown="if(event.key===\'Enter\'){event.preventDefault();addNoteInput('+i+')}"><button class="sm" onclick="addNoteInput('+i+')">＋ 添加</button></div>'+
+  (S.notes.length?'<div class="row" style="margin-top:6px"><select style="flex:1;padding:4px 7px" onchange="addNoteTerm('+i+',this.value);this.value=\'\'">'+noteOptions()+'</select></div>':'')+'</div>';
+ return '<div class="shots">'+boxChips('q',it,i)+boxChips('a',it,i)+'<div class="shotlabel">题目图</div><img class="bigthumb" src="'+(it.img||'')+'" alt="题目">'+(it.answerImg?'<div class="shotlabel">解析图（已拼接）</div><img class="bigthumb" src="'+it.answerImg+'" alt="解析">':'<div class="shotlabel muted">未连接解析图</div>')+know+'</div>';
 }
 function refreshItemDOM(i){
  var el=document.querySelectorAll('#items .item')[i];if(!el||!S.items[i])return;
@@ -489,6 +496,9 @@ function closeZoom(){
  Z.stage.appendChild(img);Z.stage.appendChild(layer);
  $('zoomOverlay').style.display='none';Z.w=null;setupBoxes(w);
 }
+function toggleFit(w){var st=$(w+'img').parentNode;if(!st||!st.classList.contains('stage'))return;var on=st.classList.toggle('fit-height');if($(w+'fit'))$(w+'fit').textContent=on?'↕ 适应高度':'↔ 撑满宽度';try{localStorage.setItem('kg-tool-fit-'+w,on?'height':'width')}catch(err){}}
+function restoreFit(w){var st=$(w+'img').parentNode;if(!st||!st.classList.contains('stage'))return;var mode='width';try{mode=localStorage.getItem('kg-tool-fit-'+w)||'width'}catch(err){}st.classList.toggle('fit-height',mode==='height');if($(w+'fit'))$(w+'fit').textContent=mode==='height'?'↕ 适应高度':'↔ 撑满宽度'}
+['q','a'].forEach(restoreFit);
 function zoomStep(d){if(!Z.w)return;pageStep(Z.w,d);setTimeout(updateZoomPage,350)}
 function zoomJumpTo(n){if(!Z.w)return;jumpPage(Z.w,n);setTimeout(updateZoomPage,350)}
 function zoomScale(d){Z.scale=Math.max(.5,Math.min(5,Math.round((Z.scale+d)*100)/100));applyZoom()}
