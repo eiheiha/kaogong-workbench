@@ -1601,7 +1601,7 @@ function renderMe(){
 
 h+='<div class="card"><h2 style="margin-bottom:8px;">电脑端 PDF 框选工具</h2><div class="note blue" style="margin-bottom:10px">电脑上打开下面的地址，上传题目 PDF 和答案 PDF，用鼠标拖框选题目 → 导出框选包 JSON → 回到「错题本 → 导入框选包」传到手机。手机屏幕小，批量录题用电脑更省力。</div><div class="row"><input id="tool-url" readonly value="https://eiheiha.github.io/kaogong-workbench/pdf-tool.html" style="flex:1;font-size:12px" onclick="this.select()"><button class="btn primary" data-act="copy-tool-url">复制</button></div><button class="btn sm" data-act="export-library" style="margin-top:10px;">导出套卷 + 知识点给电脑</button><div class="tiny muted" style="margin-top:6px;">导出的 JSON 在电脑工具页顶部导入，来源名称就能下拉选已有套卷，错题也能关联已有知识点。</div></div>';
 
- h+='<div class="card"><h2 style="margin-bottom:8px;">让 AI 帮我做词表 / 时政考点</h2><div class="note" style="margin-bottom:10px">这里存着两段提示词，复制给任意 AI 就能按统一格式生成词表或考点，回来一键导入。不用再翻文档、也不怕忘。</div><button class="btn primary wide" data-act="prompt-sheet">打开提示词（可一键复制）</button></div>';
+ h+='<div class="card"><h2 style="margin-bottom:8px;">让 AI 帮我做词表 / 时政考点</h2><div class="note" style="margin-bottom:10px">这里存着两段提示词，复制给任意 AI 就能按统一格式生成词表或考点，回来一键导入。不用再翻文档、也不怕忘。</div><button class="btn primary wide" data-act="word-import-sheet">导入词表 / 内置成语（48 条）</button><button class="btn wide" data-act="prompt-sheet" style="margin-top:8px;">打开提示词（可一键复制）</button></div>';
 
  h+='<div class="small muted" style="text-align:center;padding:8px 0 20px">考公工作台 · 本地离线版 v12</div>';
  document.getElementById('page-me').innerHTML=h;
@@ -1802,16 +1802,133 @@ function linkLabel(l){
  return l.label||'来源';
 }
 function renderNotes(){
- var mods=['全部'].concat(XC.map(function(m){return m.name}),SL.map(function(s){return s.name}));
- var h='<div class="head"><h1>知识库</h1><div><button class="btn sm" data-act="ms-new" data-type="note">里程碑</button> <button class="btn primary sm" data-act="new-note">+ 记一条</button></div></div>';
+ var mods=['全部','词卡'].concat(XC.map(function(m){return m.name}),SL.map(function(s){return s.name}));
+ var isWord=UI.noteFilter==='词卡';
+ var h='<div class="head"><h1>知识库</h1><div><button class="btn sm" data-act="word-import-sheet">导入词表</button> <button class="btn sm" data-act="ms-new" data-type="note">里程碑</button> <button class="btn primary sm" data-act="new-note">+ 记一条</button></div></div>';
  h+='<div class="chips">'+mods.map(function(m){return '<button class="chip '+(UI.noteFilter===m?'on':'')+'" data-act="note-filter" data-v="'+m+'">'+m+'</button>'}).join('')+'</div>';
- var list=ST.notes.filter(function(n){return UI.noteFilter==='全部'||n.module===UI.noteFilter});
- if(!list.length){h+='<div class="card"><div class="empty">还没有知识点。做题或看网课时遇到成语、字词、公式，随手记一条。</div></div>'}
+ var list=ST.notes.filter(function(n){return UI.noteFilter==='全部'||(isWord&&n.kind==='word')||(!isWord&&n.module===UI.noteFilter)});
+ if(isWord){
+  var groups=[];list.forEach(function(n){if(n.group&&groups.indexOf(n.group)<0)groups.push(n.group)});
+  if(groups.length){
+   h+='<div class="chips">'+['全部组'].concat(groups).map(function(g){return '<button class="chip '+((UI.wordGroup||'全部组')===g?'on':'')+'" data-act="word-group" data-v="'+esc(g)+'">'+esc(g)+'</button>'}).join('')+'</div>';
+   if((UI.wordGroup||'全部组')!=='全部组')list=list.filter(function(n){return n.group===UI.wordGroup});
+  }
+ }
+ if(!list.length){h+='<div class="card"><div class="empty">还没有知识点。做题或看网课时遇到成语、字词、公式，随手记一条；也可以从上面「导入词表」一键导入内置成语。</div></div>'}
  list.slice().reverse().forEach(function(n){
+  if(n.kind==='word'){h+=wordCardHTML(n);return}
   var due=n.srs&&n.srs.due,late=due&&due<=today();
   h+='<div class="mistake" style="border:.5px solid var(--line);border-radius:12px;background:#fff;padding:11px 12px;margin-bottom:8px;"><div style="display:flex;justify-content:space-between;align-items:center;"><span style="font-size:14px;font-weight:600;">'+esc(n.term)+'</span><span class="pill '+(late?'teal':'gray')+'">'+(late?'今日到期':cnDate(due)+' 复习')+'</span></div><div style="font-size:12px;color:var(--muted2);margin-top:6px;line-height:1.55;">'+esc(n.meaning||'')+'</div>'+(n.example?'<div class="tiny muted" style="margin-top:5px;">例：'+esc(n.example)+'</div>':'')+'<div class="tiny muted" style="margin-top:7px;">'+esc(n.module||'')+' · '+((n.links||[]).length)+' 个来源</div><div style="display:flex;gap:6px;margin-top:8px;">'+(n.links||[]).slice(0,3).map(function(l,i){return '<button class="btn sm" data-act="open-link" data-id="'+n.id+'" data-i="'+i+'">'+esc(linkLabel(l))+'</button>'}).join('')+'<button class="btn sm" data-act="edit-note" data-id="'+n.id+'">编辑</button><button class="btn sm danger" data-act="del-note" data-id="'+n.id+'">删</button></div></div>'
  });
  document.getElementById('page-notes').innerHTML=h;
+ if(UI.noteJump){
+  var jump=UI.noteJump;UI.noteJump='';
+  var el=document.querySelector('[data-jump-term="'+jump+'"]');
+  if(el)setTimeout(function(){el.scrollIntoView({block:'center'})},30);
+ }
+}
+function csvLine(s){
+ var out=[],cur='',q=false;
+ for(var i=0;i<s.length;i++){
+  var c=s.charAt(i);
+  if(c==='"'){if(q&&s.charAt(i+1)==='"'){cur+='"';i++}else q=!q}
+  else if(c===','&&!q){out.push(cur);cur=''}
+  else cur+=c;
+ }
+ out.push(cur);return out;
+}
+var WORD_TONES={褒义:1,贬义:1,中性:1};
+function parseWordlist(text){
+ var t=String(text||'').trim().replace(/^```(?:json|javascript)?\s*/i,'').replace(/\s*```$/,'').trim(),o=null;
+ try{o=JSON.parse(t)}catch(e){
+  var lines=t.split(/\r?\n/).filter(function(x){return x.trim()});
+  if(lines.length<2)return {error:'格式不对：需要 kaogong-wordlist JSON 或带表头的 CSV'};
+  var heads=csvLine(lines[0]).map(function(x){return x.trim()});
+  if(heads.indexOf('term')<0||heads.indexOf('meaning')<0)return {error:'CSV 表头必须含 term,meaning'};
+  o={type:'kaogong-wordlist',version:1,words:lines.slice(1).map(function(line){
+   var cells=csvLine(line),w={};
+   heads.forEach(function(h,i){w[h]=(cells[i]||'').trim()});
+   ['collocations','confusables'].forEach(function(k){w[k]=w[k]?String(w[k]).split('|').filter(Boolean):[]});
+   return w;
+   })};
+ }
+ if(!o||o.type!=='kaogong-wordlist'||!Array.isArray(o.words))return {error:'不是 kaogong-wordlist 格式（type 或 words 不对）'};
+ return {words:o.words.slice(0,500)};
+}
+function importWordlist(words,over){
+ var t=today(),skip=[],added=0,exist={};
+ ST.notes.forEach(function(n){if(n.kind==='word'&&n.term)exist[n.term]=n});
+ function arr(v){return Array.isArray(v)?v.filter(Boolean).map(function(x){return String(x).trim()}):(v?String(v).split('|').filter(Boolean):[])}
+ words.forEach(function(w,i){
+  var term=String(w.term||'').trim(),meaning=String(w.meaning||'').trim();
+  if(!term||!meaning){skip.push('第 '+(i+1)+' 条缺 term / meaning');return}
+  if(exist[term]&&!over){skip.push('「'+term+'」已存在');return}
+  var data={kind:'word',term:term,meaning:meaning,nuance:String(w.nuance||''),collocations:arr(w.collocations),tone:WORD_TONES[w.tone]?w.tone:'中性',context:String(w.context||''),example:String(w.example||''),confusables:arr(w.confusables),group:String(w.group||''),category:String(w.category||'成语辨析'),module:'言语理解',importedAt:t,wordSource:w._source||'导入'};
+  var old=exist[term];
+  if(old){Object.keys(data).forEach(function(k){old[k]=data[k]})}
+  else{var note=Object.assign({id:uid(),links:[],srs:{due:t,interval:0,reps:0,lapses:0},rounds:[],createdAt:Date.now()},data);ST.notes.push(note);exist[term]=note}
+  added++;
+ });
+ save();return {added:added,skip:skip};
+}
+function wordImportSheet(){
+ var b=window.KAOGONG_BUILTIN_WORDLIST,have=ST.notes.filter(function(n){return n.kind==='word'}).length;
+ var h='<h2>导入词表</h2><div class="note blue" style="margin-bottom:10px;">按《导入格式规范》的 kaogong-wordlist JSON / CSV 导入；粘贴 AI 输出也可以。词卡进入背诵池，按 term 去重，数据只存本机。</div>';
+ if(b&&b.words&&b.words.length){
+  var gs=[];b.words.forEach(function(w){if(w.group&&gs.indexOf(w.group)<0)gs.push(w.group)});
+  h+='<div class="card tight" style="margin-bottom:10px"><div class="row"><b>内置成语词表</b><span class="pill teal">'+b.words.length+' 条</span></div><div class="tiny muted" style="margin:5px 0;line-height:1.55">'+esc(gs.join(' / '))+'</div><button class="btn primary wide" data-act="word-import-builtin" style="margin-top:6px">一键导入这批成语</button></div>';
+ }
+ h+='<div class="field"><label>粘贴 JSON / CSV</label><textarea id="word-import-text" style="min-height:120px;font-size:12px" placeholder=\'{"type":"kaogong-wordlist","version":1,"words":[...]}\'></textarea></div>';
+ h+='<label class="row tiny" style="gap:6px;margin-bottom:8px"><input type="checkbox" id="word-overwrite" style="width:auto"> 已存在的词覆盖更新（保留复习进度）</label>';
+ h+='<button class="btn wide" data-act="word-import-paste">解析并导入</button>';
+ h+='<label class="btn wide" style="margin-top:8px;cursor:pointer">选择 .json / .csv 文件<input type="file" id="word-import-file" accept=".json,.csv,application/json,text/csv" style="display:none"></label>';
+ h+='<div class="tiny muted" style="margin-top:8px">当前词卡 '+have+' 条 · 单次最多 500 条</div>';
+ showSheet(h);
+ var f=document.getElementById('word-import-file');
+ if(f)f.addEventListener('change',function(){
+  var file=f.files[0];if(!file)return;var r=new FileReader();
+  r.onload=function(){var ow=document.getElementById('word-overwrite');applyWordImport(r.result,!!(ow&&ow.checked))};
+  r.readAsText(file);f.value='';
+ });
+}
+function applyWordImport(text,over){
+ var res=parseWordlist(text);
+ if(res.error){toast(res.error);return}
+ var out=importWordlist(res.words,{overwrite:over});
+ hideSheet();go('notes');
+ toast('导入 '+out.added+' 条'+(out.skip.length?'，跳过 '+out.skip.length+' 条':''));
+ if(out.skip.length)showSheet('<h2>导入结果</h2><div class="note">新增 '+out.added+' 条，跳过 '+out.skip.length+' 条：<br>'+out.skip.slice(0,12).map(esc).join('<br>')+(out.skip.length>12?'<br>…':'')+'</div><button class="btn primary wide" data-act="go-notes">去知识库查看</button>');
+}
+function importBuiltinWords(){
+ var b=window.KAOGONG_BUILTIN_WORDLIST;if(!b||!b.words){toast('内置词表未加载');return}
+ var out=importWordlist(b.words.map(function(w){return Object.assign({},w,{_source:'内置成语'})}),false);
+ hideSheet();go('notes');toast('导入 '+out.added+' 条'+(out.skip.length?'，跳过 '+out.skip.length+' 条重复':''));
+}
+function wordCardHTML(n){
+ var tone=n.tone||'',due=n.srs&&n.srs.due,late=due&&due<=today();
+ var h='<div class="mistake" data-jump-term="'+esc(n.term)+'" style="border:.5px solid var(--line);border-radius:12px;background:#fff;padding:11px 12px;margin-bottom:8px;">';
+ h+='<div style="display:flex;justify-content:space-between;align-items:center;gap:6px"><span style="font-size:14px;font-weight:600">'+esc(n.term)+'</span><span class="pill '+(tone==='褒义'?'teal':'gray')+'">'+esc((tone?tone+' · ':'')+(n.category||'成语辨析'))+'</span></div>';
+ if(n.nuance)h+='<div class="tiny" style="margin-top:6px;line-height:1.55"><b>侧重</b>：'+esc(n.nuance)+'</div>';
+ h+='<div style="font-size:12px;color:var(--muted2);margin-top:5px;line-height:1.55">'+esc(n.meaning||'')+'</div>';
+ if(n.collocations&&n.collocations.length)h+='<div class="tiny muted" style="margin-top:5px">搭配：'+esc(n.collocations.join('、'))+'</div>';
+ if(n.context)h+='<div class="tiny muted" style="margin-top:4px">语境：'+esc(n.context)+'</div>';
+ if(n.example)h+='<div class="tiny muted" style="margin-top:5px">例：'+esc(n.example)+'</div>';
+ if(n.confusables&&n.confusables.length)h+='<div class="tiny muted" style="margin-top:5px">易混：'+n.confusables.map(function(x){return '<button class="toggle" data-act="word-jump" data-v="'+esc(x)+'">'+esc(x)+'</button>'}).join(' ')+'</div>';
+ if(n.group)h+='<div class="tiny muted" style="margin-top:4px">组：'+esc(n.group)+'</div>';
+ h+='<div class="tiny muted" style="margin-top:7px">'+(late?'今日到期':cnDate(due)+' 复习')+' · '+((n.links||[]).length)+' 个来源</div>';
+ h+='<div style="display:flex;gap:6px;margin-top:8px"><button class="btn sm" data-act="edit-note" data-id="'+n.id+'">编辑</button><button class="btn sm danger" data-act="del-note" data-id="'+n.id+'">删</button></div></div>';
+ return h;
+}
+function wordFlashDetail(n){
+ if(n.kind!=='word')return '';
+ var h='';
+ if(n.tone||n.category)h+='<div class="tiny muted" style="margin-top:8px">色彩：'+esc(n.tone||'—')+' · '+esc(n.category||'成语辨析')+'</div>';
+ if(n.nuance)h+='<div class="tiny" style="margin-top:6px;line-height:1.6"><b>侧重</b>：'+esc(n.nuance)+'</div>';
+ if(n.collocations&&n.collocations.length)h+='<div class="tiny muted" style="margin-top:6px">搭配：'+esc(n.collocations.join('、'))+'</div>';
+ if(n.context)h+='<div class="tiny muted" style="margin-top:6px">语境：'+esc(n.context)+'</div>';
+ if(n.confusables&&n.confusables.length)h+='<div class="tiny muted" style="margin-top:6px">易混：'+esc(n.confusables.join('、'))+'</div>';
+ if(n.group)h+='<div class="tiny muted" style="margin-top:6px">组：'+esc(n.group)+'</div>';
+ return h;
 }
 function syncNoteDraft(){
  if(!UI.noteDraft)return;
@@ -1843,11 +1960,12 @@ function noteForm(note,preset){
 function noteFlash(id,keepReveal){
  var n=ST.notes.find(function(x){return x.id===id});if(!n)return;if(!keepReveal)UI.noteRevealed=false;
  var q=UI.noteList||[],iv=(n.srs&&n.srs.interval)||0;
- var h='<h2>知识点闪卡 <span class="tiny muted" style="font-weight:400;">'+(UI.noteIdx+1)+' / '+q.length+'</span></h2>';
+ var cnt=q.length?((UI.noteIdx+1)+' / '+q.length):'卡片详情';
+ var h='<h2>知识点闪卡 <span class="tiny muted" style="font-weight:400;">'+cnt+'</span></h2>';
  h+='<div class="card tight" style="text-align:center;"><div class="tiny muted">'+esc(n.module||'')+'</div><div style="font-size:22px;font-weight:600;margin:10px 0;">'+esc(n.term)+'</div><div class="tiny muted">先想含义和用法，再展开</div></div>';
  if(!UI.noteRevealed)h+='<div class="note" style="margin-bottom:10px;">回想释义和例句，再对照答案。</div><button class="btn primary wide" data-act="note-reveal" data-id="'+id+'">显示释义</button>';
  else{
-  h+='<div class="card tight"><div class="row" style="margin-bottom:6px;"><h3>释义 / 例句</h3><span class="toggle" data-act="note-hide" data-id="'+id+'">收起</span></div><div style="font-size:13px;line-height:1.6;">'+esc(n.meaning||'（没填释义）')+'</div>'+(n.example?'<div style="font-size:12px;line-height:1.6;margin-top:9px;color:var(--muted2)">例：'+esc(n.example)+'</div>':'')+'</div>';
+  h+='<div class="card tight"><div class="row" style="margin-bottom:6px;"><h3>释义 / 例句</h3><span class="toggle" data-act="note-hide" data-id="'+id+'">收起</span></div><div style="font-size:13px;line-height:1.6;">'+esc(n.meaning||'（没填释义）')+'</div>'+(n.example?'<div style="font-size:12px;line-height:1.6;margin-top:9px;color:var(--muted2)">例：'+esc(n.example)+'</div>':'')+wordFlashDetail(n)+'</div>';
   if((n.links||[]).length)h+='<div class="note blue" style="margin:9px 0;">来源：'+(n.links||[]).map(function(l,i){return '<button class="toggle" data-act="open-link" data-id="'+id+'" data-i="'+i+'">'+esc(linkLabel(l))+'</button>'}).join(' · ')+'</div>';
   h+='<div style="font-size:13px;font-weight:600;margin:12px 0 8px;">你记得怎么样？<span class="tiny muted" style="font-weight:400;">上次间隔 '+iv+' 天</span></div>';
   var opts=[['again','再次',1,'#FCEBEB','#A32D2D'],['hard','困难',Math.max(1,Math.round(iv*1.2)||1),'#FAEEDA','#854F0B'],['good','良好',Math.max(2,Math.round(iv*2.5)||2),'#E1F5EE','#0F6E56'],['easy','简单',Math.max(3,Math.round(iv*3.25)||3),'#E6F1FB','#185FA5']];
@@ -2075,7 +2193,17 @@ else if(a==='new-mistake'){UI.newImg='';mistakeForm(null)}
  else if(a==='reupload-mistake-img'){reuploadMistakeImg(id)}
  else if(a==='save-reupload'){var rx=document.getElementById('ru-preview'),mm=getMistake(id);if(!rx||!rx._data){toast('请先选图片');return}mm.imgId='img-'+mm.id;idbPut(mm.imgId,rx._data).then(function(){save();hideSheet();toast('图片已保存');flashSheet(id,true)}).catch(function(){toast('图片保存失败')})}
  else if(a==='flash-skip'){UI.flashIdx++;var qq=UI.flashList||[];if(UI.flashIdx>=qq.length){hideSheet();toast('已跳过，明天再见');go('work')}else flashSheet(qq[UI.flashIdx].m.id)}
- else if(a==='note-filter'){UI.noteFilter=v;renderNotes()}
+ else if(a==='note-filter'){UI.noteFilter=v;if(v!=='词卡')UI.wordGroup='全部组';renderNotes()}
+ else if(a==='word-group'){UI.wordGroup=v;renderNotes()}
+ else if(a==='word-jump'){
+  var wn=ST.notes.find(function(x){return x.kind==='word'&&x.term===v});
+  if(wn){UI.noteFilter='词卡';UI.wordGroup='全部组';UI.noteJump=v;renderNotes()}
+  else toast('词库里还没有「'+v+'」');
+ }
+ else if(a==='word-import-sheet'){wordImportSheet()}
+ else if(a==='word-import-builtin'){importBuiltinWords()}
+ else if(a==='word-import-paste'){var wt=document.getElementById('word-import-text'),wo=document.getElementById('word-overwrite');applyWordImport(wt?wt.value:'',!!(wo&&wo.checked))}
+ else if(a==='go-notes'){hideSheet();go('notes')}
  else if(a==='new-note'){noteForm(null,null)}
  else if(a==='edit-note'){noteForm(ST.notes.find(function(x){return x.id===id}),null)}
  else if(a==='del-note'){confirmBox('删除这条知识点？',function(){ST.notes=ST.notes.filter(function(x){return x.id!==id});save();renderNotes()})}
