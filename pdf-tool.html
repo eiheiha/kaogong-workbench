@@ -70,6 +70,13 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .fchip.kt{background:#E1F5EE;border-color:#9DD9C4;color:#0F6E56}
 .fchip.kt b{color:#A32D2D}
 .knowbox{border:1px solid #9DD9C4;background:#F4FBF8;border-radius:8px;padding:8px 9px}
+.fchip.kt{cursor:pointer}
+.fchip.kt.on{background:#0F6E56;color:#fff;border-color:#0F6E56}
+.fchip.kt.on b{color:#fff}
+.notedetail{margin-top:7px;border-top:1px dashed #9DD9C4;padding-top:7px}
+.ndr{display:flex;gap:8px;font-size:12px;line-height:1.55;margin-bottom:3px}
+.ndr>span{flex:0 0 64px;color:#0F6E56;font-weight:600}
+.ndr>div{flex:1;color:#333;word-break:break-word}
 .libstat{font-size:12px;color:#0F6E56;margin-top:8px}
 .smartbar{background:#F4FBF8;border:1px solid #9DD9C4;border-radius:9px;padding:8px 11px;margin-top:9px;font-size:12px;color:#0F6E56}
 .smartbar .row{flex-wrap:wrap;gap:8px}
@@ -140,6 +147,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
 </div>
 <datalist id="sourceList"></datalist>
 <datalist id="moduleList"></datalist>
+<datalist id="noteList"></datalist>
 <div id="appendBar" class="appendbar" style="display:none"><span id="appendText"></span><span class="row"><button class="sm" onclick="appendNextPage()">翻到下一页</button><button class="sm" onclick="setAppend(null)">取消</button></span></div>
 </div>
 
@@ -184,9 +192,10 @@ var XC=[
  {key:'data',name:'资料分析',total:20,subs:[]}
 ];
 if(window.pdfjsLib)pdfjsLib.GlobalWorkerOptions.workerSrc='vendor/pdf.worker.min.js';
-var S={qDoc:null,aDoc:null,qPage:1,aPage:1,qBoxes:{},aBoxes:{},items:[],qCanvas:null,aCanvas:null,qCrops:{},aCrops:{},quality:2,append:null,activeItem:0,lastSourceName:'',renderTimer:null,sources:[],notes:[],papers:[]};
+var S={qDoc:null,aDoc:null,qPage:1,aPage:1,qBoxes:{},aBoxes:{},items:[],qCanvas:null,aCanvas:null,qCrops:{},aCrops:{},quality:2,append:null,activeItem:0,lastSourceName:'',renderTimer:null,sources:[],notes:[],papers:[],noteOpen:{},noteEdit:{}};
 try{S.lastSourceName=localStorage.getItem('kg-tool-source-name')||''}catch(err){}
 function cleanSourceName(s){var v=String(s||'').trim().replace(/\s+/g,' ');if(!v||v.length>40)return '';if(v.length>24&&/[，。；？！、：]/.test(v))return '';if(/^\d/.test(v)&&/[一二三四五六七八九十]、/.test(v))return '';return v}
+function persistLibrary(){try{localStorage.setItem('kg-tool-library',JSON.stringify({sources:S.sources,notes:S.notes,papers:S.papers}))}catch(err){}}
 function shortLabel(s){return s.length>18?s.slice(0,18)+'…':s}
 try{
  var lib=JSON.parse(localStorage.getItem('kg-tool-library')||'null');
@@ -206,7 +215,42 @@ try{
 }catch(err){S.rules=JSON.parse(JSON.stringify(DEFAULT_RULES));S.defaultModule='';S.startPage='';S.startPdfPage=0}
 if(XC.map(function(m){return m.name}).indexOf(S.defaultModule)<0)S.defaultModule='';
 function rememberSource(v){var c=cleanSourceName(v);if(!c)return;S.lastSourceName=c;try{localStorage.setItem('kg-tool-source-name',c)}catch(err){}}
-function noteOptions(){return '<option value="">＋添加知识点…</option>'+S.notes.map(function(n){return '<option value="'+esc(typeof n==='string'?n:n.term)+'">'+esc(typeof n==='string'?n:n.term+(n.module?' · '+n.module:''))+'</option>'}).join('')}
+function noteOptions(){return '<option value="">＋添加知识点…</option>'+S.notes.map(function(n){var term=typeof n==='string'?n:n.term,mod=typeof n==='string'?'':(n.module||''),pv=typeof n==='string'?'':String(n.meaning||n.summary||n.example||'');return '<option value="'+esc(term)+'" title="'+esc(pv.slice(0,90))+'">'+esc(term+(mod?' · '+mod:''))+'</option>'}).join('')}
+function normTerm(t){return String(t==null?'':t).trim().replace(/[：:。.\s]+$/g,'').replace(/\s+/g,' ')}
+function findNote(t){var k=normTerm(t);if(!k)return null;for(var i=0;i<S.notes.length;i++){var x=S.notes[i],term=typeof x==='string'?x:x.term;if(normTerm(term)===k)return x}return null}
+function noteVal(v){return Array.isArray(v)?v.join('、'):(v==null?'':String(v))}
+function noteDetailHTML(n){
+ var o=typeof n==='string'?{term:n}:n;
+ if(!o)return '<div class="muted" style="font-size:12px">资料库里还没有这条词条。点右上角「编辑」可直接在这里补释义 / 例句，保存后存进本机资料库。</div>';
+ var rows=[];function row(lb,k){var v=noteVal(o[k]);if(v)rows.push('<div class="ndr"><span>'+esc(lb)+'</span><div>'+esc(v)+'</div></div>')}
+ row('所属模块','module');row('释义','meaning');row('摘要','summary');row('例句','example');row('侧重辨析','nuance');row('常见搭配','collocations');row('适用语境','context');row('易混词','confusables');row('感情色彩','tone');row('分组','group');row('分类','category');row('考点日期','eventDate');row('周次','week');row('关键词','keywords');row('考频','frequency');row('详情','detail');
+ if(!rows.length)return '<div class="muted" style="font-size:12px">这条知识点只有词条名。点右上角「编辑」可直接在这里补释义 / 例句。</div>';
+ return '<div class="notedetail">'+rows.join('')+'</div>';
+}
+function noteEditHTML(n,i){
+ var o=(typeof n==='string'?{term:n}:n)||{};
+ function f(lb,k,ta){var v=noteVal(o[k]);return '<div class="field" style="margin-top:5px"><label>'+esc(lb)+'</label>'+(ta?'<textarea class="ta" id="ne-'+k+'-'+i+'" style="min-height:40px">'+esc(v)+'</textarea>':'<input id="ne-'+k+'-'+i+'" value="'+esc(v)+'">')+'</div>'}
+ return '<div class="notedetail">'
+  +f('词条名','term')+f('所属模块','module')
+  +f('释义 / 摘要','meaning',true)+f('例句','example',true)+f('侧重辨析','nuance',true)
+  +f('常见搭配（顿号分隔）','collocations',true)+f('易混词（顿号分隔）','confusables',true)+f('适用语境','context',true)
+  +'<div class="row" style="margin-top:8px"><button class="sm primary" onclick="saveNoteEdit('+i+')">保存修改</button><button class="sm" onclick="toggleNoteEdit('+i+')">取消</button><span class="small muted">改完会存到本机资料库，下次导出资料库带回手机</span></div></div>';
+}
+function toggleNoteEdit(i){
+ var open=S.noteOpen&&S.noteOpen[i];if(!open)return;
+ var n=findNote(open);if(!n){n={term:open,module:''};S.notes.push(n);persistLibrary();renderLibraryUI()}
+ S.noteEdit[i]=!S.noteEdit[i];refreshItemDOM(i);
+}
+function saveNoteEdit(i){
+ var open=S.noteOpen&&S.noteOpen[i];if(!open)return;
+ var n=findNote(open);if(!n)return;
+ if(typeof n==='string'){var at=S.notes.indexOf(open);if(at>=0)S.notes[at]=n={term:open}}
+ function val(k){var el=$('ne-'+k+'-'+i);return el?String(el.value||'').trim():''}
+ function arr(v){return v?v.split(/[、,，;；\n]+/).map(function(x){return String(x).trim()}).filter(Boolean):[]}
+ var old=n.term;n.term=val('term')||old;n.module=val('module');n.meaning=val('meaning');n.example=val('example');n.nuance=val('nuance');n.collocations=arr(val('collocations'));n.confusables=arr(val('confusables'));n.context=val('context');
+ var it=S.items[i];if(it&&it.noteTerms){var j=it.noteTerms.indexOf(old);if(j>=0)it.noteTerms[j]=n.term}
+ S.noteOpen[i]=n.term;S.noteEdit[i]=false;persistLibrary();refreshItemDOM(i);renderLibraryUI();
+}
 function renderLibraryUI(){
  $('sourceList').innerHTML=S.sources.map(function(s){return '<option value="'+esc(s)+'" label="'+esc(s)+'"></option>'}).join('');
  var pick=$('sourcePick');
@@ -223,6 +267,7 @@ function renderLibraryUI(){
  var st=$('libstat');st.style.display=(S.sources.length||S.notes.length)?'block':'none';
  st.textContent='已载入 '+S.sources.length+' 个套卷 / 来源、'+S.notes.length+' 个知识点（来源名称可直接下拉选）';
  Array.prototype.forEach.call(document.querySelectorAll('#items select[data-f="addNote"]'),function(el){el.innerHTML=noteOptions()});
+ var dl=$('noteList');if(dl)dl.innerHTML=S.notes.map(function(n){var term=typeof n==='string'?n:n.term,mod=typeof n==='string'?'':(n.module||''),pv=typeof n==='string'?'':String(n.meaning||n.summary||'');return '<option value="'+esc(term)+'">'+esc(mod+(pv?' · '+pv.slice(0,26):''))+'</option>'}).join('');
 }
 function pickSource(v){rememberSource(v);renderLibraryUI()}
 document.getElementById('libfile').addEventListener('change',function(e){
@@ -234,8 +279,8 @@ document.getElementById('libfile').addEventListener('change',function(e){
   (d.papers||[]).forEach(function(p){if(p&&p.name&&names.indexOf(p.name)<0)names.push(p.name)});
   (d.sources||[]).forEach(function(s){var c=cleanSourceName(s);if(c&&names.indexOf(c)<0)names.push(c)});
   S.papers=(d.papers||[]).map(function(p){return{id:p.id||'',name:cleanSourceName(p.name),date:p.date||''}}).filter(function(p){return p.name});
-  S.sources=names;S.notes=(d.notes||[]).map(function(n){return typeof n==='string'?{term:n,module:''}:{term:n.term||'',module:n.module||''}}).filter(function(n){return n.term});
-  try{localStorage.setItem('kg-tool-library',JSON.stringify({sources:S.sources,notes:S.notes,papers:S.papers}))}catch(err){}
+  S.sources=names;S.notes=(d.notes||[]).map(function(n){return typeof n==='string'?{term:n,module:''}:Object.assign({},n,{term:String(n.term||''),module:String(n.module||'')})}).filter(function(n){return n.term});S.noteOpen={};S.noteEdit={};
+  persistLibrary();
   if(S.papers.length)rememberSource(S.papers[S.papers.length-1].name);
   renderLibraryUI();alert('已载入 '+S.sources.length+' 个套卷 / 来源、'+S.notes.length+' 个知识点\n新题默认来源：'+(S.lastSourceName||'未设置'));
  };
@@ -449,16 +494,26 @@ function dropBox(i,w,id){
  rebuildImages(w).then(function(){refreshItemDOM(i);if(w==='a')refreshAnswerSelects();else{var sel=document.querySelector('#items .item[data-idx="'+i+'"] select[data-f="answerId"]');if(sel)sel.value=it.answerId||''}});
 }
 function answerOptions(empty){return '<option value="">'+esc(empty)+'</option>'+allBoxes('a').map(function(ab,i){return '<option value="'+ab.id+'">答案第 '+ab.page+' 页 · 第 '+(i+1)+' 块</option>'}).join('')}
-function addNoteTerm(i,t){if(!t||!S.items[i])return;var a=S.items[i].noteTerms||(S.items[i].noteTerms=[]);t=String(t).trim();if(!t||a.indexOf(t)>=0)return;a.push(t);refreshItemDOM(i)}
+function addNoteTerm(i,t){
+ t=normTerm(t);if(!t||!S.items[i])return;
+ var hit=findNote(t);if(hit)t=normTerm(typeof hit==='string'?hit:hit.term);
+ var a=S.items[i].noteTerms||(S.items[i].noteTerms=[]);
+ S.noteOpen[i]=t;
+ if(a.indexOf(t)>=0){refreshItemDOM(i);return}
+ a.push(t);refreshItemDOM(i);
+}
 function addNoteInput(i){var inp=$('know-in-'+i);if(!inp)return;addNoteTerm(i,inp.value);inp.value='';inp.focus()}
-function dropNote(i,j){if(!S.items[i])return;var a=S.items[i].noteTerms||[];if(a[j]!=null){a.splice(j,1);refreshItemDOM(i)}}
+function dropNote(i,j){if(!S.items[i])return;var a=S.items[i].noteTerms||[];if(a[j]!=null){var gone=a.splice(j,1)[0];if(S.noteOpen[i]===gone)S.noteOpen[i]=null;refreshItemDOM(i)}}
+function toggleNoteDetail(i,j){var t=(S.items[i].noteTerms||[])[j];if(!t)return;S.noteEdit[i]=false;S.noteOpen[i]=(S.noteOpen[i]===t?null:t);refreshItemDOM(i)}
 function shotsHTML(it,i){
- var ns=it.noteTerms||[];
- var nchips=ns.map(function(t,j){return '<span class="fchip kt">'+esc(t)+' <b title="移除知识点" onclick="dropNote('+i+','+j+')">×</b></span>'}).join('');
- var know='<div class="knowbox" style="margin:8px 0"><div class="small" style="color:#0F6E56;font-weight:600;margin-bottom:5px">关联知识点 <span class="muted" style="font-weight:400">· 直接输入或从资料库选，可多选</span></div>'+
+ var ns=it.noteTerms||[],open=S.noteOpen&&S.noteOpen[i];
+ var nchips=ns.map(function(t,j){return '<span class="fchip kt'+(open===t?' on':'')+'" title="点开看释义 / 例句" onclick="toggleNoteDetail('+i+','+j+')">'+esc(t)+' <b title="移除知识点" onclick="event.stopPropagation();dropNote('+i+','+j+')">×</b></span>'}).join('');
+ var editing=S.noteEdit&&S.noteEdit[i];
+ var detail=open?('<div style="margin-top:7px"><div class="row" style="justify-content:space-between"><div class="small" style="color:#0F6E56;font-weight:600">'+esc(open)+'</div><button class="sm" onclick="toggleNoteEdit('+i+')">'+(editing?'✕ 收起编辑':'✎ 编辑')+'</button></div>'+(editing?noteEditHTML(findNote(open),i):noteDetailHTML(findNote(open)))+'</div>'):'';
+ var know='<div class="knowbox" style="margin:8px 0"><div class="small" style="color:#0F6E56;font-weight:600;margin-bottom:5px">关联知识点 <span class="muted" style="font-weight:400">· 点词条看详情，可多选</span></div>'+
   '<div class="boxline" style="min-height:26px">'+(ns.length?nchips:'<span class="muted" style="font-size:12px">还没关联知识点</span>')+'</div>'+
-  '<div class="row" style="margin-top:6px"><input id="know-in-'+i+'" placeholder="例如：资料分析 · 基期计算" style="flex:1" onkeydown="if(event.key===\'Enter\'){event.preventDefault();addNoteInput('+i+')}"><button class="sm" onclick="addNoteInput('+i+')">＋ 添加</button></div>'+
-  (S.notes.length?'<div class="row" style="margin-top:6px"><select style="flex:1;padding:4px 7px" onchange="addNoteTerm('+i+',this.value);this.value=\'\'">'+noteOptions()+'</select></div>':'')+'</div>';
+  '<div class="row" style="margin-top:6px"><input id="know-in-'+i+'" list="noteList" placeholder="输入词条名，自动匹配资料库" style="flex:1" onkeydown="if(event.key===\'Enter\'){event.preventDefault();addNoteInput('+i+')}"><button class="sm" onclick="addNoteInput('+i+')">＋ 添加</button></div>'+
+  (S.notes.length?'<div class="row" style="margin-top:6px"><select style="flex:1;padding:4px 7px" onchange="addNoteTerm('+i+',this.value);this.value=\'\'">'+noteOptions()+'</select></div>':'')+detail+'</div>';
  return '<div class="shots">'+boxChips('q',it,i)+boxChips('a',it,i)+'<div class="shotlabel">题目图</div><img class="bigthumb" src="'+(it.img||'')+'" alt="题目">'+(it.answerImg?'<div class="shotlabel">解析图（已拼接）</div><img class="bigthumb" src="'+it.answerImg+'" alt="解析">':'<div class="shotlabel muted">未连接解析图</div>')+know+'</div>';
 }
 function refreshItemDOM(i){

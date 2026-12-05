@@ -1556,9 +1556,10 @@ function applyPack(items){Promise.all(items.map(function(it){
     var p1=img?idbPut(m.imgId,img):Promise.resolve(),p2=aimg?idbPut(m.answerImgId,aimg):Promise.resolve();
     return Promise.all([p1,p2]).catch(function(){}).then(function(){ST.mistakes.push(m);return m}).then(function(mm){
      (it.noteTerms||[]).forEach(function(t){
-      if(!t)return;
-      var n=(ST.notes||[]).find(function(x){return x&&x.term===t});
-      if(!n){n={id:uid(),term:t,meaning:'',example:'',module:mm.module||'言语理解',links:[],srs:{due:today(),interval:0,reps:0,lapses:0},rounds:[],createdAt:Date.now()};ST.notes.push(n)}
+      var key=String(t==null?'':t).trim().replace(/[：:。.\s]+$/g,'').replace(/\s+/g,' ');
+      if(!key)return;
+      var n=(ST.notes||[]).find(function(x){var xt=String((x&&x.term)||'').trim().replace(/[：:。.\s]+$/g,'').replace(/\s+/g,' ');return xt===key});
+      if(!n){n={id:uid(),term:key,meaning:'',example:'',module:mm.module||'言语理解',links:[],srs:{due:today(),interval:0,reps:0,lapses:0},rounds:[],createdAt:Date.now()};ST.notes.push(n)}
       n.links=n.links||[];
       if(!n.links.some(function(l){return l&&l.type==='mistake'&&l.id===mm.id}))n.links.push({type:'mistake',id:mm.id});
      });
@@ -1646,7 +1647,7 @@ function exportData(){idbAll().then(function(imgs){var out=JSON.parse(JSON.strin
 function cleanSourceName(s){var v=String(s||'').trim().replace(/\s+/g,' ');if(!v||v.length>40)return '';if(v.length>24&&/[，。；？！、：]/.test(v))return '';if(/^\d/.test(v)&&/[一二三四五六七八九十]、/.test(v))return '';return v}
 function exportLibrary(){var sources=[];function add(s){var v=cleanSourceName(s);if(v&&sources.indexOf(v)<0)sources.push(v)}
  (ST.papers||[]).forEach(function(p){add(p&&p.name)});(ST.mistakes||[]).forEach(function(m){add(m&&m.sourceName)});
- var notes=(ST.notes||[]).map(function(n){return{term:n.term||'',module:n.module||''}}).filter(function(n){return n.term});var out={app:'kaogong-workbench',type:'library',version:2,createdAt:new Date().toISOString(),sources:sources,papers:(ST.papers||[]).map(function(p){return{id:p.id,name:p.name,date:p.date,source:p.source}}),notes:notes};var blob=new Blob([JSON.stringify(out)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='考公资料给电脑-'+today()+'.json';a.click();setTimeout(function(){URL.revokeObjectURL(a.href)},1000);toast('已导出 '+sources.length+' 个套卷/来源、'+notes.length+' 个知识点')}
+ var notes=(ST.notes||[]).map(function(n){var o={};Object.keys(n||{}).forEach(function(k){if(['links','srs','rounds','id','createdAt'].indexOf(k)<0)o[k]=n[k]});o.term=n.term||'';return o}).filter(function(n){return n.term});var out={app:'kaogong-workbench',type:'library',version:3,createdAt:new Date().toISOString(),sources:sources,papers:(ST.papers||[]).map(function(p){return{id:p.id,name:p.name,date:p.date,source:p.source}}),notes:notes};var blob=new Blob([JSON.stringify(out)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='考公资料给电脑-'+today()+'.json';a.click();setTimeout(function(){URL.revokeObjectURL(a.href)},1000);toast('已导出 '+sources.length+' 个套卷/来源、'+notes.length+' 个知识点')}
 
 function savePaper(){
  var name=document.getElementById('f-name').value.trim(),date=document.getElementById('f-date').value,score=num(document.getElementById('f-score').value);
