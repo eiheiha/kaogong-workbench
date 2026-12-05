@@ -100,7 +100,7 @@ function load(){
 function normalize(){ST.tiers=ST.tiers||JSON.parse(JSON.stringify(TIER_DEF));ST.mistakes=ST.mistakes||[];ST.notes=ST.notes||[];ST.tasks=ST.tasks||[];ST.studyPlan=ST.studyPlan||null;ST.habits=ST.habits||[];ST.countdowns=ST.countdowns||[];ST.resources=ST.resources||[];ST.materials=ST.materials||[];ST.courses=ST.courses||[];ST.schedule=ST.schedule||defaultSchedule();ST.prefs=ST.prefs||defaultPrefs();ST.dayPlan=ST.dayPlan||{};ST.scheduleSchemes=ST.scheduleSchemes||[];ST.milestones=ST.milestones||[];ST.taskDone=ST.taskDone||{};
  if(!ST.scheduleSchemes.length)ST.scheduleSchemes.push({id:uid(),name:'默认方案',days:[],fixed:JSON.parse(JSON.stringify(ST.schedule.fixed||defaultSchedule().fixed))});
  ST.milestones.forEach(function(ms){ms.dailyLog=ms.dailyLog||{};if(ms.deadline&&ms.deadline<today()){ms.deadline=addDays(today(),7);var left=Math.max(0,(ms.total||0)-(ms.done||0));ms.daily=Math.max(1,Math.ceil(left/7))}});
- ST.mistakes.forEach(function(m){m.answerImgId=m.answerImgId||'';m.review5=m.review5||{}});ST.settings=ST.settings||{target:70,dailyLimit:5,noteLimit:3};if(ST.settings.dailyLimit==null)ST.settings.dailyLimit=5;if(ST.settings.noteLimit==null)ST.settings.noteLimit=3;ST.notes.forEach(function(n){if(!n.srs)n.srs={due:n.due||today(),interval:0,reps:0,lapses:0};if(!n.srs.due)n.srs.due=n.due||today();n.links=n.links||[];n.rounds=n.rounds||[]});ST.tier=ST.tier||'70';ST.mistakes.forEach(function(m){if(!m.srs)m.srs={due:m.due||m.baseDate||today(),interval:0,reps:0,lapses:0};if(!m.srs.due)m.srs.due=m.due||m.baseDate||today();if(m.answer==null)m.answer=m.reasonDetail||'';m.rounds=m.rounds||[];if(!Array.isArray(m.reasons))m.reasons=(m.category||m.reasonCode||m.reasonDetail||m.fixMethod||m.concrete)?[{category:m.category||'',reasonCode:m.reasonCode||'',reasonDetail:m.reasonDetail||'',fixMethod:m.fixMethod||'',concrete:m.concrete||''}]:[]});
+ ST.mistakes.forEach(function(m){m.answerImgId=m.answerImgId||'';m.review5=m.review5||{}});ST.courses.forEach(function(c){if(c.teacher==null)c.teacher='';if(c.minPerLesson==null)c.minPerLesson=45});ST.settings=ST.settings||{target:70,dailyLimit:5,noteLimit:3};if(ST.settings.dailyLimit==null)ST.settings.dailyLimit=5;if(ST.settings.noteLimit==null)ST.settings.noteLimit=3;ST.notes.forEach(function(n){if(!n.srs)n.srs={due:n.due||today(),interval:0,reps:0,lapses:0};if(!n.srs.due)n.srs.due=n.due||today();n.links=n.links||[];n.rounds=n.rounds||[]});ST.tier=ST.tier||'70';ST.mistakes.forEach(function(m){if(!m.srs)m.srs={due:m.due||m.baseDate||today(),interval:0,reps:0,lapses:0};if(!m.srs.due)m.srs.due=m.due||m.baseDate||today();if(m.answer==null)m.answer=m.reasonDetail||'';m.rounds=m.rounds||[];if(!Array.isArray(m.reasons))m.reasons=(m.category||m.reasonCode||m.reasonDetail||m.fixMethod||m.concrete)?[{category:m.category||'',reasonCode:m.reasonCode||'',reasonDetail:m.reasonDetail||'',fixMethod:m.fixMethod||'',concrete:m.concrete||''}]:[]});
  if(!ST.seededMaterial){var names=['引言（P001）','第一章 基期（P003）','第二章 现期（P037）','第三章 增长量（P072）','第四章 一般增长率（P110）','第五章 间隔增长率、年均增长率（P149）','第六章 乘积增长率、混合增长率（P185）','第七章 比重（P222）','第八章 平均数（P274）','第九章 倍数（P315）','第十章 切入点与易错点（P355）'];ST.materials.push({id:uid(),name:'资料分析专项',topics:names.map(function(x){return {id:uid(),name:x,status:'未开始'}}),lastNote:'',createdAt:Date.now()});ST.seededMaterial=true}
 }
 function reasonsOf(m){if(!m)return[];if(Array.isArray(m.reasons)&&m.reasons.length)return m.reasons;if(m.category||m.reasonCode||m.reasonDetail||m.fixMethod||m.concrete)return[{category:m.category||'',reasonCode:m.reasonCode||'',reasonDetail:m.reasonDetail||'',fixMethod:m.fixMethod||'',concrete:m.concrete||''}];return[]}
@@ -475,9 +475,14 @@ function planBuild(cfg){
   (ms.goals.lessons||[]).forEach(function(x){
    var co=ST.courses.find(function(y){return y.id===x.id});if(!co)return;
    var from=courseCursor[x.id]!=null?courseCursor[x.id]:x.from,ds=allocDays(ms.from,ms.to,x.n),used=0;
+   var per=Math.max(10,num(co.minPerLesson)||45),parts=Math.max(1,Math.ceil(per/Math.max(30,daily))),teacher=co.teacher||'';
    for(var k=0;k<x.n;k++){
     var lesson=from+k;if(lesson>(num(co.totalLessons)||1))break;
-    var d=ds[k];(refs[d]=refs[d]||[]).push({text:'网课 · '+co.name+' 第 '+lesson+' 讲',est:45,ref:{type:'course',id:co.id,lesson:lesson},mod:'course',modName:'网课'});
+    var d=ds[k],chunk=Math.round(per/parts);
+    for(var q=0;q<parts;q++){
+     var dd=addDays(d,q),more=parts>1?('（'+(q+1)+'/'+parts+' · '+(q<parts-1?'剩余 '+(per-chunk*(q+1))+' 分，下一段继续':'收尾')+'）'):'';
+     (refs[dd]=refs[dd]||[]).push({text:'网课 · '+(teacher?teacher+' · ':'')+co.name+' 第 '+lesson+' 讲 '+chunk+' 分'+more,est:chunk,ref:{type:'course',id:co.id,lesson:lesson,part:q+1,parts:parts},mod:'course',modName:'网课'});
+    }
     used++;
    }
    courseCursor[x.id]=from+used;
@@ -554,6 +559,22 @@ function planCard(){
   var ws=addDays(today(),-6),week=all.filter(function(x){return x.date>=ws&&x.date<=today()}),wd=week.filter(function(x){return isDone(x.date,'t'+x.id)}).length;
   var nextAll=all.filter(function(x){return x.date>today()&&x.date<=addDays(today(),7)}),mods={};nextAll.forEach(function(x){mods[x.modName]=(mods[x.modName]||0)+1});
   h+='<div class="note teal" style="margin-top:9px"><b>周日总结</b> · 本周 '+wd+'/'+week.length+' 项（'+(week.length?Math.round(wd/week.length*100):0)+'%）<br><b>下周清单</b> · '+nextAll.length+' 项：'+Object.keys(mods).map(function(k){return k+' '+mods[k]}).join('、')+'</div>';
+ }
+ var days=[],todayT=today();
+ for(var q=0;q<7;q++){
+  var dt=addDays(todayT,q),list=all.filter(function(x){return x.date===dt});
+  if(!list.length)continue;
+  var mins=list.reduce(function(a,x){return a+(num(x.est)||0)},0);
+  days.push({date:dt,list:list,mins:mins,wd:['日','一','二','三','四','五','六'][new Date(dt+'T00:00:00').getDay()]});
+ }
+ if(days.length){
+  h+='<div class="divider" style="margin:10px 0 6px"></div><div class="small" style="font-weight:600;margin-bottom:6px;">接下来 7 天</div>';
+  days.forEach(function(day){
+   h+='<div style="margin-bottom:8px;padding:8px 9px;border:1px solid #E8E8E2;border-radius:8px'+(day.date===todayT?';background:#F4FBF8;border-color:#9DD9C4':'')+'">';
+   h+='<div class="row" style="justify-content:space-between;margin-bottom:5px"><b style="font-size:12px">'+(day.date===todayT?'今天':day.date===addDays(todayT,1)?'明天':'周'+day.wd)+' '+cnDate(day.date)+'</b><span class="tiny muted">'+day.list.length+' 项 · 预计 '+Math.round(day.mins/60*10)/10+' 小时</span></div>';
+   day.list.forEach(function(x){var dn=isDone(x.date,'t'+x.id);h+='<div class="row" style="padding:2px 0"><span class="'+(dn?'done':'')+'" style="flex:1;font-size:12px">'+(dn?'✓ ':'· ')+esc(x.text)+'</span><span class="tiny muted">'+(num(x.est)||0)+' 分</span></div>'});
+   h+='</div>';
+  });
  }
  var ms=milestoneNow(pl.milestones||[]);
  if(ms){
@@ -934,7 +955,7 @@ function renderWork(){
  if(!ST.courses.length)h+='<div class="empty" style="padding:12px">主线记「下次从第几讲」，回头补的课单独记，不污染主线</div>';
  ST.courses.forEach(function(c){
   var cv=c.covered||[],tot=c.totalLessons||0,pr=tot?Math.round(cv.length/tot*100):0,pending=(c.reviews||[]).filter(function(x){return !x.done});
-  h+='<div style="margin-bottom:10px"><div class="mod-line"><button class="toggle" data-act="manage-course" data-id="'+c.id+'" style="font-size:12px;font-weight:600;">'+esc(c.name)+'</button><span style="font-weight:600">'+cv.length+'/'+tot+' · '+pr+'%</span></div><div class="bar"><i style="width:'+pr+'%;background:'+(pr>=70?'#1D9E75':pr>=40?'#BA7517':'#B4B2A9')+'"></i></div><div class="tiny muted">主线：下次从第 '+esc(c.mainNext||1)+' 讲继续 · 待回看 '+pending.length+' 条 · <button class="toggle" data-act="del-course" data-id="'+c.id+'">删除</button></div></div>'
+  h+='<div style="margin-bottom:10px"><div class="mod-line"><button class="toggle" data-act="manage-course" data-id="'+c.id+'" style="font-size:12px;font-weight:600;">'+esc(c.name)+'</button><span style="font-weight:600">'+cv.length+'/'+tot+' · '+pr+'%</span></div><div class="bar"><i style="width:'+pr+'%;background:'+(pr>=70?'#1D9E75':pr>=40?'#BA7517':'#B4B2A9')+'"></i></div><div class="tiny muted">'+(c.teacher?esc(c.teacher)+' · ':'')+'单讲 '+(c.minPerLesson||45)+' 分 · 下次从第 '+esc(c.mainNext||1)+' 讲 · 待回看 '+pending.length+' 条 · <button class="toggle" data-act="del-course" data-id="'+c.id+'">删除</button></div></div>'
  });
  h+='</div>';
  h+='<button class="btn primary wide" data-act="new-paper">记一套卷</button>';
@@ -1379,6 +1400,8 @@ function renderMistakes(){
    var d=DICT.find(function(x){return x[0]===m.reasonCode}),isDue=!!(m.srs&&m.srs.due&&m.srs.due<=today());
    h+='<div class="mistake" style="border:.5px solid var(--line);border-radius:12px;background:#fff;padding:11px 12px;margin-bottom:8px;"><div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;"><div style="flex:1;min-width:0"><div style="font-size:13px;font-weight:600;cursor:pointer" data-act="view-mistake" data-id="'+m.id+'">'+esc(m.module||'未分模块')+(m.subModule?' · '+esc(m.subModule):'')+(m.qNo?'　第'+esc(m.qNo)+'题':'')+'</div><div class="tiny muted" style="margin-top:3px">'+esc(m.sourceType||'')+' · '+esc(m.sourceName||'')+(m.sourceDetail?' · '+esc(m.sourceDetail):'')+'</div></div>'+(m.imgId?'<img class="thumb" data-img="'+m.imgId+'" data-act="view-mistake" data-id="'+m.id+'" style="cursor:pointer" alt="错题">':'')+'</div>';
    h+='<div class="small" style="margin-top:7px;color:var(--muted2)">'+esc((m.category||'').replace(/（.*/,''))+(m.reasonCode?' · '+m.reasonCode+' '+esc(d?d[1]:''):'')+'</div>';
+  var ivCur=(m.srs&&m.srs.interval)||0,reviewCnt=(m.rounds||[]).filter(function(r){return r.status==='过关'}).length;
+  h+='<div class="tiny" style="margin-top:5px;color:#0F6E56">复习阶梯 1 / 2 / 4 / 7 / 15 / 30 天 · 已过关 '+reviewCnt+' 次'+(ivCur?' · 当前间隔 '+ivCur+' 天':'')+' · '+(isDue?'<b>今日到期</b>':'下次 '+cnDate(m.srs&&m.srs.due||m.due||m.baseDate))+'</div>';
    if(reasonsOf(m).length>1)h+='<div class="tiny muted" style="margin-top:3px">另有 '+(reasonsOf(m).length-1)+' 项错因，点开查看</div>';
    if(m.fixMethod)h+='<div style="background:var(--tealbg);color:var(--teal);border-radius:9px;padding:7px 9px;font-size:12px;margin-top:7px;line-height:1.5">改正：'+esc(m.fixMethod)+'</div>';
    h+='<div style="display:flex;gap:6px;margin-top:9px;flex-wrap:wrap"><button class="btn sm primary" data-act="view-mistake" data-id="'+m.id+'">看题 · 解析</button><button class="btn sm" data-act="review5-sheet" data-id="'+m.id+'">五步复盘</button><button class="btn sm" data-act="open-mind" data-id="'+m.id+'">复盘历史'+(isDue?' · 今日到期':'')+'</button><button class="btn sm" data-act="edit-mistake" data-id="'+m.id+'">编辑</button><button class="btn sm danger" data-act="del-mistake" data-id="'+m.id+'">删</button></div></div>'
@@ -1688,12 +1711,12 @@ function manageMaterial(id){
  showSheet(h);
 }
 function courseSheet(){
- showSheet('<h2>添加网课</h2><div class="note">主线按顺序记，回头补的课单独记在「回看」里。</div><div class="field" style="margin-top:12px"><label>课程名称</label><input id="co-name" placeholder="如：超格判断推理系统课"></div><div class="grid2"><div class="field"><label>总讲数</label><input id="co-total" type="number" value="30"></div><div class="field"><label>下次从第几讲</label><input id="co-next" type="number" value="1"></div></div><button class="btn primary wide" data-act="save-course">添加课程</button>');
+ showSheet('<h2>添加网课</h2><div class="note">主线按顺序记，回头补的课单独记在「回看」里。填了老师和单讲时长，计划里会显示「超格-老于 · 第1讲 · 3小时」，一讲太长会自动拆到几天。</div><div class="field" style="margin-top:12px"><label>课程名称</label><input id="co-name" placeholder="如：超格判断推理系统课"></div><div class="grid2"><div class="field"><label>老师（可选）</label><input id="co-teacher" placeholder="如：超格-老于"></div><div class="field"><label>单讲时长（分钟）</label><input id="co-min" type="number" value="45"></div></div><div class="grid2"><div class="field"><label>总讲数</label><input id="co-total" type="number" value="30"></div><div class="field"><label>下次从第几讲</label><input id="co-next" type="number" value="1"></div></div><button class="btn primary wide" data-act="save-course">添加课程</button>');
 }
 function manageCourse(id){
  var c=ST.courses.find(function(x){return x.id===id});if(!c)return;
  var tot=Math.min(c.totalLessons||0,80);
- var h='<h2>'+esc(c.name)+'</h2><div class="grid2"><div class="field"><label>总讲数</label><input id="co-total-edit" type="number" value="'+(c.totalLessons||0)+'"></div><div class="field"><label>主线下次从第几讲</label><input id="co-next-edit" type="number" value="'+(c.mainNext||1)+'"></div></div><button class="btn wide" data-act="save-course-main" data-id="'+id+'">保存主线位置</button>';
+ var h='<h2>'+esc(c.name)+'</h2><div class="grid2"><div class="field"><label>总讲数</label><input id="co-total-edit" type="number" value="'+(c.totalLessons||0)+'"></div><div class="field"><label>主线下次从第几讲</label><input id="co-next-edit" type="number" value="'+(c.mainNext||1)+'"></div></div><div class="grid2"><div class="field"><label>老师</label><input id="co-teacher-edit" value="'+esc(c.teacher||'')+'" placeholder="如：超格-老于"></div><div class="field"><label>单讲时长（分钟）</label><input id="co-min-edit" type="number" value="'+(c.minPerLesson||45)+'"></div></div><button class="btn wide" data-act="save-course-main" data-id="'+id+'">保存课程信息</button>';
  var cp=tot?Math.round((c.covered||[]).length/tot*100):0;
  h+='<div class="divider"></div><div class="small muted" style="margin-bottom:7px;">打卡进度 '+((c.covered||[]).length)+' / '+tot+' · '+cp+'%</div><div class="bar" style="margin-bottom:8px;"><i style="width:'+cp+'%;background:#1D9E75;"></i></div><div class="small muted" style="margin-bottom:7px;">已覆盖讲次（跳着看的也打勾）</div><div class="days">'+Array.from({length:tot},function(_,i){var v=i+1;return '<button class="daychip '+((c.covered||[]).indexOf(v)>=0?'on':'')+'" data-act="toggle-cover" data-id="'+id+'" data-v="'+v+'">'+v+'</button>'}).join('')+'</div>';
  h+='<div class="field" style="margin-top:12px;"><label>从目录批量生成讲次</label><textarea id="co-batch" style="min-height:70px" placeholder="每行一个讲次，或粘贴拍照识别的目录"></textarea></div><button class="btn wide" data-act="import-course-lessons" data-id="'+id+'">批量生成讲次</button>';
@@ -1789,9 +1812,9 @@ else if(a==='schemes-sheet'){schemesSheet()}
  else if(a==='save-material-note'){var mr3=ST.materials.find(function(x){return x.id===id});mr3.lastNote=document.getElementById('ma-note').value.trim();save();hideSheet();renderWork();toast('位置已保存')}
  else if(a==='del-material'){confirmBox('删除这份资料？',function(){ST.materials=ST.materials.filter(function(x){return x.id!==id});save();hideSheet();renderWork()})}
  else if(a==='course-sheet'){courseSheet()}
- else if(a==='save-course'){var cn2=document.getElementById('co-name').value.trim();if(!cn2){toast('请填课程名称');return}ST.courses.push({id:uid(),name:cn2,totalLessons:num(document.getElementById('co-total').value)||1,mainNext:num(document.getElementById('co-next').value)||1,covered:[],reviews:[],createdAt:Date.now()});save();hideSheet();renderWork();toast('已添加')}
+ else if(a==='save-course'){var cn2=document.getElementById('co-name').value.trim();if(!cn2){toast('请填课程名称');return}ST.courses.push({id:uid(),name:cn2,teacher:document.getElementById('co-teacher').value.trim(),minPerLesson:num(document.getElementById('co-min').value)||45,totalLessons:num(document.getElementById('co-total').value)||1,mainNext:num(document.getElementById('co-next').value)||1,covered:[],reviews:[],createdAt:Date.now()});save();hideSheet();renderWork();toast('已添加')}
  else if(a==='manage-course'){manageCourse(id)}
- else if(a==='save-course-main'){var c1=ST.courses.find(function(x){return x.id===id});c1.totalLessons=num(document.getElementById('co-total-edit').value)||1;c1.mainNext=num(document.getElementById('co-next-edit').value)||1;save();manageCourse(id);renderWork();toast('主线位置已保存')}
+ else if(a==='save-course-main'){var c1=ST.courses.find(function(x){return x.id===id});c1.totalLessons=num(document.getElementById('co-total-edit').value)||1;c1.mainNext=num(document.getElementById('co-next-edit').value)||1;c1.teacher=document.getElementById('co-teacher-edit').value.trim();c1.minPerLesson=num(document.getElementById('co-min-edit').value)||45;save();manageCourse(id);renderWork();toast('课程信息已保存')}
  else if(a==='toggle-cover'){var c2=ST.courses.find(function(x){return x.id===id}),n2=parseInt(v,10),ix2=c2.covered.indexOf(n2);if(ix2>=0)c2.covered.splice(ix2,1);else c2.covered.push(n2);c2.covered.sort(function(a,b){return a-b});save();manageCourse(id);renderWork()}
  else if(a==='import-course-lessons'){var ci=ST.courses.find(function(x){return x.id===id}),txt=document.getElementById('co-batch').value,nums=[];String(txt).split(/[\n\r、,，\s]+/).forEach(function(s){var mm=String(s).match(/(\d+)/);if(mm)nums.push(parseInt(mm[1],10))});if(!nums.length){toast('没识别到讲次');return}nums=nums.filter(function(n,i){return nums.indexOf(n)===i&&n>0}).sort(function(a,b){return a-b});ci.totalLessons=Math.max(ci.totalLessons||0,nums[nums.length-1]);ci.covered=nums.slice();ci.mainNext=Math.min(ci.totalLessons,nums[nums.length-1]+1);save();manageCourse(id);renderWork();toast('生成 '+ci.totalLessons+' 讲，已打卡 '+nums.length+' 讲')}
  else if(a==='add-rewatch'){var c3=ST.courses.find(function(x){return x.id===id}),ls=num(document.getElementById('rw-lesson').value);if(!ls){toast('请填第几讲');return}c3.reviews.push({id:uid(),lesson:ls,position:document.getElementById('rw-pos').value.trim(),reason:document.getElementById('rw-reason').value.trim(),date:document.getElementById('rw-date').value||today(),done:false});save();manageCourse(id);renderWork();toast('回看已记录')}
