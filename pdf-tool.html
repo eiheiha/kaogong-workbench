@@ -137,15 +137,23 @@ var XC=[
 if(window.pdfjsLib)pdfjsLib.GlobalWorkerOptions.workerSrc='vendor/pdf.worker.min.js';
 var S={qDoc:null,aDoc:null,qPage:1,aPage:1,qBoxes:{},aBoxes:{},items:[],qCanvas:null,aCanvas:null,qCrops:{},aCrops:{},quality:2,append:null,activeItem:0,lastSourceName:'',renderTimer:null,sources:[],notes:[],papers:[]};
 try{S.lastSourceName=localStorage.getItem('kg-tool-source-name')||''}catch(err){}
-try{var lib=JSON.parse(localStorage.getItem('kg-tool-library')||'null');if(lib&&lib.sources)S.sources=lib.sources;if(lib&&lib.notes)S.notes=lib.notes;if(lib&&lib.papers)S.papers=lib.papers}catch(err){}
-function rememberSource(v){S.lastSourceName=v;try{localStorage.setItem('kg-tool-source-name',v)}catch(err){}}
+function cleanSourceName(s){var v=String(s||'').trim().replace(/\s+/g,' ');if(!v||v.length>40)return '';if(v.length>24&&/[，。；？！、：]/.test(v))return '';if(/^\d/.test(v)&&/[一二三四五六七八九十]、/.test(v))return '';return v}
+function shortLabel(s){return s.length>18?s.slice(0,18)+'…':s}
+try{
+ var lib=JSON.parse(localStorage.getItem('kg-tool-library')||'null');
+ if(lib&&lib.sources)S.sources=lib.sources.map(cleanSourceName).filter(function(s){return s});
+ if(lib&&lib.notes)S.notes=lib.notes;
+ if(lib&&lib.papers)S.papers=lib.papers.filter(function(p){return cleanSourceName(p.name)});
+ if(S.lastSourceName&&!cleanSourceName(S.lastSourceName))S.lastSourceName='';
+}catch(err){}
+function rememberSource(v){var c=cleanSourceName(v);if(!c)return;S.lastSourceName=c;try{localStorage.setItem('kg-tool-source-name',c)}catch(err){}}
 function noteOptions(){return '<option value="">＋添加知识点…</option>'+S.notes.map(function(n){return '<option value="'+esc(typeof n==='string'?n:n.term)+'">'+esc(typeof n==='string'?n:n.term+(n.module?' · '+n.module:''))+'</option>'}).join('')}
 function renderLibraryUI(){
  $('sourceList').innerHTML=S.sources.map(function(s){return '<option value="'+esc(s)+'" label="'+esc(s)+'"></option>'}).join('');
  var pick=$('sourcePick');
  if(pick){
   var cur=S.lastSourceName,has=cur&&S.sources.indexOf(cur)>=0;
-  var opt=function(s){return '<option value="'+esc(s)+'" '+(s===cur?'selected':'')+'>'+esc(s)+'</option>'};
+  var opt=function(s){return '<option value="'+esc(s)+'" '+(s===cur?'selected':'')+' title="'+esc(s)+'">'+esc(shortLabel(s))+'</option>'};
   var paperNames=S.papers.map(function(p){return p.name}),otherNames=S.sources.filter(function(s){return paperNames.indexOf(s)<0});
   var html=cur&&!has?opt(cur):'';
   if(paperNames.length)html+='<optgroup label="套卷">'+paperNames.map(opt).join('')+'</optgroup>';
@@ -165,8 +173,8 @@ document.getElementById('libfile').addEventListener('change',function(e){
   if(!d||d.type!=='library'){alert('这不是「套卷+知识点」导出文件');return}
   var names=[];
   (d.papers||[]).forEach(function(p){if(p&&p.name&&names.indexOf(p.name)<0)names.push(p.name)});
-  (d.sources||[]).forEach(function(s){if(s&&names.indexOf(s)<0)names.push(s)});
-  S.papers=(d.papers||[]).map(function(p){return{id:p.id||'',name:p.name||'',date:p.date||''}}).filter(function(p){return p.name});
+  (d.sources||[]).forEach(function(s){var c=cleanSourceName(s);if(c&&names.indexOf(c)<0)names.push(c)});
+  S.papers=(d.papers||[]).map(function(p){return{id:p.id||'',name:cleanSourceName(p.name),date:p.date||''}}).filter(function(p){return p.name});
   S.sources=names;S.notes=(d.notes||[]).map(function(n){return typeof n==='string'?{term:n,module:''}:{term:n.term||'',module:n.module||''}}).filter(function(n){return n.term});
   try{localStorage.setItem('kg-tool-library',JSON.stringify({sources:S.sources,notes:S.notes,papers:S.papers}))}catch(err){}
   if(S.papers.length)rememberSource(S.papers[S.papers.length-1].name);
