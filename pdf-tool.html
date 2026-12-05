@@ -29,6 +29,7 @@ button{border:1px solid #D3D1C7;border-radius:8px;background:#fff;padding:7px 12
 button.primary{background:#1D9E75;border-color:#1D9E75;color:#fff}
 button.warn{background:#A64E13;border-color:#A64E13;color:#fff}
 button.danger{background:#FCEBEB;border-color:#F09595;color:#A32D2D}
+.pgedit{color:#0F6E56;border-bottom:1px dashed #0F6E56;cursor:pointer;padding:0 2px}
 button.sm{padding:4px 9px;font-size:12px}
 .fbar{display:flex;flex-wrap:wrap;gap:5px;margin-top:5px}
 .fbar button{padding:3px 7px;font-size:11px;border-radius:6px;background:#F4FBF8;border-color:#9DD9C4;color:#0F6E56}
@@ -407,12 +408,33 @@ function findBox(w,id){var bs=S[w+'Boxes'];for(var pg in bs){var f=(bs[pg]||[]).
 function itemIds(w,it){var key=w==='q'?'qBoxes':'aBoxes',pk=w==='q'?'qId':'answerId';return (it[key]||(it[pk]?[it[pk]]:[])).slice()}
 function autoDetail(w,ids){var pgs=[];ids.forEach(function(id){var b=findBox(w,id);if(b&&pgs.indexOf(b.page)<0)pgs.push(b.page)});pgs.sort(function(a,b){return a-b});return pgs.length?'PDF 第 '+pgs.join('、')+' 页':''}
 function pageLabel(p){if(S.startPage&&S.startPdfPage&&p){var n=parseInt(S.startPage,10)+(p-S.startPdfPage);return n>0?'P'+n:'PDF 第 '+p+' 页'}return 'PDF 第 '+p+' 页'}
+function itemPage(it){if(it&&it.pageOverride)return 'P'+it.pageOverride;return pageLabel(it&&it.page)}
+function setItemPage(i,v){
+ var it=S.items[i];if(!it)return;
+ var s=String(v||'').trim();
+ if(!s||/^auto$/i.test(s)){delete it.pageOverride;if(it.autoSourceDetail)it.sourceDetail=defaultDetail('q',itemIds('q',it))}
+ else{var m=s.match(/^P?\s*(\d+)$/i);if(!m||parseInt(m[1],10)<=0){renderItems();return}it.pageOverride=String(parseInt(m[1],10));if(it.autoSourceDetail)it.sourceDetail='P'+it.pageOverride}
+ renderItems();
+}
+function editPage(i){
+ var it=S.items[i];if(!it)return;
+ var v=prompt('这道题的页码（直接填数字或 P数字；填 auto 恢复按首页锚点自动推算）',itemPage(it));
+ if(v!==null)setItemPage(i,v);
+}
 function defaultDetail(w,ids){var pgs=[];ids.forEach(function(id){var b=findBox(w,id);if(b&&pgs.indexOf(b.page)<0)pgs.push(b.page)});pgs.sort(function(a,b){return a-b});if(w==='q'&&S.startPage&&S.startPdfPage&&pgs.length)return pgs.map(pageLabel).join('、');return autoDetail(w,ids)}
 function syncAutoDetail(it){if(it.autoSourceDetail)it.sourceDetail=defaultDetail('q',itemIds('q',it))}
 function refreshAutoDetails(){var hit=false;S.items.forEach(function(it){if(it.autoSourceDetail){var d=defaultDetail('q',itemIds('q',it));if(it.sourceDetail!==d){it.sourceDetail=d;hit=true}}});if(hit)renderItems()}
 function pickStartPage(v){var m=String(v||'').trim().match(/^P?\s*(\d+)$/i);S.startPage=m&&parseInt(m[1],10)>0?String(parseInt(m[1],10)):'';try{localStorage.setItem('kg-tool-start-page',S.startPage)}catch(err){}if(!S.startPage)S.startPdfPage=0;else if(!S.startPdfPage&&S.qDoc&&S.qPage)S.startPdfPage=S.qPage;try{localStorage.setItem('kg-tool-start-pdf-page',String(S.startPdfPage||''))}catch(err){}renderStartPageUI();refreshAutoDetails()}
 function anchorCurrentPage(){if(!S.qDoc){alert('请先上传题目 PDF，再翻到试卷首页');return}if(!S.startPage){alert('请先填首页标注，例如 P8');return}S.startPdfPage=S.qPage;try{localStorage.setItem('kg-tool-start-pdf-page',String(S.startPdfPage))}catch(err){}renderStartPageUI();refreshAutoDetails()}
-function renderStartPageUI(){var el=$('startPage');if(el)el.value=S.startPage?'P'+S.startPage:'';var info=$('startPageInfo');if(!info)return;info.textContent=S.startPage&&S.startPdfPage?('首页 = PDF 第 '+S.startPdfPage+' 页 → P'+S.startPage+' · 框题自动按页差推算，不用再手动 ＋1。换 PDF 后需重新设首页。'):(S.startPage?'已填 P'+S.startPage+'，请翻到试卷首页点「设为首页」':'留空 = 来源位置按 PDF 文件页码显示。填 P8 后翻到试卷第一页，点「设为首页」，之后框题自动按页差推算（例：首页是 PDF 第 3 页，框在 PDF 第 5 页 → P10），不用再手动 ＋1。')}
+function startAnchorWarn(){
+ if(!S.startPage||!S.startPdfPage||!S.items.length)return '';
+ var bad=S.items.filter(function(it){var ids=itemIds('q',it),f=ids.length?findBox('q',ids[0]):null;return f&&f.page<S.startPdfPage});
+ return bad.length?('⚠ 检测到 '+bad.length+' 道题的题目框（如 PDF 第 '+Math.min.apply(null,bad.map(function(it){var ids=itemIds('q',it),f=ids.length?findBox('q',ids[0]):null;return f?f.page:999}))+' 页）在首页锚点 PDF 第 '+S.startPdfPage+' 页之前，页差为负、页码会算小。请翻到真正的试卷第一页重新点「设为首页」，或直接改条目上的页码。'):'';
+}
+function renderStartPageUI(){var el=$('startPage');if(el)el.value=S.startPage?'P'+S.startPage:'';var info=$('startPageInfo');if(!info)return;var warn=startAnchorWarn();
+ info.textContent=S.startPage&&S.startPdfPage?('首页 = PDF 第 '+S.startPdfPage+' 页 → P'+S.startPage+' · 框题自动按页差推算，不用再手动 ＋1。换 PDF 后需重新设首页。'+(warn?' '+warn:'')):(S.startPage?'已填 P'+S.startPage+'，请翻到试卷首页点「设为首页」':'留空 = 来源位置按 PDF 文件页码显示。填 P8 后翻到试卷第一页，点「设为首页」，之后框题自动按页差推算（例：首页是 PDF 第 3 页，框在 PDF 第 5 页 → P10），不用再手动 ＋1。');
+ info.style.color=warn?'#A32D2D':'';info.style.fontWeight=warn?'600':'';
+}
 function boxGroup(w,id){for(var i=0;i<S.items.length;i++){var ids=itemIds(w,S.items[i]);if(ids.indexOf(id)>=0)return {i:i,ids:ids}}return null}
 function updateCount(w){$(w+'count').textContent='已框 '+allBoxes(w).length+' 块'}
 function setActive(i){if(!S.items[i])return;S.activeItem=i;Array.prototype.forEach.call(document.querySelectorAll('#items .item'),function(el,j){el.classList.toggle('active',j===i)})}
@@ -701,10 +723,11 @@ function dropReason(i,ri){
 function renderItems(){
  var box=$('items'),st=box.scrollTop;
  var af=document.activeElement,afI=af&&af.getAttribute?af.getAttribute('data-i'):null,afF=af&&af.getAttribute?af.getAttribute('data-f'):null;
+ if($('startPageInfo'))renderStartPageUI();
  $('itemCount').textContent=S.items.length+' 道';
  if(!S.items.length){box.innerHTML='<div class="muted small">在题目 PDF 上拖拽框选，拖一道就出一道错题。跨页的题用条目里的「＋续框」补充。</div>';return}
  box.innerHTML=S.items.map(function(it,i){
-  var head='<div class="itemhead"><b>第 '+esc(it.qNo)+' 题 · '+esc(pageLabel(it.page))+(S.activeItem===i?' <span class="small muted">· 当前</span>':'')+'</b><button class="danger sm" onclick="removeItem('+i+')">删除该题</button></div>';
+  var head='<div class="itemhead"><b>第 '+esc(it.qNo)+' 题 · <span class="pgedit" title="点一下直接改页码，填 auto 恢复自动推算" onclick="editPage('+i+')">'+esc(itemPage(it))+' ✎</span>'+(S.activeItem===i?' <span class="small muted">· 当前</span>':'')+'</b><button class="danger sm" onclick="removeItem('+i+')">删除该题</button></div>';
   var f='<div class="iform">'
    +'<div class="grid3"><div class="field"><label>题号</label><input data-i="'+i+'" data-f="qNo" value="'+esc(it.qNo)+'"></div><div class="field"><label>模块</label><select data-i="'+i+'" data-f="module">'+XC.map(function(m){return '<option '+(m.name===it.module?'selected':'')+'>'+m.name+'</option>'}).join('')+'</select></div><div class="field"><label>细分模块（可直接输入，可触发规则）</label><input list="subModuleList" data-i="'+i+'" data-f="subModule" value="'+esc(it.subModule||'')+'" placeholder="如 图形推理 / 法律常识"></div></div>'
    +'<div class="field"><label>来源名称（自动记忆，可下拉选套卷）</label><input list="sourceList" data-i="'+i+'" data-f="sourceName" value="'+esc(it.sourceName)+'" title="'+esc(it.sourceName)+'" placeholder="书名 / 套卷 / 讲义"></div>'
