@@ -10,7 +10,7 @@ var XC=[
 ];
 var XC_TOTALS={
  guokao:{politics:20,common:15,verbal:30,math:10,judge:35,data:20},
- shaanxi:{politics:15,common:10,verbal:20,math:10,judge:30,data:15}
+ shaanxi:{politics:15,common:10,verbal:35,math:10,judge:30,data:20}
 };
 function xingceVariant(){return (ST&&ST.examCfg&&ST.examCfg.xingceVariant)||'guokao'}
 function shenlunVariant(){return (ST&&ST.examCfg&&ST.examCfg.shenlunVariant)||'guokao'}
@@ -202,7 +202,15 @@ function renderNav(){
 }
 function render(){({work:renderWork,add:renderAdd,exam:renderExam,analysis:renderAnalysis,mistakes:renderMistakes,recite:renderRecite,notes:renderNotes,me:renderMe}[UI.tab]||function(){})()}
 
-function idbOpen(){return new Promise(function(res,rej){if(!window.indexedDB){rej(new Error('no idb'));return}var r=indexedDB.open('tjfp-img',1);r.onupgradeneeded=function(){r.result.createObjectStore('imgs')};r.onsuccess=function(){res(r.result)};r.onerror=function(){rej(r.error)}})}
+function idbOpen(){return new Promise(function(res,rej){
+ if(!window.indexedDB){rej(new Error('当前环境不支持本地存储，请通过 http/https 打开页面'));return}
+ var done=false,t=setTimeout(function(){if(!done){done=true;rej(new Error('本地存储打开超时，本地文件预览可能禁用了存储'))}},3000),r;
+ try{r=indexedDB.open('tjfp-img',1)}catch(err){clearTimeout(t);rej(new Error('本地存储不可用：'+((err&&err.message)||'请通过 http/https 打开')));return}
+ r.onupgradeneeded=function(){try{r.result.createObjectStore('imgs')}catch(e){}};
+ r.onblocked=function(){clearTimeout(t);if(!done){done=true;rej(new Error('本地存储被其他页面占用，请关闭重复页面后重试'))}};
+ r.onsuccess=function(){clearTimeout(t);if(!done){done=true;res(r.result)}};
+ r.onerror=function(){clearTimeout(t);if(!done){done=true;rej(r.error||new Error('本地存储打开失败'))}};
+})}
 function idbPut(k,v){return idbOpen().then(function(db){return new Promise(function(res,rej){var tx=db.transaction('imgs','readwrite');tx.objectStore('imgs').put(v,k);tx.oncomplete=function(){res()};tx.onerror=function(){rej(tx.error)};tx.onabort=function(){rej(tx.error||new Error('存储中断'))}})})}
 function idbGet(k){return idbOpen().then(function(db){return new Promise(function(res,rej){var tx=db.transaction('imgs','readonly'),q=tx.objectStore('imgs').get(k);q.onsuccess=function(){res(q.result)};q.onerror=function(){rej(q.error)}})})}
 var AUDIO_CHUNK=2*1024*1024;
@@ -752,14 +760,18 @@ function examDelAudio(t){
 }
 function refreshExamAudioRow(t){
  var row=document.getElementById('ex-audio-row');if(!row)return;
- idbGet(examAudioUrl(t)+'-meta').then(function(meta){
-  var row=document.getElementById('ex-audio-row');if(!row)return;
+ function paint(meta,err){
+  var r=document.getElementById('ex-audio-row');if(!r)return;
   var name=(ST.examCfg&&ST.examCfg.audioNames&&ST.examCfg.audioNames[t])||(meta&&meta.name)||'未导入录音';
   var label=meta?'<span class="pill teal">已存本机 '+Math.round(meta.size/1048576)+'MB</span>':'<span class="pill gray">未导入</span>';
-  row.innerHTML='<div class="row"><span class="grow small">'+esc(name)+'</span>'+label+'</div>'+
+  r.innerHTML='<div class="row"><span class="grow small">'+esc(name)+'</span>'+label+'</div>'+
    '<div class="row" style="margin-top:6px"><label class="btn sm" style="cursor:pointer">'+(meta?'更换录音':'导入录音')+'<input type="file" accept="audio/*" id="ex-audio" style="display:none" data-ex-type="'+t+'"></label>'+
-   (meta?'<button class="btn sm danger" data-act="exam-audio-del">删除</button>':'')+'</div>';
- }).catch(function(){});
+   (meta?'<button class="btn sm danger" data-act="exam-audio-del">删除</button>':'')+'</div>'+
+   (err?'<div class="tiny" style="color:#b42318;margin-top:6px">'+esc(err)+'</div>':'');
+ }
+ var done=false,timer=setTimeout(function(){if(!done){done=true;paint(null,'读取本机录音超时：本地文件预览可能禁用存储，请通过 http/https 打开页面')}},3500);
+ idbGet(examAudioUrl(t)+'-meta').then(function(meta){if(done)return;done=true;clearTimeout(timer);paint(meta)})
+ .catch(function(err){if(done)return;done=true;clearTimeout(timer);paint(null,'读取本机录音失败：'+((err&&err.message)||'存储不可用'))});
 }
 function stopExamAudio(){var e=UI.exam;if(e&&e.audio){try{e.audio.pause()}catch(err){}if(e.audio.src&&e.audio.src.indexOf('blob:')===0)URL.revokeObjectURL(e.audio.src)}}
 function examFinish(auto){
