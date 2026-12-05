@@ -288,8 +288,38 @@ function rateNote(id,rating){
  else{UI.noteRevealed=false;noteFlash(q[UI.noteIdx].n.id)}
 }
 function doneKey(t){return ST.taskDone[t]||(ST.taskDone[t]={})}
-function isDone(t,k){return !!doneKey(t)[k]}
+function partOf(t,k){var v=doneKey(t)[k];if(!v)return 0;if(v===true)return 100;if(typeof v==='number')return Math.max(0,Math.min(100,v));if(v.p!=null)return Math.max(0,Math.min(100,v.p));return 100}
+function doneScore(t,k){return partOf(t,k)/100}
+function isDone(t,k){return partOf(t,k)>=100}
 function toggleDone(t,k){var d=doneKey(t);if(d[k])delete d[k];else d[k]=true;save()}
+function setPart(t,k,p){var d=doneKey(t);if(p<=0)delete d[k];else if(p>=100)d[k]=true;else d[k]={p:Math.round(p)};save()}
+function rolloverTasks(){
+ var t=today(),changed=false;
+ (ST.tasks||[]).forEach(function(x){
+  if(!x.date||x.date>=t)return;
+  if(isDone(x.date,'t'+x.id))return;
+  x.rollFrom=x.rollFrom||x.date;x.rolled=(x.rolled||0)+1;x.date=t;changed=true;
+ });
+ if(changed)save();return changed;
+}
+function weekCard(){
+ var t=today(),ws=addDays(t,-((weekday(t)+6)%7)),days=[],total=0,done=0;
+ for(var i=0;i<7;i++){
+  var d=addDays(ws,i),list=ST.tasks.filter(function(x){return x.date===d}),dn=0;
+  list.forEach(function(x){dn+=doneScore(d,'t'+x.id)});
+  total+=list.length;done+=dn;days.push({date:d,n:list.length,done:dn,pct:list.length?Math.round(dn/list.length*100):0,today:d===t});
+ }
+ var pending=ST.tasks.filter(function(x){return x.date<t&&!isDone(x.date,'t'+x.id)}).length;
+ var h='<div class="card"><div class="head" style="margin-bottom:8px"><h2>本周打卡</h2><span class="small muted">完成 '+(+done.toFixed(1))+' / '+total+' · '+(total?Math.round(done/total*100):0)+'%</span></div>';
+ h+='<div class="tiny muted" style="margin-bottom:8px">只统计清单和计划任务；闪卡、习惯这类每天自动刷新的不计入历史。</div>';
+ days.forEach(function(x){
+  var dt=new Date(x.date+'T00:00:00'),wd=['日','一','二','三','四','五','六'][dt.getDay()];
+  h+='<div class="row" style="padding:4px 0"><span class="pill '+(x.today?'teal':'gray')+'" style="width:52px;text-align:center">周'+wd+'</span><span class="grow tiny muted">'+cnDate(x.date)+' · '+x.n+' 项</span><span class="tiny">'+(+x.done.toFixed(1))+'/'+x.n+'</span><span class="tiny" style="width:34px;text-align:right">'+x.pct+'%</span></div>';
+ });
+ if(pending)h+='<div class="note amber" style="margin-top:8px">有 '+pending+' 项过期未完成，已自动顺延到今天</div>';
+ h+='<button class="btn wide" data-act="week-roll" style="margin-top:8px">把本周未完成批量顺延到今天</button></div>';
+ return h;
+}
 function streak(){var d=new Date(),n=0;for(var i=0;i<400;i++){var s=fmt(d),o=ST.taskDone[s];if(o&&Object.keys(o).length){n++;d.setDate(d.getDate()-1)}else if(i===0){d.setDate(d.getDate()-1)}else break}return n}
 function trendSVG(list,target){
  if(!list.length)return '<div class="empty">还没有成绩记录，去「记卷」添加一套吧</div>';
@@ -307,8 +337,8 @@ function trendSVG(list,target){
  return s+'</svg>';
 }
 function taskRow(key,text,extra,sub){
- var d=isDone(today(),key);
- return '<div class="row"><span class="check '+(d?'on':'')+'" data-act="toggle-task" data-k="'+esc(key)+'">'+(d?'✓':'')+'</span><div class="grow"><div class="'+(d?'done':'')+'" style="font-size:12px">'+esc(text)+'</div>'+(sub?'<div class="tiny muted">'+esc(sub)+'</div>':'')+'</div>'+(extra||'')+'</div>';
+ var d=isDone(today(),key),p=partOf(today(),key);
+ return '<div class="row"><span class="check '+(d?'on':'')+'" data-act="toggle-task" data-k="'+esc(key)+'">'+(d?'✓':(p>0?p+'%':''))+'</span><div class="grow"><div class="'+(d?'done':'')+'" style="font-size:12px">'+esc(text)+'</div>'+(sub?'<div class="tiny muted">'+esc(sub)+'</div>':'')+'</div>'+(p>0&&p<100?'<button class="toggle" data-act="part-sheet" data-k="'+esc(key)+'" data-label="'+esc(text)+'">改比例</button>':'<button class="toggle" data-act="part-sheet" data-k="'+esc(key)+'" data-label="'+esc(text)+'">部分</button>')+(extra||'')+'</div>';
 }
 
 function fmtMin(m){return pad(Math.floor(m/60))+':'+pad(m%60)}
@@ -653,13 +683,13 @@ function renderWork(){
  var habits=ST.habits.filter(function(h){return habitDueOn(h,t)});
  var fq=flashQueue(),due=fq.list,nq=noteQueue(),notes=nq.list,manual=ST.tasks.filter(function(x){return x.date===t});
  var total=habits.length+due.length+notes.length+manual.length,doneN=0;
- habits.forEach(function(h){if(isDone(t,'h'+h.id))doneN++});due.forEach(function(x){if(isDone(t,'r'+x.m.id))doneN++});notes.forEach(function(x){if(isDone(t,'n'+x.n.id))doneN++});manual.forEach(function(x){if(isDone(t,'t'+x.id))doneN++});
+ habits.forEach(function(h){doneN+=doneScore(t,'h'+h.id)});due.forEach(function(x){doneN+=doneScore(t,'r'+x.m.id)});notes.forEach(function(x){doneN+=doneScore(t,'n'+x.n.id)});manual.forEach(function(x){doneN+=doneScore(t,'t'+x.id)});
  var nc=ST.countdowns.slice().sort(function(a,b){return a.date<b.date?-1:1})[0];
  var weekStart=addDays(t,-((weekday(t)+6)%7));
  var weekPapers=realPapers().filter(function(p){return p.date>=weekStart&&p.date<=t}).length;
  var plan=buildPlan();
  var pool=collectTasks(),auto=pool.filter(function(x){return x.source==='学习资料'||x.source==='网课进度'||x.source==='今日安排'}),reciteTasks=pool.filter(function(x){return x.source==='背诵计划'});
- total+=auto.length+reciteTasks.length;auto.forEach(function(x){if(isDone(t,x.key))doneN++});reciteTasks.forEach(function(x){if(isDone(t,x.key))doneN++});
+ total+=auto.length+reciteTasks.length;auto.forEach(function(x){doneN+=doneScore(t,x.key)});reciteTasks.forEach(function(x){doneN+=doneScore(t,x.key)});
  var pendingN=ST.milestones.reduce(function(a,ms){return a+reciteQueue(ms).need},0);
  var h='<div class="head"><div><h1>工作台</h1><div class="small muted">'+(d.getMonth()+1)+'月'+d.getDate()+'日 周'+wk+'</div></div><span class="pill teal">连续 '+streak()+' 天</span></div>';
  if(pendingN)h+='<div class="note" style="margin-bottom:10px">今天还有 <b>'+pendingN+'</b> 项背诵没完成 · <button class="toggle" data-act="go-recite">去背错题和知识点</button></div>';
@@ -692,9 +722,10 @@ function renderWork(){
  }
  h+='<button class="btn wide" data-act="timer-sheet" style="margin-top:10px;">限时训练</button></div>';
  h+=planCard();
+ h+=weekCard();
  h+=milestoneCard();
  h+='<div class="grid3" style="margin-bottom:10px"><div class="metric"><div class="l">今日任务</div><div class="v">'+total+'</div></div><div class="metric"><div class="l">距最近考试</div><div class="v">'+(nc?dayDiff(t,nc.date):'—')+'</div></div><div class="metric"><div class="l">本周套卷</div><div class="v">'+weekPapers+'</div></div></div>';
- h+='<div class="card"><div class="head"><h2>今日任务</h2><span class="small muted">完成 '+doneN+' / '+total+'</span></div>';
+ h+='<div class="card"><div class="head"><h2>今日任务</h2><span class="small muted">完成 '+(+doneN.toFixed(1))+' / '+total+'</span></div>';
  h+='<div class="small muted" style="margin-bottom:6px;">固定习惯</div>';
  if(!habits.length)h+='<div class="tiny muted" style="padding:6px 0;">暂无，去下方添加周期任务</div>';
  habits.forEach(function(x){h+=taskRow('h'+x.id,x.text,'',x.type==='daily'?'每天':x.type==='weekly'?'每周 '+x.values.join('、'):'每月 '+x.values.join('、')+' 号')});
@@ -1459,6 +1490,14 @@ document.addEventListener('click',function(e){
  var el=e.target.closest('[data-act]');if(!el)return;
  var a=el.getAttribute('data-act'),id=el.getAttribute('data-id'),v=el.getAttribute('data-v');
  if(a==='toggle-task'){toggleDone(today(),el.getAttribute('data-k'));renderWork()}
+ else if(a==='part-sheet'){
+  var pk=el.getAttribute('data-k'),plabel=el.getAttribute('data-label')||'这项任务',pp=partOf(today(),pk);
+  showSheet('<h2>部分完成</h2><div class="note" style="margin-bottom:10px">'+esc(plabel)+'<br>当前 '+(pp||0)+'%。填完成比例后按折算计入今日完成率。</div><div class="days">'+[25,50,75,100].map(function(x){return '<button class="daychip '+(pp===x?'on':'')+'" data-act="part-set" data-k="'+esc(pk)+'" data-v="'+x+'">'+x+'%</button>'}).join('')+'</div><div class="field" style="margin-top:10px"><label>自定义比例（0–100）</label><input id="part-val" type="number" min="0" max="100" value="'+(pp||0)+'"></div><button class="btn primary wide" data-act="part-custom" data-k="'+esc(pk)+'">保存比例</button><button class="btn wide" data-act="part-clear" data-k="'+esc(pk)+'">清空完成状态</button>');
+ }
+ else if(a==='part-set'){setPart(today(),el.getAttribute('data-k'),parseInt(v,10));hideSheet();renderWork();toast('已记录 '+v+'% 完成')}
+ else if(a==='part-custom'){var pv=parseInt(document.getElementById('part-val').value,10);if(isNaN(pv)||pv<0||pv>100){toast('填 0–100 的数字');return}setPart(today(),el.getAttribute('data-k'),pv);hideSheet();renderWork();toast('已记录 '+pv+'% 完成')}
+ else if(a==='part-clear'){setPart(today(),el.getAttribute('data-k'),0);hideSheet();renderWork();toast('已清空')}
+ else if(a==='week-roll'){confirmBox('把本周所有未完成的清单/计划任务顺延到今天？已完成的不动。',function(){var t=today(),ws=addDays(t,-((weekday(t)+6)%7)),n=0;ST.tasks.forEach(function(x){if(x.date>=ws&&x.date<=t&&!isDone(x.date,'t'+x.id)){x.rollFrom=x.rollFrom||x.date;x.rolled=(x.rolled||0)+1;x.date=t;n++}});save();renderWork();toast('已顺延 '+n+' 项')})}
  else if(a==='plan-sheet'){planSheet()}
  else if(a==='plan-focus'){UI.planFocus=UI.planFocus||[];var ix=UI.planFocus.indexOf(v);if(ix>=0)UI.planFocus.splice(ix,1);else UI.planFocus.push(v);document.querySelectorAll('[data-act="plan-focus"]').forEach(function(b){b.classList.toggle('on',UI.planFocus.indexOf(b.getAttribute('data-v'))>=0)})}
  else if(a==='plan-generate'){
@@ -1646,5 +1685,5 @@ document.addEventListener('change',function(e){
  }
 });
 document.getElementById('mask').addEventListener('click',hideSheet);
-load();applyVariantTotals();renderNav();render();
+load();applyVariantTotals();rolloverTasks();renderNav();render();
 if('serviceWorker' in navigator&&location.protocol!=='file:')window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js').catch(function(){})});
