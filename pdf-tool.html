@@ -128,10 +128,10 @@ button:disabled{opacity:.45;cursor:not-allowed}
 <div class="field"><label>答案 PDF（可选）</label><input type="file" id="afile" accept="application/pdf"></div>
 <div class="field"><label>清晰度</label><select id="quality"><option value="1">标准</option><option value="2" selected>高清</option><option value="3">超清</option></select></div>
 <div class="field"><label>起始题号</label><input id="startNo" type="number" value="1"></div>
-<div class="field"><label>起始页码（留空=读 PDF 文件页码）</label><div class="row" style="gap:5px"><input id="startPage" type="text" inputmode="numeric" placeholder="如 P8" onchange="pickStartPage(this.value)"><button class="sm" title="页码 +1，换下一页时点一下" onclick="bumpStartPage(1)">＋1</button></div></div>
+<div class="field"><label>首页标注（翻到试卷首页后填）</label><div class="row" style="gap:5px"><input id="startPage" type="text" inputmode="numeric" placeholder="如 P8" onchange="pickStartPage(this.value)"><button class="sm" onclick="anchorCurrentPage()" title="把左栏当前 PDF 页设为首页">设当前页为首页</button></div></div>
 <div class="field"><label>手机资料（套卷 / 知识点）</label><input type="file" id="libfile" accept="application/json,.json"></div>
 </div>
-<div class="small muted" style="margin:-2px 0 6px">填了 P8 后，新框的题来源位置统一写 P8（换页点 ＋1）；留空才按 PDF 文件页码自动读，不受封面 / 目录影响。</div>
+<div id="startPageInfo" class="small muted" style="margin:-2px 0 6px">留空 = 来源位置按 PDF 文件页码显示。填 P8 后翻到试卷第一页，点「设当前页为首页」，之后框题自动按页差推算（例：首页是 PDF 第 3 页，框在 PDF 第 5 页 → P10），不用再手动 ＋1。</div>
 <div id="libstat" class="libstat" style="display:none"></div>
 <div id="libPick" class="libstat" style="display:none">新题默认来源：<select id="sourcePick" style="width:auto;min-width:240px;padding:3px 6px" onchange="pickSource(this.value)"></select><span class="small muted">（切换后新框的题自动用这个名字）</span></div>
 <div class="smartbar">
@@ -202,7 +202,8 @@ try{
  if(!Array.isArray(S.rules))S.rules=[];
  S.defaultModule=localStorage.getItem('kg-tool-default-module')||'';
  S.startPage=localStorage.getItem('kg-tool-start-page')||'';
-}catch(err){S.rules=JSON.parse(JSON.stringify(DEFAULT_RULES));S.defaultModule='';S.startPage=''}
+ S.startPdfPage=parseInt(localStorage.getItem('kg-tool-start-pdf-page'),10)||0;
+}catch(err){S.rules=JSON.parse(JSON.stringify(DEFAULT_RULES));S.defaultModule='';S.startPage='';S.startPdfPage=0}
 if(XC.map(function(m){return m.name}).indexOf(S.defaultModule)<0)S.defaultModule='';
 function rememberSource(v){var c=cleanSourceName(v);if(!c)return;S.lastSourceName=c;try{localStorage.setItem('kg-tool-source-name',c)}catch(err){}}
 function noteOptions(){return '<option value="">＋添加知识点…</option>'+S.notes.map(function(n){return '<option value="'+esc(typeof n==='string'?n:n.term)+'">'+esc(typeof n==='string'?n:n.term+(n.module?' · '+n.module:''))+'</option>'}).join('')}
@@ -243,7 +244,7 @@ document.getElementById('libfile').addEventListener('change',function(e){
 var $=function(id){return document.getElementById(id)};
 document.getElementById('quality').onchange=function(){S.quality=parseInt(this.value,10)||2;if(S.qDoc)renderPage('q',S.qPage);if(S.aDoc)renderPage('a',S.aPage)};
 ['q','a'].forEach(function(w){
- $(w+'file').addEventListener('change',function(e){var f=e.target.files[0];if(!f)return;f.arrayBuffer().then(function(ab){return pdfjsLib.getDocument({data:ab}).promise}).then(function(doc){S[w+'Doc']=doc;S[w+'Boxes']={};S[w+'Crops']={};$(w+'jump').max=String(doc.numPages);renderPage(w,1)}).catch(function(err){alert('PDF 读取失败：'+err.message)})});
+ $(w+'file').addEventListener('change',function(e){var f=e.target.files[0];if(!f)return;f.arrayBuffer().then(function(ab){return pdfjsLib.getDocument({data:ab}).promise}).then(function(doc){S[w+'Doc']=doc;S[w+'Boxes']={};S[w+'Crops']={};if(w==='q'){S.startPdfPage=0;try{localStorage.setItem('kg-tool-start-pdf-page','')}catch(err){}renderStartPageUI()} $(w+'jump').max=String(doc.numPages);renderPage(w,1)}).catch(function(err){alert('PDF 读取失败：'+err.message)})});
 });
 function renderCanvas(w,page){var doc=S[w+'Doc'];if(!doc)return Promise.resolve(null);return doc.getPage(page).then(function(p){var v0=p.getViewport({scale:1}),scale=Math.min(4,(760*S.quality)/v0.width),vp=p.getViewport({scale:scale}),c=document.createElement('canvas');c.width=Math.round(vp.width);c.height=Math.round(vp.height);var task=p.render({canvasContext:c.getContext('2d'),viewport:vp});return (task&&task.promise?task.promise:Promise.resolve(task)).then(function(){return c})})}
 function renderPage(w,n){var doc=S[w+'Doc'];if(!doc)return;n=Math.max(1,Math.min(doc.numPages,n));S[w+'Page']=n;$(w+'page').textContent='/ '+doc.numPages+' 页';$(w+'jump').value=String(n);renderCanvas(w,n).then(function(c){if(!c)return;S[w+'Canvas']=c;var img=$(w+'img');img.onload=function(){setupBoxes(w)};img.src=c.toDataURL('image/jpeg',.92)})}
@@ -254,11 +255,13 @@ function allBoxes(w){var out=[];Object.keys(S[w+'Boxes']).map(Number).sort(funct
 function findBox(w,id){var bs=S[w+'Boxes'];for(var pg in bs){var f=(bs[pg]||[]).find(function(b){return b.id===id});if(f)return f}return null}
 function itemIds(w,it){var key=w==='q'?'qBoxes':'aBoxes',pk=w==='q'?'qId':'answerId';return (it[key]||(it[pk]?[it[pk]]:[])).slice()}
 function autoDetail(w,ids){var pgs=[];ids.forEach(function(id){var b=findBox(w,id);if(b&&pgs.indexOf(b.page)<0)pgs.push(b.page)});pgs.sort(function(a,b){return a-b});return pgs.length?'PDF 第 '+pgs.join('、')+' 页':''}
-function defaultDetail(w,ids){if(w==='q'&&S.startPage)return 'P'+S.startPage;return autoDetail(w,ids)}
+function pageLabel(p){if(S.startPage&&S.startPdfPage&&p){var n=parseInt(S.startPage,10)+(p-S.startPdfPage);return n>0?'P'+n:'PDF 第 '+p+' 页'}return 'PDF 第 '+p+' 页'}
+function defaultDetail(w,ids){var pgs=[];ids.forEach(function(id){var b=findBox(w,id);if(b&&pgs.indexOf(b.page)<0)pgs.push(b.page)});pgs.sort(function(a,b){return a-b});if(w==='q'&&S.startPage&&S.startPdfPage&&pgs.length)return pgs.map(pageLabel).join('、');return autoDetail(w,ids)}
 function syncAutoDetail(it){if(it.autoSourceDetail)it.sourceDetail=defaultDetail('q',itemIds('q',it))}
-function pickStartPage(v){var m=String(v||'').trim().match(/^P?\s*(\d+)$/i);S.startPage=m&&parseInt(m[1],10)>0?String(parseInt(m[1],10)):'';try{localStorage.setItem('kg-tool-start-page',S.startPage)}catch(err){}renderStartPageUI()}
-function bumpStartPage(d){var n=parseInt(S.startPage,10)||0;pickStartPage(String(Math.max(1,n+d)))}
-function renderStartPageUI(){var el=$('startPage');if(el)el.value=S.startPage?'P'+S.startPage:''}
+function refreshAutoDetails(){var hit=false;S.items.forEach(function(it){if(it.autoSourceDetail){var d=defaultDetail('q',itemIds('q',it));if(it.sourceDetail!==d){it.sourceDetail=d;hit=true}}});if(hit)renderItems()}
+function pickStartPage(v){var m=String(v||'').trim().match(/^P?\s*(\d+)$/i);S.startPage=m&&parseInt(m[1],10)>0?String(parseInt(m[1],10)):'';try{localStorage.setItem('kg-tool-start-page',S.startPage)}catch(err){}if(!S.startPage)S.startPdfPage=0;else if(!S.startPdfPage&&S.qDoc&&S.qPage)S.startPdfPage=S.qPage;try{localStorage.setItem('kg-tool-start-pdf-page',String(S.startPdfPage||''))}catch(err){}renderStartPageUI();refreshAutoDetails()}
+function anchorCurrentPage(){if(!S.qDoc){alert('请先上传题目 PDF，再翻到试卷首页');return}if(!S.startPage){alert('请先填首页标注，例如 P8');return}S.startPdfPage=S.qPage;try{localStorage.setItem('kg-tool-start-pdf-page',String(S.startPdfPage))}catch(err){}renderStartPageUI();refreshAutoDetails()}
+function renderStartPageUI(){var el=$('startPage');if(el)el.value=S.startPage?'P'+S.startPage:'';var info=$('startPageInfo');if(!info)return;info.textContent=S.startPage&&S.startPdfPage?('首页 = PDF 第 '+S.startPdfPage+' 页 → P'+S.startPage+' · 框题自动按页差推算，不用再手动 ＋1。换 PDF 后需重新设首页。'):(S.startPage?'已填 P'+S.startPage+'，请翻到试卷首页点「设当前页为首页」':'留空 = 来源位置按 PDF 文件页码显示。填 P8 后翻到试卷第一页，点「设当前页为首页」，之后框题自动按页差推算（例：首页是 PDF 第 3 页，框在 PDF 第 5 页 → P10），不用再手动 ＋1。')}
 function boxGroup(w,id){for(var i=0;i<S.items.length;i++){var ids=itemIds(w,S.items[i]);if(ids.indexOf(id)>=0)return {i:i,ids:ids}}return null}
 function updateCount(w){$(w+'count').textContent='已框 '+allBoxes(w).length+' 块'}
 function setActive(i){if(!S.items[i])return;S.activeItem=i;Array.prototype.forEach.call(document.querySelectorAll('#items .item'),function(el,j){el.classList.toggle('active',j===i)})}
@@ -521,7 +524,7 @@ function renderItems(){
  $('itemCount').textContent=S.items.length+' 道';
  if(!S.items.length){box.innerHTML='<div class="muted small">在题目 PDF 上拖拽框选，拖一道就出一道错题。跨页的题用条目里的「＋续框」补充。</div>';return}
  box.innerHTML=S.items.map(function(it,i){
-  var head='<div class="itemhead"><b>第 '+esc(it.qNo)+' 题 · PDF 第 '+it.page+' 页'+(S.activeItem===i?' <span class="small muted">· 当前</span>':'')+'</b><button class="danger sm" onclick="removeItem('+i+')">删除该题</button></div>';
+  var head='<div class="itemhead"><b>第 '+esc(it.qNo)+' 题 · '+esc(pageLabel(it.page))+(S.activeItem===i?' <span class="small muted">· 当前</span>':'')+'</b><button class="danger sm" onclick="removeItem('+i+')">删除该题</button></div>';
   var f='<div class="iform">'
    +'<div class="grid2"><div class="field"><label>题号</label><input data-i="'+i+'" data-f="qNo" value="'+esc(it.qNo)+'"></div><div class="field"><label>模块</label><select data-i="'+i+'" data-f="module">'+XC.map(function(m){return '<option '+(m.name===it.module?'selected':'')+'>'+m.name+'</option>'}).join('')+'</select></div></div>'
    +'<div class="field"><label>来源名称（自动记忆，可下拉选套卷）</label><input list="sourceList" data-i="'+i+'" data-f="sourceName" value="'+esc(it.sourceName)+'" title="'+esc(it.sourceName)+'" placeholder="书名 / 套卷 / 讲义"></div>'
