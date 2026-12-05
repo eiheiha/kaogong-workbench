@@ -8,8 +8,9 @@
 *{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:#F7F7F3;color:#2C2C2A;font-size:14px}
 header{background:#fff;border-bottom:1px solid #E8E8E2;padding:14px 22px;display:flex;justify-content:space-between;align-items:center}
 h1{font-size:17px;margin:0;font-weight:600}header .small{color:#888780;font-size:12px}
-.wrap{max-width:1680px;margin:0 auto;padding:18px}
-.workbench{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.35fr);gap:14px;align-items:start}
+.wrap{max-width:1860px;margin:0 auto;padding:14px 18px}
+.workbench{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,.82fr);gap:12px;align-items:start}
+.grid4{display:grid;grid-template-columns:1.2fr 1.2fr .8fr .6fr;gap:10px}
 @media(max-width:1150px){.workbench{grid-template-columns:1fr 1fr}.workbench .itemcard{grid-column:1/-1}}
 @media(max-width:760px){.workbench{grid-template-columns:1fr}}
 .card{background:#fff;border:1px solid #E8E8E2;border-radius:12px;padding:16px;margin-bottom:14px}
@@ -25,10 +26,15 @@ button.danger{background:#FCEBEB;border-color:#F09595;color:#A32D2D}
 button.sm{padding:4px 9px;font-size:12px}
 button:disabled{opacity:.45;cursor:not-allowed}
 .row{display:flex;gap:8px;align-items:center}
-.stage{position:relative;width:100%;line-height:0;background:#F1EFE8;border:1px solid #E8E8E2;border-radius:10px;overflow:hidden;user-select:none;-webkit-user-select:none}
-.stage .pg{display:block;width:100%;height:auto;pointer-events:none;-webkit-user-drag:none}
+.stage{position:relative;width:max-content;max-width:100%;margin:0 auto;line-height:0;background:#F1EFE8;border:1px solid #E8E8E2;border-radius:10px;overflow:visible;user-select:none;-webkit-user-select:none}
+.stage .pg{display:block;width:auto;height:auto;max-width:100%;max-height:calc(100vh - 205px);pointer-events:none;-webkit-user-drag:none;border-radius:9px}
 .stage .layer{position:absolute;left:0;top:0;width:100%;height:100%;cursor:crosshair;touch-action:none}
-.box{position:absolute;border:2px solid #1D9E75;background:rgba(29,158,117,.07);border-radius:3px;line-height:1;pointer-events:none}
+.box{position:absolute;border:2px solid #1D9E75;background:rgba(29,158,117,.07);border-radius:3px;line-height:1;pointer-events:auto;cursor:move}
+.box .rs{position:absolute;width:11px;height:11px;background:#fff;border:2px solid #1D9E75;border-radius:3px;pointer-events:auto}
+.box .rs.nw{left:-6px;top:-6px;cursor:nwse-resize}
+.box .rs.ne{right:-6px;top:-6px;cursor:nesw-resize}
+.box .rs.sw{left:-6px;bottom:-6px;cursor:nesw-resize}
+.box .rs.se{right:-6px;bottom:-6px;cursor:nwse-resize}
 .box .num{position:absolute;left:-2px;top:-19px;background:#1D9E75;color:#fff;font-size:12px;line-height:18px;padding:0 6px;border-radius:4px 4px 4px 0;pointer-events:auto}
 .box .del{position:absolute;right:-9px;top:-9px;width:18px;height:18px;background:#E24B4A;color:#fff;border-radius:50%;font-size:13px;line-height:18px;text-align:center;cursor:pointer;pointer-events:auto}
 .dragbox{position:absolute;border:2px dashed #1D9E75;background:rgba(29,158,117,.12);pointer-events:none}
@@ -53,15 +59,12 @@ button:disabled{opacity:.45;cursor:not-allowed}
 <header><h1>考公工作台 · 电脑端 PDF 框选</h1><span class="small">拖一个矩形 = 一道错题，导出 JSON 发到手机导入即可</span></header>
 <div class="wrap">
 <div class="card">
-<div class="tip">用法：上传题目 PDF（答案 PDF 可选）→ 在题目页上用鼠标拖出矩形，拖一道就生成一道错题 → 在条目里填错因等字段 → 导出框选包。答案页也拖矩形，再在条目里「连接对应答案框」当解析图。红色 × 可删除单个框。</div>
-<div class="grid3">
+<div class="tip">上传 PDF → 拖矩形框一道题（框可拖动位置、拖四角改大小，红色 × 删除）→ 右边条目填错因 → 导出框选包发手机。答案 PDF 也拖框，条目里「连接对应答案框」即解析图。</div>
+<div class="grid4">
 <div class="field"><label>题目 PDF</label><input type="file" id="qfile" accept="application/pdf"></div>
 <div class="field"><label>答案 PDF（可选）</label><input type="file" id="afile" accept="application/pdf"></div>
-<div class="field"><label>渲染清晰度</label><select id="quality"><option value="1">标准</option><option value="2" selected>高清（推荐）</option><option value="3">超清</option></select></div>
-</div>
-<div class="grid3">
+<div class="field"><label>清晰度</label><select id="quality"><option value="1">标准</option><option value="2" selected>高清</option><option value="3">超清</option></select></div>
 <div class="field"><label>起始题号</label><input id="startNo" type="number" value="1"></div>
-<div class="field"><label>&nbsp;</label><div class="small muted">字段都在下方条目里填，起始题号用于自动编号</div></div>
 </div>
 </div>
 
@@ -122,17 +125,37 @@ function updateCount(w){$(w+'count').textContent='已框 '+allBoxes(w).length+' 
 function setupBoxes(w){
  var layer=$(w+'layer'),boxes=S[w+'Boxes'][S[w+'Page']]||(S[w+'Boxes'][S[w+'Page']]=[]),list=allBoxes(w);
  layer.innerHTML='';
+ function rel(e){var r=layer.getBoundingClientRect();return{x:Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),y:Math.max(0,Math.min(1,(e.clientY-r.top)/r.height))}}
  boxes.forEach(function(b){
   var d=document.createElement('div');d.className='box';d.style.left=(b.x*100)+'%';d.style.top=(b.y*100)+'%';d.style.width=(b.w*100)+'%';d.style.height=(b.h*100)+'%';
   var num=document.createElement('span');num.className='num';num.textContent=String(list.findIndex(function(x){return x.id===b.id})+1);
   var del=document.createElement('span');del.className='del';del.textContent='×';del.title='删除此框';
   del.onpointerdown=function(e){e.stopPropagation()};
-  del.onclick=function(e){e.stopPropagation();var arr=S[w+'Boxes'][S[w+'Page']],j=arr.indexOf(b);if(j>=0)arr.splice(j,1);if(w==='q')S.items=S.items.filter(function(it){return it.qId!==b.id});delete S.qCrops[b.id];delete S.aCrops[b.id];setupBoxes(w);renderItems();updateCount(w)};
+  del.onclick=function(e){e.stopPropagation();var arr=S[w+'Boxes'][S[w+'Page']],j=arr.indexOf(b);if(j>=0)arr.splice(j,1);S.items=S.items.filter(function(it){return it.qId!==b.id&&it.answerId!==b.id});delete S.qCrops[b.id];delete S.aCrops[b.id];S.items.forEach(function(it){if(it.answerId===b.id)it.answerImg=''});setupBoxes(w);renderItems();updateCount(w)};
+  ['nw','ne','sw','se'].forEach(function(k){var h=document.createElement('span');h.className='rs '+k;h.setAttribute('data-k',k);h.title='拖此角调整大小';d.appendChild(h)});
+  d.onpointerdown=function(e){
+   if(e.target.classList.contains('del'))return;
+   e.stopPropagation();e.preventDefault();
+   var p0=rel(e),o={x:b.x,y:b.y,w:b.w,h:b.h},hk=e.target.getAttribute('data-k'),mode=hk||'move';
+   try{d.setPointerCapture(e.pointerId)}catch(err){}
+   function paint(){d.style.left=(b.x*100)+'%';d.style.top=(b.y*100)+'%';d.style.width=(b.w*100)+'%';d.style.height=(b.h*100)+'%'}
+   function mv(ev){var p=rel(ev),dx=p.x-p0.x,dy=p.y-p0.y;
+    if(mode==='move'){b.x=Math.max(0,Math.min(1-o.w,o.x+dx));b.y=Math.max(0,Math.min(1-o.h,o.y+dy))}
+    else{var nx=o.x,ny=o.y,nw=o.w,nh=o.h;
+     if(mode.indexOf('w')>=0){nx=Math.max(0,Math.min(o.x+o.w-.02,o.x+dx));nw=o.x+o.w-nx}
+     if(mode.indexOf('e')>=0){nw=Math.max(.02,Math.min(1-o.x,o.w+dx))}
+     if(mode.indexOf('n')>=0){ny=Math.max(0,Math.min(o.y+o.h-.02,o.y+dy));nh=o.y+o.h-ny}
+     if(mode.indexOf('s')>=0){nh=Math.max(.02,Math.min(1-o.y,o.h+dy))}
+     b.x=nx;b.y=ny;b.w=nw;b.h=nh}
+    paint();
+   }
+   function up(ev){d.removeEventListener('pointermove',mv);d.removeEventListener('pointerup',up);try{d.releasePointerCapture(e.pointerId)}catch(err){}setupBoxes(w);refreshCrop(w,b)}
+   d.addEventListener('pointermove',mv);d.addEventListener('pointerup',up);
+  };
   d.appendChild(num);d.appendChild(del);layer.appendChild(d);
  });
  var start=null,tmp=null;
- function rel(e){var r=layer.getBoundingClientRect();return{x:Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),y:Math.max(0,Math.min(1,(e.clientY-r.top)/r.height))}}
- layer.onpointerdown=function(e){if(e.target.classList.contains('del'))return;start=rel(e);tmp=document.createElement('div');tmp.className='dragbox';layer.appendChild(tmp);try{layer.setPointerCapture(e.pointerId)}catch(err){}e.preventDefault()};
+ layer.onpointerdown=function(e){if(e.target.classList.contains('del')||e.target.classList.contains('rs'))return;start=rel(e);tmp=document.createElement('div');tmp.className='dragbox';layer.appendChild(tmp);try{layer.setPointerCapture(e.pointerId)}catch(err){}e.preventDefault()};
  layer.onpointermove=function(e){if(!start)return;var p=rel(e),x1=Math.min(start.x,p.x),y1=Math.min(start.y,p.y),x2=Math.max(start.x,p.x),y2=Math.max(start.y,p.y);tmp.style.left=(x1*100)+'%';tmp.style.top=(y1*100)+'%';tmp.style.width=((x2-x1)*100)+'%';tmp.style.height=((y2-y1)*100)+'%'};
  layer.onpointerup=function(e){
   if(!start)return;var p=rel(e),x1=Math.min(start.x,p.x),y1=Math.min(start.y,p.y),x2=Math.max(start.x,p.x),y2=Math.max(start.y,p.y);
@@ -147,6 +170,11 @@ function setupBoxes(w){
  };
  updateCount(w);
 }
+function refreshCrop(w,b){cropBox(w,b).then(function(d){
+ if(w==='q'){S.qCrops[b.id]=d;S.items.forEach(function(it){if(it.qId===b.id)it.img=d})}
+ else{S.aCrops[b.id]=d;S.items.forEach(function(it){if(it.answerId===b.id)it.answerImg=d})}
+ renderItems();
+})}
 function reasonOpts(category,current){var ci=Math.max(0,CATS.indexOf(category)),pre=String(ci+1);return DICT.filter(function(x){return x[0][0]===pre}).map(function(x){return '<option value="'+x[0]+'" '+(x[0]===current?'selected':'')+'>'+esc(x[0]+' '+x[1])+'</option>'}).join('')}
 function defaultFix(category){var ci=Math.max(0,CATS.indexOf(category)),pre=String(ci+1),d=DICT.find(function(x){return x[0]===pre+'.1'});return d?d[2]:''}
 function defaultReason(category){var ci=Math.max(0,CATS.indexOf(category)),pre=String(ci+1),d=DICT.find(function(x){return x[0][0]===pre});return d?d[0]:''}
