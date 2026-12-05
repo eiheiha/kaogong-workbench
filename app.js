@@ -612,10 +612,10 @@ function renderMistakes(){
   h+='<div class="small muted" style="margin:2px 0 8px">共 '+list.length+' 道错题</div>';
   list.slice().reverse().forEach(function(m){
    var d=DICT.find(function(x){return x[0]===m.reasonCode}),isDue=!!(m.srs&&m.srs.due&&m.srs.due<=today());
-   h+='<div class="mistake" style="border:.5px solid var(--line);border-radius:12px;background:#fff;padding:11px 12px;margin-bottom:8px;"><div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;"><div style="flex:1;min-width:0"><div style="font-size:13px;font-weight:600">'+esc(m.module||'未分模块')+(m.subModule?' · '+esc(m.subModule):'')+(m.qNo?'　第'+esc(m.qNo)+'题':'')+'</div><div class="tiny muted" style="margin-top:3px">'+esc(m.sourceType||'')+' · '+esc(m.sourceName||'')+(m.sourceDetail?' · '+esc(m.sourceDetail):'')+'</div></div>'+(m.imgId?'<img class="thumb" data-img="'+m.imgId+'" alt="错题">':'')+'</div>';
+   h+='<div class="mistake" style="border:.5px solid var(--line);border-radius:12px;background:#fff;padding:11px 12px;margin-bottom:8px;"><div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;"><div style="flex:1;min-width:0"><div style="font-size:13px;font-weight:600;cursor:pointer" data-act="view-mistake" data-id="'+m.id+'">'+esc(m.module||'未分模块')+(m.subModule?' · '+esc(m.subModule):'')+(m.qNo?'　第'+esc(m.qNo)+'题':'')+'</div><div class="tiny muted" style="margin-top:3px">'+esc(m.sourceType||'')+' · '+esc(m.sourceName||'')+(m.sourceDetail?' · '+esc(m.sourceDetail):'')+'</div></div>'+(m.imgId?'<img class="thumb" data-img="'+m.imgId+'" data-act="view-mistake" data-id="'+m.id+'" style="cursor:pointer" alt="错题">':'')+'</div>';
    h+='<div class="small" style="margin-top:7px;color:var(--muted2)">'+esc((m.category||'').replace(/（.*/,''))+(m.reasonCode?' · '+m.reasonCode+' '+esc(d?d[1]:''):'')+'</div>';
    if(m.fixMethod)h+='<div style="background:var(--tealbg);color:var(--teal);border-radius:9px;padding:7px 9px;font-size:12px;margin-top:7px;line-height:1.5">改正：'+esc(m.fixMethod)+'</div>';
-   h+='<div style="display:flex;gap:6px;margin-top:9px"><button class="btn sm" data-act="review5-sheet" data-id="'+m.id+'">五步复盘</button><button class="btn sm" data-act="open-mind" data-id="'+m.id+'">复盘历史'+(isDue?' · 今日到期':'')+'</button><button class="btn sm" data-act="edit-mistake" data-id="'+m.id+'">编辑</button><button class="btn sm danger" data-act="del-mistake" data-id="'+m.id+'">删</button></div></div>'
+   h+='<div style="display:flex;gap:6px;margin-top:9px;flex-wrap:wrap"><button class="btn sm primary" data-act="view-mistake" data-id="'+m.id+'">看题 · 解析</button><button class="btn sm" data-act="review5-sheet" data-id="'+m.id+'">五步复盘</button><button class="btn sm" data-act="open-mind" data-id="'+m.id+'">复盘历史'+(isDue?' · 今日到期':'')+'</button><button class="btn sm" data-act="edit-mistake" data-id="'+m.id+'">编辑</button><button class="btn sm danger" data-act="del-mistake" data-id="'+m.id+'">删</button></div></div>'
   });
  }
  document.getElementById('page-mistakes').innerHTML=h;
@@ -634,6 +634,9 @@ function renderMe(){
  h+='<div class="card"><div class="head" style="margin-bottom:6px"><h2>70 / 75 / 80 分档标准</h2><button class="btn sm" data-act="tier-sheet">编辑</button></div><div class="tiny muted">记卷时选档自动预填计划正确数、用时和正确率。政治+常识合计 15 分钟。</div>'+['70','75','80'].map(function(k){var t=ST.tiers[k]||{};return '<div class="row"><span class="pill gray">'+k+' 档</span><span class="grow tiny muted">'+XC.map(function(m){return m.name.slice(0,2)+' '+(t[m.key]?t[m.key].c:'—')+'/'+m.total}).join('　')+'</span></div>'}).join('')+'</div>';
  h+='<div class="card"><h2 style="margin-bottom:9px">数据管理</h2><div class="note blue" style="margin-bottom:10px">数据只存在这台手机的浏览器里。换手机或清理浏览器前，先导出备份（含错题图片）。</div><button class="qa" data-act="export"><span class="ico" style="background:var(--bluebg);color:var(--blue)">出</span><span>导出备份 JSON</span></button><button class="qa" data-act="import"><span class="ico" style="background:var(--purplebg);color:var(--purple)">入</span><span>导入备份</span></button><input type="file" id="import-file" accept="application/json" style="display:none"><button class="btn danger wide" data-act="clear-all">清空全部数据</button></div>';
  h+='<div class="card"><h2 style="margin-bottom:8px;">像 APP 一样全屏</h2><div class="note blue">用手机 Chrome 打开这个地址 → 右上角菜单 → 「添加到主屏幕」或「安装应用」，然后从桌面图标打开，就没有浏览器工具栏了。WorkBuddy 内置浏览器里点安装可能不生效。</div></div>';
+
+h+='<div class="card"><h2 style="margin-bottom:8px;">电脑端 PDF 框选工具</h2><div class="note blue" style="margin-bottom:10px">电脑上打开下面的地址，上传题目 PDF 和答案 PDF，用鼠标拖框选题目 → 导出框选包 JSON → 回到「错题本 → 导入框选包」传到手机。手机屏幕小，批量录题用电脑更省力。</div><div class="row"><input id="tool-url" readonly value="https://eiheiha.github.io/kaogong-workbench/pdf-tool.html" style="flex:1;font-size:12px" onclick="this.select()"><button class="btn primary" data-act="copy-tool-url">复制</button></div></div>';
+
  h+='<div class="small muted" style="text-align:center;padding:8px 0 20px">考公工作台 · 本地离线版 v12</div>';
  document.getElementById('page-me').innerHTML=h;
 }
@@ -736,6 +739,41 @@ function saveMistake(id){
  if(UI.newImg&&String(UI.newImg).indexOf('data:')===0){m.imgId='img-'+m.id;idbPut(m.imgId,UI.newImg).catch(function(){})}
  if(old){var i=ST.mistakes.findIndex(function(x){return x.id===id});ST.mistakes[i]=m}else ST.mistakes.push(m);
  UI.newImg='';save();hideSheet();toast('已保存错题');renderMistakes();
+}
+function mistakeDetail(id){
+ var m=getMistake(id);if(!m)return;
+ var d=DICT.find(function(x){return x[0]===m.reasonCode});
+ function build(qsrc,asrc){
+  var h='<h2>错题详情 <span class="tiny muted" style="font-weight:400">'+esc(m.module||'')+(m.subModule?' · '+esc(m.subModule):'')+(m.qNo?' · 第'+esc(m.qNo)+'题':'')+'</span></h2>';
+  h+='<div class="tiny muted" style="margin-bottom:8px">'+esc(m.sourceType||'')+' · '+esc(m.sourceName||'')+(m.sourceDetail?' · '+esc(m.sourceDetail):'')+'</div>';
+  h+='<div class="card tight"><h3 style="margin-bottom:7px;">题目</h3>';
+  if(qsrc)h+='<img src="'+qsrc+'" style="width:100%;max-height:340px;object-fit:contain;border-radius:10px;background:#F1EFE8" alt="题目图片">';
+  else if(m.imgId)h+='<div class="note" style="margin-bottom:8px;">题目图片没能加载，可能没备份过来。</div>';
+  if(m.content)h+='<div style="font-size:13px;line-height:1.65;margin-top:8px;">'+esc(m.content)+'</div>';
+  if(!m.content&&!qsrc)h+='<div class="small muted">（这题没有题目图片，也没填文字）</div>';
+  h+='</div>';
+  h+='<div class="card tight"><h3 style="margin-bottom:7px;">答案 / 解析</h3>';
+  if(m.answer)h+='<div style="font-size:13px;line-height:1.65;">'+esc(m.answer)+'</div>';
+  else h+='<div class="small muted">（没填文字答案）</div>';
+  if(asrc)h+='<img src="'+asrc+'" style="width:100%;max-height:340px;object-fit:contain;border-radius:10px;background:#F1EFE8;margin-top:8px" alt="解析图">';
+  else if(m.answerImgId)h+='<div class="tiny muted" style="margin-top:7px;">解析图没能加载。</div>';
+  h+='</div>';
+  if(m.category||m.reasonCode||m.reasonDetail||m.fixMethod||m.concrete){
+   h+='<div class="card tight"><h3 style="margin-bottom:7px;">错因分析</h3>';
+   if(m.category)h+='<div class="small" style="margin-top:5px">一级错因：'+esc(m.category)+'</div>';
+   if(m.reasonCode)h+='<div class="small" style="margin-top:4px">细分原因：'+esc(m.reasonCode)+(d?' '+esc(d[1]):'')+'</div>';
+   if(m.reasonDetail)h+='<div class="small" style="margin-top:4px">具体原因：'+esc(m.reasonDetail)+'</div>';
+   if(m.fixMethod)h+='<div class="note teal" style="margin-top:8px">改正方法：'+esc(m.fixMethod)+'</div>';
+   if(m.concrete)h+='<div class="small" style="margin-top:6px">具体实操：'+esc(m.concrete)+'</div>';
+   h+='</div>';
+  }
+  h+='<div class="grid2" style="margin-top:10px;gap:8px"><button class="btn primary" data-act="open-flash" data-id="'+m.id+'">去复盘这道题</button><button class="btn" data-act="edit-mistake" data-id="'+m.id+'">编辑</button></div>';
+  h+='<button class="btn wide" data-act="sheet-close" style="margin-top:8px;">关闭</button>';
+  showSheet(h);
+ }
+ var pq=m.imgId?idbGet(m.imgId).catch(function(){return null}):Promise.resolve(null);
+ var pa=m.answerImgId?idbGet(m.answerImgId).catch(function(){return null}):Promise.resolve(null);
+ Promise.all([pq,pa]).then(function(r){build(r[0],r[1])});
 }
 function flashSheet(id,keepReveal){
  var m=getMistake(id);if(!m)return;if(!keepReveal)UI.flashRevealed=false;
@@ -964,6 +1002,7 @@ else if(a==='schemes-sheet'){schemesSheet()}
  else if(a==='ms-save-edit'){var me=ST.milestones.find(function(x){return x.id===id}),et=num(document.getElementById('me-total').value),ed=document.getElementById('me-deadline').value;if(et)me.total=et;if(ed)me.deadline=ed;var el2=Math.max(1,dayDiff(today(),me.deadline));me.daily=Math.max(1,Math.ceil(Math.max(0,me.total-me.done)/el2));save();hideSheet();toast('已保存');renderWork()}
  else if(a==='ms-del'){ST.milestones=ST.milestones.filter(function(x){return x.id!==id});save();hideSheet();toast('已删除');renderWork()}
 else if(a==='new-mistake'){UI.newImg='';mistakeForm(null)}
+ else if(a==='view-mistake'){mistakeDetail(id)}
  else if(a==='edit-mistake'){UI.newImg='';mistakeForm(getMistake(id))}
  else if(a==='save-mistake'){saveMistake(id)}
  else if(a==='crop-apply'){var cvx=document.getElementById('crop-canvas'),cbx=cvx&&cvx.parentElement;if(cbx&&cbx._apply)cbx._apply()}
@@ -996,6 +1035,7 @@ else if(a==='new-mistake'){UI.newImg='';mistakeForm(null)}
  else if(a==='note-skip'){UI.noteIdx++;var nqq=UI.noteList||[];if(UI.noteIdx>=nqq.length){hideSheet();toast('已跳过');go('work')}else noteFlash(nqq[UI.noteIdx].n.id)}
  else if(a==='open-link'){var ln=ST.notes.find(function(x){return x.id===id}).links[parseInt(el.getAttribute('data-i'),10)];if(ln.type==='mistake'){hideSheet();go('mistakes');setTimeout(function(){mindSheet(ln.id)},50)}else{hideSheet();go('work');setTimeout(function(){manageCourse(ln.id)},50)}}
  else if(a==='save-target'){var n2=num(document.getElementById('set-target').value);if(n2!=null){ST.settings.target=n2;save();toast('目标已保存')}}
+ else if(a==='copy-tool-url'){var ti=document.getElementById('tool-url');if(ti){try{ti.select();document.execCommand('copy');toast('地址已复制')}catch(e){toast('请长按地址手动复制')}}}
  else if(a==='save-limit'){var lm=num(document.getElementById('set-limit').value);if(lm&&lm>0){ST.settings.dailyLimit=Math.round(lm);save();toast('上限已保存');renderMe()}}
  else if(a==='save-note-limit'){var nl=num(document.getElementById('set-note-limit').value);if(nl&&nl>0){ST.settings.noteLimit=Math.round(nl);save();toast('知识点上限已保存');renderMe()}}
  else if(a==='tier-sheet'){tierSheet()}

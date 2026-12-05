@@ -8,7 +8,10 @@
 *{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:#F7F7F3;color:#2C2C2A;font-size:14px}
 header{background:#fff;border-bottom:1px solid #E8E8E2;padding:14px 22px;display:flex;justify-content:space-between;align-items:center}
 h1{font-size:17px;margin:0;font-weight:600}header .small{color:#888780;font-size:12px}
-.wrap{max-width:1320px;margin:0 auto;padding:18px}
+.wrap{max-width:1680px;margin:0 auto;padding:18px}
+.workbench{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.35fr);gap:14px;align-items:start}
+@media(max-width:1150px){.workbench{grid-template-columns:1fr 1fr}.workbench .itemcard{grid-column:1/-1}}
+@media(max-width:760px){.workbench{grid-template-columns:1fr}}
 .card{background:#fff;border:1px solid #E8E8E2;border-radius:12px;padding:16px;margin-bottom:14px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 .grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px}
@@ -33,7 +36,12 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .item{border:1px solid #E8E8E2;border-radius:10px;padding:12px;margin-bottom:12px;background:#fff}
 .itemhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
 .itemhead b{font-size:14px}
-.itembody{display:grid;grid-template-columns:190px 1fr;gap:14px}
+.itembody{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.shots{flex-direction:row;flex-wrap:wrap;gap:12px}
+.shots>div{flex:1;min-width:140px}
+.bigthumb{max-height:170px}
+.iform .grid3,.iform .grid2{grid-template-columns:1fr 1fr}
+@media(max-width:1500px){.iform .grid3{grid-template-columns:1fr}}
 .shots{display:flex;flex-direction:column;gap:4px}
 .shotlabel{font-size:12px;color:#5F5E5A;margin-top:4px}
 .bigthumb{width:100%;max-height:260px;object-fit:contain;background:#F1EFE8;border-radius:8px;border:1px solid #E8E8E2}
@@ -57,12 +65,11 @@ button:disabled{opacity:.45;cursor:not-allowed}
 </div>
 </div>
 
-<div class="grid2">
+<div class="workbench">
 <div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px;"><b>题目 PDF</b><div class="row"><button onclick="pageStep('q',-1)">上一页</button><input id="qjump" type="number" min="1" value="1" title="输入页码回车跳转" style="width:62px" onchange="jumpPage('q',this.value)"><span id="qpage" class="small muted">/ — 页</span><button onclick="pageStep('q',1)">下一页</button></div></div><div class="stage"><img id="qimg" class="pg" alt="题目页"><div id="qlayer" class="layer"></div></div><div class="row" style="margin-top:8px;"><button onclick="clearBoxes('q')">清空框选</button><span id="qcount" class="small muted">已框 0 块</span></div></div>
 <div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px;"><b>答案 PDF</b><div class="row"><button onclick="pageStep('a',-1)">上一页</button><input id="ajump" type="number" min="1" value="1" title="输入页码回车跳转" style="width:62px" onchange="jumpPage('a',this.value)"><span id="apage" class="small muted">/ — 页</span><button onclick="pageStep('a',1)">下一页</button></div></div><div class="stage"><img id="aimg" class="pg" alt="答案页"><div id="alayer" class="layer"></div></div><div class="row" style="margin-top:8px;"><button onclick="clearBoxes('a')">清空框选</button><span id="acount" class="small muted">已框 0 块</span></div></div>
+<div class="card itemcard"><div class="row" style="justify-content:space-between;margin-bottom:10px;"><b>错题条目</b><div class="row"><span id="itemCount" class="small muted">0 道</span><button id="genBtn" onclick="generateItems()">按当前框重建</button><button id="exportBtn" class="primary" onclick="exportPack()">导出框选包</button></div></div><div id="items"><div class="muted small">在上方题目 PDF 上拖拽框选，拖一道就出一道错题。</div></div></div>
 </div>
-
-<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:10px;"><b>错题条目</b><div class="row"><span id="itemCount" class="small muted">0 道</span><button id="genBtn" onclick="generateItems()">按当前框重建</button><button id="exportBtn" class="primary" onclick="exportPack()">导出框选包</button></div></div><div id="items"><div class="muted small">在上方题目 PDF 上拖拽框选，拖一道就出一道错题。</div></div></div>
 </div>
 
 <script src="vendor/pdf.min.js"></script>
