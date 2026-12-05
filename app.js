@@ -47,7 +47,7 @@ var TIER_DEF={
  '75':{politics:{c:15,t:15},common:{c:8,t:null},verbal:{c:23,t:27},math:{c:5,t:10},judge:{c:30,t:33},data:{c:17,t:27}},
  '80':{politics:{c:16,t:15},common:{c:8,t:null},verbal:{c:24,t:27},math:{c:7,t:15},judge:{c:31,t:33},data:{c:18,t:25}}
 };
-var ST,UI={tab:'work',paperType:'xingce',anaType:'xingce',source:'全部',anaPaper:'',mistakeFilter:'全部',subAdd:{},subAna:{},editPaper:null,editMistake:null,tierDraft:null,habitDraft:null,mindId:'',draftMods:null,flashRevealed:false,flashList:[],flashIdx:0,noteRevealed:false,noteList:[],noteIdx:0,noteDraft:null,noteFilter:'全部',groupMistake:false,groupNote:false,foldGroups:{},reciteMs:'',reciteIdx:0,reciteShow:false,recitePrompted:false};
+var ST,UI={tab:'work',paperType:'xingce',anaType:'xingce',source:'全部',anaPaper:'',mistakeFilter:'全部',subAdd:{},subAna:{},editPaper:null,editMistake:null,tierDraft:null,habitDraft:null,mindId:'',draftMods:null,flashRevealed:false,flashList:[],flashIdx:0,noteRevealed:false,noteList:[],noteIdx:0,noteDraft:null,noteFilter:'全部',groupMistake:false,groupNote:false,foldGroups:{},taskFold:{},reciteMs:'',reciteIdx:0,reciteShow:false,recitePrompted:false};
 
 function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;')}
 function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,7)}
@@ -335,6 +335,10 @@ function trendSVG(list,target){
  s+='<text x="'+left+'" y="'+(H-4)+'" font-size="10" fill="#888780">'+cnDate(list[0].date)+'</text>';
  if(list.length>1)s+='<text x="'+(W-right)+'" y="'+(H-4)+'" text-anchor="end" font-size="10" fill="#888780">'+cnDate(list[list.length-1].date)+'</text>';
  return s+'</svg>';
+}
+function taskGroup(id,title,icon,color,count,body,defFold){
+ var folded=UI.taskFold[id]!=null?UI.taskFold[id]:!!defFold;
+ return '<div class="tgroup c-'+color+(folded?' fold':'')+'"><div class="tgh" data-act="task-group-fold" data-g="'+esc(id)+'"><span class="tgico">'+icon+'</span><span class="tgt">'+esc(title)+'</span><span class="tgn">'+esc(count)+'</span><span class="tga">▾</span></div><div class="tgb">'+(folded?'':body)+'</div></div>';
 }
 function taskRow(key,text,extra,sub){
  var d=isDone(today(),key),p=partOf(today(),key);
@@ -1059,19 +1063,17 @@ function renderWork(){
  h+='<div class="tiny muted" style="margin:-2px 0 8px;">这里排的就是下方「今日任务」；学习资料和网课进度会自动加入，可在下方点「不安排」移除。</div>';
  var t2=today(),pd2=planData(),fixed2=(ST.schedule&&ST.schedule.fixed)||defaultSchedule().fixed;
  var rows=[];
- fixed2.forEach(function(f){rows.push({start:minOf(f.start),end:minOf(f.end),label:f.label,fixed:true})});
  plan.assigned.forEach(function(a){rows.push({start:a.start,end:a.end,label:a.task.label,key:a.task.key,est:a.task.est,type:a.task.type,source:a.task.source})});
  rows.sort(function(x,y){return x.start-y.start});
- var shown=0;
+ if(fixed2.length){
+  var fixedBody=fixed2.map(function(f){return '<div style="display:flex;gap:8px;padding:5px 0;border-top:.5px solid #EFEFE9;"><span class="tiny muted" style="width:44px;flex:none;">'+fmtMin(minOf(f.start))+'</span><span class="small muted grow">'+esc(f.label)+' · '+fmtMin(minOf(f.end))+'</span></div>'}).join('');
+  h+=taskGroup('plan-fixed','固定时段 · 不计入学习','🕒','gray',fixed2.length+' 段',fixedBody,true);
+ }
  rows.forEach(function(r){
-  shown++;
-  if(r.fixed)h+='<div style="display:flex;gap:10px;align-items:baseline;padding:6px 0;border-top:.5px solid #EFEFE9;"><span class="tiny muted" style="width:44px;flex:none;">'+fmtMin(r.start)+'</span><span class="small muted">'+esc(r.label)+' · '+fmtMin(r.end)+'</span></div>';
-  else{
-   var dn=isDone(t2,r.key),act=pd2.actual&&pd2.actual[r.key],color=r.type==='focus'?'#0F6E56':r.type==='memory'?'#185FA5':r.type==='course'?'#854F0B':'#5F5E5A';
-   h+='<div style="display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-top:.5px solid #EFEFE9;"><span class="tiny muted" style="width:44px;flex:none;">'+fmtMin(r.start)+'</span><div style="flex:1;border-left:2px solid '+color+';padding-left:9px;min-width:0;"><div style="display:flex;justify-content:space-between;gap:6px;align-items:center;"><span class="check '+(dn?'on':'')+'" data-act="plan-done" data-key="'+esc(r.key)+'">'+(dn?'✓':'')+'</span><span class="grow" style="font-size:12px;'+(dn?' text-decoration:line-through;color:var(--muted)':'')+'">'+esc(r.label)+'</span><button class="toggle" data-act="'+(r.source==='背诵计划'?'go-recite':'plan-edit')+'" data-key="'+esc(r.key)+'">'+(r.source==='背诵计划'?'去背':'编辑')+'</button></div><div class="tiny muted">'+fmtMin(r.start)+' – '+fmtMin(r.end)+' · '+r.est+' 分钟'+(r.source?' · 来自'+esc(r.source):'')+(act!=null?' · 实际 '+act+' 分钟':'')+'</div></div></div>';
-  }
+  var dn=isDone(t2,r.key),act=pd2.actual&&pd2.actual[r.key],color=r.type==='focus'?'#0F6E56':r.type==='memory'?'#185FA5':r.type==='course'?'#854F0B':'#5F5E5A';
+  h+='<div style="display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-top:.5px solid #EFEFE9;"><span class="tiny muted" style="width:44px;flex:none;">'+fmtMin(r.start)+'</span><div style="flex:1;border-left:2px solid '+color+';padding-left:9px;min-width:0;"><div style="display:flex;justify-content:space-between;gap:6px;align-items:center;"><span class="check '+(dn?'on':'')+'" data-act="plan-done" data-key="'+esc(r.key)+'">'+(dn?'✓':'')+'</span><span class="grow" style="font-size:12px;'+(dn?' text-decoration:line-through;color:var(--muted)':'')+'">'+esc(r.label)+'</span><button class="toggle" data-act="'+(r.source==='背诵计划'?'go-recite':'plan-edit')+'" data-key="'+esc(r.key)+'">'+(r.source==='背诵计划'?'去背':'编辑')+'</button></div><div class="tiny muted">'+fmtMin(r.start)+' – '+fmtMin(r.end)+' · '+r.est+' 分钟'+(r.source?' · 来自'+esc(r.source):'')+(act!=null?' · 实际 '+act+' 分钟':'')+'</div></div></div>';
  });
- if(!shown)h+='<div class="tiny muted">今天没有可排的任务</div>';
+ if(!rows.length)h+='<div class="tiny muted">今天没有可排的任务</div>';
  if(plan.overflow.length)h+='<div class="note" style="margin-top:8px;">还有 '+plan.overflow.length+' 项排不下，已顺延到明天</div>';
  var planMin=plan.assigned.reduce(function(a,b){return a+b.task.est},0),actMin=0,actN=0;
  plan.assigned.forEach(function(a){if(pd2.actual&&pd2.actual[a.task.key]!=null){actMin+=pd2.actual[a.task.key];actN++}});
@@ -1088,29 +1090,41 @@ function renderWork(){
  h+=milestoneCard();
  h+='<div class="grid3" style="margin-bottom:10px"><div class="metric"><div class="l">今日任务</div><div class="v">'+total+'</div></div><div class="metric"><div class="l">距最近考试</div><div class="v">'+(nc?dayDiff(t,nc.date):'—')+'</div></div><div class="metric"><div class="l">本周套卷</div><div class="v">'+weekPapers+'</div></div></div>';
  h+='<div class="card"><div class="head"><h2>今日任务</h2><span class="small muted">完成 '+(+doneN.toFixed(1))+' / '+total+'</span></div>';
- h+='<div class="small muted" style="margin-bottom:6px;">固定习惯</div>';
- if(!habits.length)h+='<div class="tiny muted" style="padding:6px 0;">暂无，去下方添加周期任务</div>';
- habits.forEach(function(x){h+=taskRow('h'+x.id,x.text,'',x.type==='daily'?'每天':x.type==='weekly'?'每周 '+x.values.join('、'):'每月 '+x.values.join('、')+' 号')});
- h+='<div class="divider"></div><div class="small muted" style="margin-bottom:6px;">今日复习 · 到期闪卡 '+(ST.settings.dailyLimit||5)+' 道上限</div>';
- if(!due.length)h+='<div class="tiny muted" style="padding:6px 0;">今天没有到期的错题</div>';
- due.forEach(function(x){var dn=isDone(t,'r'+x.m.id),late=x.date<t;h+='<button class="qa" data-act="open-flash" data-id="'+x.m.id+'" style="margin-bottom:6px"><span class="check '+(dn?'on':'')+'">'+(dn?'✓':'')+'</span><span class="grow"><span style="font-size:12px;'+(dn?' text-decoration:line-through;color:var(--muted)':'')+'">'+esc(x.m.module||'错题')+(x.m.qNo?' · 第'+esc(x.m.qNo)+'题':'')+'</span><span class="tiny muted" style="display:block">'+esc(x.m.sourceName||'')+' · '+cnDate(x.date)+' 到期</span></span><span class="pill '+(late?'amber':'teal')+'">'+(dn?'已完成':late?'逾期':'待复盘')+'</span></button>'});
- if(fq.rest)h+='<div class="tiny muted" style="padding:4px 0 2px;">另有 '+fq.rest+' 道到期，顺延到明天（上限可在「我的」改）</div>';
- h+='<div class="divider"></div><div class="small muted" style="margin-bottom:6px;">今日知识点 · 到期 '+(ST.settings.noteLimit||3)+' 条上限</div>';
- if(!notes.length)h+='<div class="tiny muted" style="padding:6px 0;">今天没有到期的知识点</div>';
- notes.forEach(function(x){var dn=isDone(t,'n'+x.n.id);h+='<button class="qa" data-act="open-note-flash" data-id="'+x.n.id+'" style="margin-bottom:6px"><span class="check '+(dn?'on':'')+'">'+(dn?'✓':'')+'</span><span class="grow"><span style="font-size:12px;'+(dn?' text-decoration:line-through;color:var(--muted)':'')+'">'+esc(x.n.term)+'</span><span class="tiny muted" style="display:block">'+esc(x.n.module||'')+' · '+esc(x.n.meaning||'').slice(0,24)+'</span></span><span class="pill '+(dn?'gray':x.date<t?'amber':'teal')+'">'+(dn?'已完成':x.date<t?'逾期':'待复习')+'</span></button>'});
- if(nq.rest)h+='<div class="tiny muted" style="padding:4px 0 2px;">另有 '+nq.rest+' 条知识点到期，顺延到明天</div>';
- h+='<div class="divider"></div><div class="small muted" style="margin-bottom:6px;">临时清单</div>';
- if(!manual.length)h+='<div class="tiny muted" style="padding:6px 0;">拍照或语音建清单，也可以手动加</div>';
- manual.forEach(function(x){h+=taskRow('t'+x.id,x.text,'<button class="btn sm danger" data-act="del-task" data-id="'+x.id+'">删</button>','')});
- h+='<div class="grid2" style="margin-top:12px"><button class="btn" data-act="import-sheet">清单导入</button><button class="btn" data-act="manual-task-sheet">手动添加</button></div>';
- h+='<div class="grid2" style="margin-top:8px"><button class="btn" data-act="habit-sheet">管理周期任务</button></div>';
- h+='<div class="divider"></div><div class="small muted" style="margin-bottom:6px;">背诵计划（像背单词一样）</div>';
- if(!reciteTasks.length)h+='<div class="tiny muted" style="padding:6px 0;">还没有设里程碑，去错题本或知识库设一个</div>';
- reciteTasks.forEach(function(x){h+=taskRow(x.key,x.label,'<button class="toggle" data-act="go-recite" data-key="'+esc(x.key)+'">去背</button>',x.est+' 分钟 · 到期 + 薄弱优先')});
- h+='<div class="divider"></div><div class="small muted" style="margin-bottom:6px;">自动加入今日安排</div>';
- if(!auto.length)h+='<div class="tiny muted" style="padding:6px 0;">没有自动任务，今日安排只按上面的清单一一排</div>';
- auto.forEach(function(x){h+=taskRow(x.key,x.label,'<button class="toggle" data-act="plan-remove" data-key="'+esc(x.key)+'">'+(x.source==='今日安排'?'删除':'不安排')+'</button>',x.source+' · '+x.est+' 分钟')});
- if(Object.keys(pd2.removed||{}).some(function(k){return pd2.removed[k]}))h+='<div style="margin-top:6px"><button class="toggle" data-act="restore-plan-items">恢复今天跳过的任务</button></div>';
+ h+='<div class="tiny muted" style="margin:-4px 0 8px;">点分组标题可收起 / 展开 · 同类任务已归到一组</div>';
+ // 分组1：复习打卡（闪卡 + 知识点 同类聚一起）
+ var reviewBody='',reviewCnt=0;
+ reviewBody+='<div class="tiny muted" style="margin:3px 0 5px;">错题闪卡 · 到期 '+(ST.settings.dailyLimit||5)+' 道上限</div>';
+ if(!due.length)reviewBody+='<div class="tiny muted" style="padding:4px 0;">今天没有到期的错题</div>';
+ due.forEach(function(x){reviewCnt++;var dn=isDone(t,'r'+x.m.id),late=x.date<t;reviewBody+='<button class="qa" data-act="open-flash" data-id="'+x.m.id+'" style="margin-bottom:6px"><span class="check '+(dn?'on':'')+'">'+(dn?'✓':'')+'</span><span class="grow"><span style="font-size:12px;'+(dn?' text-decoration:line-through;color:var(--muted)':'')+'">'+esc(x.m.module||'错题')+(x.m.qNo?' · 第'+esc(x.m.qNo)+'题':'')+'</span><span class="tiny muted" style="display:block">'+esc(x.m.sourceName||'')+' · '+cnDate(x.date)+' 到期</span></span><span class="pill '+(late?'amber':'teal')+'">'+(dn?'已完成':late?'逾期':'待复盘')+'</span></button>'});
+ if(fq.rest)reviewBody+='<div class="tiny muted" style="padding:2px 0 4px;">另有 '+fq.rest+' 道到期，顺延到明天（上限可在「我的」改）</div>';
+ reviewBody+='<div class="tiny muted" style="margin:8px 0 5px;border-top:.5px solid #EFEFE9;padding-top:7px;">知识点 · 到期 '+(ST.settings.noteLimit||3)+' 条上限</div>';
+ if(!notes.length)reviewBody+='<div class="tiny muted" style="padding:4px 0;">今天没有到期的知识点</div>';
+ notes.forEach(function(x){reviewCnt++;var dn=isDone(t,'n'+x.n.id);reviewBody+='<button class="qa" data-act="open-note-flash" data-id="'+x.n.id+'" style="margin-bottom:6px"><span class="check '+(dn?'on':'')+'">'+(dn?'✓':'')+'</span><span class="grow"><span style="font-size:12px;'+(dn?' text-decoration:line-through;color:var(--muted)':'')+'">'+esc(x.n.term)+'</span><span class="tiny muted" style="display:block">'+esc(x.n.module||'')+' · '+esc(x.n.meaning||'').slice(0,24)+'</span></span><span class="pill '+(dn?'gray':x.date<t?'amber':'teal')+'">'+(dn?'已完成':x.date<t?'逾期':'待复习')+'</span></button>'});
+ if(nq.rest)reviewBody+='<div class="tiny muted" style="padding:2px 0;">另有 '+nq.rest+' 条知识点到期，顺延到明天</div>';
+ h+=taskGroup('review','复习打卡 · 闪卡 + 知识点','🔁','teal',reviewCnt+' 项',reviewBody,reviewCnt===0);
+ // 分组2：固定习惯
+ var habitBody='';
+ if(!habits.length)habitBody='<div class="tiny muted" style="padding:4px 0;">暂无，去下方「管理周期任务」添加</div>';
+ habits.forEach(function(x){habitBody+=taskRow('h'+x.id,x.text,'',x.type==='daily'?'每天':x.type==='weekly'?'每周 '+x.values.join('、'):'每月 '+x.values.join('、')+' 号')});
+ habitBody+='<div class="grid2" style="margin-top:9px"><button class="btn" data-act="habit-sheet">管理周期任务</button></div>';
+ h+=taskGroup('habit','固定习惯','📌','amber',habits.length+' 项',habitBody,habits.length===0);
+ // 分组3：临时清单
+ var manualBody='';
+ if(!manual.length)manualBody='<div class="tiny muted" style="padding:4px 0;">拍照或语音建清单，也可以手动加</div>';
+ manual.forEach(function(x){manualBody+=taskRow('t'+x.id,x.text,'<button class="btn sm danger" data-act="del-task" data-id="'+x.id+'">删</button>','')});
+ manualBody+='<div class="grid2" style="margin-top:9px"><button class="btn" data-act="import-sheet">清单导入</button><button class="btn" data-act="manual-task-sheet">手动添加</button></div>';
+ h+=taskGroup('manual','临时清单','📝','blue',manual.length+' 项',manualBody,manual.length===0);
+ // 分组4：背诵计划
+ var reciteBody='';
+ if(!reciteTasks.length)reciteBody='<div class="tiny muted" style="padding:4px 0;">还没有设里程碑，去错题本或知识库设一个</div>';
+ reciteTasks.forEach(function(x){reciteBody+=taskRow(x.key,x.label,'<button class="toggle" data-act="go-recite" data-key="'+esc(x.key)+'">去背</button>',x.est+' 分钟 · 到期 + 薄弱优先')});
+ h+=taskGroup('recite','背诵计划 · 像背单词一样','🎯','purple',reciteTasks.length+' 项',reciteBody,reciteTasks.length===0);
+ // 分组5：自动加入今日安排
+ var autoBody='';
+ if(!auto.length)autoBody='<div class="tiny muted" style="padding:4px 0;">没有自动任务，今日安排只按上面的清单一一排</div>';
+ auto.forEach(function(x){autoBody+=taskRow(x.key,x.label,'<button class="toggle" data-act="plan-remove" data-key="'+esc(x.key)+'">'+(x.source==='今日安排'?'删除':'不安排')+'</button>',x.source+' · '+x.est+' 分钟')});
+ if(Object.keys(pd2.removed||{}).some(function(k){return pd2.removed[k]}))autoBody+='<div style="margin-top:7px"><button class="toggle" data-act="restore-plan-items">恢复今天跳过的任务</button></div>';
+ h+=taskGroup('auto','自动加入今日安排','🔄','gray',auto.length+' 项',autoBody,auto.length===0);
  h+='</div>';
  h+='<div class="card"><div class="head"><h2>考试倒计时</h2><button class="btn sm" data-act="countdown-sheet">+ 添加</button></div>';
  if(!ST.countdowns.length)h+='<div class="empty" style="padding:12px">还没有添加考试或模考日期</div>';
@@ -2326,6 +2340,7 @@ else if(a==='schemes-sheet'){schemesSheet()}
  else if(a==='group-mistake'){UI.groupMistake=!UI.groupMistake;renderMistakes()}
  else if(a==='group-note'){UI.groupNote=!UI.groupNote;renderNotes()}
  else if(a==='fold-group'){var gk=el.getAttribute('data-k');UI.foldGroups[gk]=!UI.foldGroups[gk];(gk.indexOf('m:')===0?renderMistakes:renderNotes)()}
+ else if(a==='task-group-fold'){var tg=el.getAttribute('data-g'),sy=window.scrollY,grp=el.parentNode;UI.taskFold[tg]=!grp.classList.contains('fold');renderWork();window.scrollTo(0,sy)}
  else if(a==='fold-all-groups'){
   var sc=el.getAttribute('data-scope'),pre=sc==='mistake'?'m:':'n:';
   var keys=Object.keys(UI.foldGroups).filter(function(k){return k.indexOf(pre)===0});

@@ -40,6 +40,21 @@ label{display:block;font-size:12px;color:var(--muted2);margin-bottom:5px}.field{
 .grphead .ga{font-size:12px;color:var(--teal);transition:transform .15s}
 .grphead.fold .ga{transform:rotate(-90deg)}
 .grpbody{padding-left:2px}
+.tgroup{border:.5px solid var(--line);border-radius:12px;background:#fff;margin-bottom:9px;overflow:hidden}
+.tgroup>.tgh{display:flex;align-items:center;gap:8px;padding:9px 11px;cursor:pointer;user-select:none}
+.tgroup>.tgh .tgico{width:23px;height:23px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:12px;flex:none}
+.tgroup>.tgh .tgt{font-size:13px;font-weight:600;flex:1;min-width:0;overflow-wrap:anywhere}
+.tgroup>.tgh .tgn{font-size:11px;color:var(--muted2);white-space:nowrap}
+.tgroup>.tgh .tga{font-size:11px;color:var(--muted);transition:transform .15s}
+.tgroup.fold>.tgh .tga{transform:rotate(-90deg)}
+.tgroup>.tgb{padding:1px 11px 9px}
+.tgroup.fold>.tgb{display:none}
+.tgroup.c-teal>.tgh{background:var(--tealbg)}.tgroup.c-teal .tgico{background:#BEE9D9;color:var(--teal)}
+.tgroup.c-amber>.tgh{background:var(--amberbg)}.tgroup.c-amber .tgico{background:#F2DDB6;color:var(--amber)}
+.tgroup.c-purple>.tgh{background:var(--purplebg)}.tgroup.c-purple .tgico{background:#DCDAF8;color:var(--purple)}
+.tgroup.c-blue>.tgh{background:var(--bluebg)}.tgroup.c-blue .tgico{background:#CBDCF3;color:var(--blue)}
+.tgroup.c-gray>.tgh{background:#F1EFE8}.tgroup.c-gray .tgico{background:#E4E1D8;color:var(--muted2)}
+.tgroup .row+.row{margin-top:8px}
 .pill{display:inline-block;font-size:11px;padding:2px 7px;border-radius:9px;white-space:nowrap}
 .pill.teal{background:var(--tealbg);color:var(--teal)}.pill.amber{background:var(--amberbg);color:var(--amber)}.pill.red{background:var(--redbg);color:var(--red)}.pill.blue{background:var(--bluebg);color:var(--blue)}.pill.gray{background:#F1EFE8;color:var(--muted2)}
 .dot{width:7px;height:7px;border-radius:50%;flex:none;display:inline-block}.row{display:flex;align-items:center;gap:9px}.row+.row{margin-top:9px}.grow{flex:1;min-width:0}
