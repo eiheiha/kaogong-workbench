@@ -583,6 +583,44 @@ function taskRow(key,text,extra,sub){
  var d=isDone(today(),key),p=partOf(today(),key);
  return '<div class="row"><span class="check '+(d?'on':'')+'" data-act="toggle-task" data-k="'+esc(key)+'">'+(d?'✓':(p>0?p+'%':''))+'</span><div class="grow"><div class="'+(d?'done':'')+'" style="font-size:12px">'+esc(text)+'</div>'+(sub?'<div class="tiny muted">'+esc(sub)+'</div>':'')+'</div>'+(p>0&&p<100?'<button class="toggle" data-act="part-sheet" data-k="'+esc(key)+'" data-label="'+esc(text)+'">改比例</button>':'<button class="toggle" data-act="part-sheet" data-k="'+esc(key)+'" data-label="'+esc(text)+'">部分</button>')+(extra||'')+'</div>';
 }
+// ============ 今日安排：闪卡 / 知识点聚合节点 ============
+// 把时间轴上逐条铺开的到期闪卡 / 知识点，聚合成「总节点 → 模块 → 细分模块 → 逐道」的可展开树。
+// 最底层逐道仍用原来的打卡 key（r+错题id / n+知识点id），所以打卡 / 看题 / 统计完全不丢。
+function hubObjOf(r,kind){var id=String(r.key||'').slice(1);return kind==='flash'?(ST.mistakes.find(function(m){return m.id===id})||null):(ST.notes.find(function(n){return n.id===id})||null)}
+function flashNoteHubHTML(kind,list,t2){
+ if(!list.length)return '';
+ var isFlash=kind==='flash';
+ var totalMin=list.reduce(function(a,r){return a+(num(r.est)||0)},0);
+ var doneCnt=list.filter(function(r){return isDone(t2,r.key)}).length;
+ var startMin=Math.min.apply(null,list.map(function(r){return r.start}));
+ var mods={},modOrder=[];
+ list.forEach(function(r){
+  var o=hubObjOf(r,kind);
+  var mod=(o&&String(o.module||'').trim())||'未分模块';
+  var sub=(o&&String(o.subModule||'').trim())||'';
+  if(!mods[mod]){mods[mod]={};modOrder.push(mod)}
+  if(!mods[mod][sub])mods[mod][sub]=[];
+  mods[mod][sub].push({r:r,o:o});
+ });
+ var body='';
+ modOrder.forEach(function(mod){
+  var subs=mods[mod],subKeys=Object.keys(subs),modBody='';
+  subKeys.forEach(function(sub){
+   var items=subs[sub],inner='';
+   items.forEach(function(it){
+    var dn=isDone(t2,it.r.key);
+    var label=isFlash?((it.o&&it.o.qNo?'第'+esc(it.o.qNo)+'题':'错题')+(it.o&&it.o.sourceName?' · '+esc(it.o.sourceName):'')):esc((it.o&&it.o.term)||it.r.label||'知识点');
+    var oid=it.o?it.o.id:String(it.r.key||'').slice(1);
+    inner+='<div class="row" style="padding:4px 0"><span class="check '+(dn?'on':'')+'" data-act="plan-done" data-key="'+esc(it.r.key)+'">'+(dn?'✓':'')+'</span><span class="grow tiny'+(dn?' done':'')+'">'+label+'</span><button class="toggle" data-act="'+(isFlash?'open-flash':'open-note-flash')+'" data-id="'+esc(oid)+'">看</button></div>';
+   });
+   if(sub)modBody+=subGroup('hub-'+kind+'-'+mod+'-'+sub,sub+' · '+items.length,items.length+'',inner,true);
+   else modBody+=inner;
+  });
+  var modCount=subKeys.reduce(function(a,k){return a+subs[k].length},0);
+  body+=subGroup('hub-'+kind+'-'+mod,mod+' · '+modCount+(isFlash?'道':'条'),modCount+'',modBody,true);
+ });
+ return taskGroup('hub-'+kind,(isFlash?'今日闪卡':'今日知识点'),isFlash?'🃏':'📚',isFlash?'teal':'purple',fmtMin(startMin)+' · '+list.length+(isFlash?'道':'条')+' · '+doneCnt+'✓',body,true);
+}
 
 function fmtMin(m){return pad(Math.floor(m/60))+':'+pad(m%60)}
 function minOf(s){var p=String(s||'0:0').split(':');return (parseInt(p[0],10)||0)*60+(parseInt(p[1],10)||0)}
@@ -812,7 +850,7 @@ function planBuild(cfg){
    tasks.push(newTask(date,{text:st.name+' · '+PLAN_TPL[st.key][mod],est:est,mod:mod,modName:name,stage:st.key},slot++));
   }
  }
- ST.tasks=ST.tasks.filter(function(x){return !x.planId});
+ if(cfg.replaceOld!==false)ST.tasks=ST.tasks.filter(function(x){return !x.planId});
  ST.tasks=tasks.concat(ST.tasks);
  ST.studyPlan={id:id,start:start,target:cfg.target,exam:cfg.exam,base:cfg.base,dailyBand:cfg.dailyBand||'standard',dailyMin:daily,shenlun:!!cfg.shenlun,focus:cfg.focus||[],reviewWeekday:cfg.reviewWeekday||0,weak:weak,ratio:days,stages:stageRange,milestones:milestones,createdAt:Date.now(),adjustChecked:''};
  save();return ST.studyPlan;
@@ -913,7 +951,7 @@ function planBuildWhole(cfg){
    tasks.push(newTask(date,{text:'周复盘 · 本周错题/知识点回炉'+(reviewNote?'（如：'+String(reviewNote).slice(0,20)+'）':'')+(reciteName?' + 背诵「'+reciteName+'」':''),est:Math.max(20,Math.round(total*.2)),mod:'review',modName:'复盘',stage:st.key},slot++));
   }
  }
- ST.tasks=ST.tasks.filter(function(x){return !x.planId});
+ if(cfg.replaceOld!==false)ST.tasks=ST.tasks.filter(function(x){return !x.planId});
  ST.tasks=tasks.concat(ST.tasks);
  ST.studyPlan={id:id,start:start,target:target,exam:cfg.exam,mode:'whole',subMinutes:sub,subjectTotals:{xingce:450,common:200,shenlun:250},base:cfg.base||'normal',dailyBand:cfg.dailyBand||'standard',dailyMin:total,focus:cfg.focus||[],reviewWeekday:cfg.reviewWeekday||0,weak:weak,ratio:stages.map(function(s){return s.days}),stages:stageRange,milestones:ms,createdAt:Date.now(),adjustChecked:''};
  save();return ST.studyPlan;
@@ -939,10 +977,41 @@ function planDrift(pl){
  list.some(function(x){var co=ST.courses.find(function(c){return c.id===x.ref.id});if(co&&(num(co.mainNext)||1)>x.ref.lesson){out=co.name+' 已看到第 '+(num(co.mainNext)||1)+' 讲，计划还排在第 '+x.ref.lesson+' 讲';return true}return false});
  return out;
 }
+// ============ 批量清理任务（按来源分类 / 多选 / 整组删） ============
+function taskSourceKey(x){
+ if(x.planId&&String(x.planId).indexOf('ai-')===0)return'AI计划';
+ if(x.planId)return (x.source||'备考计划');
+ if(x.source==='临时清单'||!x.source)return'手动 / 临时清单';
+ return x.source;
+}
+function taskGroupedBySource(){
+ var all=ST.tasks.slice(),map={},order=[];
+ all.forEach(function(x){var k=taskSourceKey(x);if(!map[k]){map[k]=[];order.push(k)}map[k].push(x)});
+ return order.map(function(k){return {key:k,list:map[k].sort(function(a,b){return a.date<b.date?-1:1})}});
+}
+function batchCleanSheet(){
+ UI.cleanSel=UI.cleanSel||{};
+ var groups=taskGroupedBySource(),selN=Object.keys(UI.cleanSel).filter(function(k){return UI.cleanSel[k]}).length;
+ var h='<h2>批量清理任务</h2><div class="note" style="margin-bottom:10px;">任务按<b>来源</b>分类。勾选后可一次删除，也可整组删除；「保留」可只删选中的、留下没勾的。删除不可恢复，打卡记录会一起移除。</div>';
+ h+='<div class="row" style="gap:6px;margin-bottom:10px"><button class="btn sm" data-act="clean-sel-all">全选</button><button class="btn sm" data-act="clean-sel-none">清空选择</button><span class="grow tiny muted" style="text-align:right">已选 '+selN+' 条 · 共 '+ST.tasks.length+' 条</span></div>';
+ if(!groups.length)h+='<div class="empty">当前没有任务</div>';
+ groups.forEach(function(g){
+  var gSel=g.list.filter(function(x){return UI.cleanSel[x.id]}).length;
+  h+='<div class="tgroup"><div class="tgh" data-act="task-group-fold" data-g="clean:'+esc(g.key)+'"><span class="tgt">'+esc(g.key)+'</span><span class="tgn">'+g.list.length+' 项'+(gSel?' · 选 '+gSel:'')+'</span><span class="tga">▾</span></div><div class="tgb">';
+  g.list.forEach(function(x){
+   var on=!!UI.cleanSel[x.id],dn=isDone(x.date,'t'+x.id);
+   h+='<div class="row" style="padding:5px 0"><span class="check '+(on?'on':'')+'" data-act="clean-pick" data-id="'+esc(x.id)+'">'+(on?'✓':'')+'</span><span class="grow"><span class="'+(dn?'done':'')+'" style="font-size:12px">'+esc(x.text)+'</span><span class="tiny muted" style="display:block">'+cnDate(x.date)+(x.est?' · '+x.est+' 分':'')+(dn?' · 已打卡':'')+'</span></span></div>';
+  });
+  h+='<button class="toggle" data-act="clean-group-del" data-g="'+esc(g.key)+'" style="margin-top:4px">删除整组（'+g.list.length+'）</button></div></div>';
+ });
+ h+='<div class="grid2" style="margin-top:12px"><button class="btn danger" data-act="clean-apply">删除选中的 '+selN+' 条</button><button class="btn" data-act="clean-invert">反选</button></div>';
+ h+='<button class="btn wide" data-act="sheet-close" style="margin-top:6px">关闭</button>';
+ showSheet(h);
+}
 function planCard(){
- var pl=ST.studyPlan;if(!pl)return '<div class="card"><div class="head"><h2>备考计划</h2><div><button class="toggle" data-act="ai-plan-sheet">导入AI计划</button> · <button class="btn sm primary" data-act="plan-sheet">生成计划</button></div></div><div class="tiny muted">选时长档位和目标日期自动排；或复制提示词让别的 AI 结合你的真实进度生成后导入。</div></div>';
+ var pl=ST.studyPlan;if(!pl)return '<div class="card"><div class="head"><h2>备考计划</h2><div><button class="toggle" data-act="batch-clean-sheet">批量清理</button> · <button class="toggle" data-act="ai-plan-sheet">导入AI计划</button> · <button class="btn sm primary" data-act="plan-sheet">生成计划</button></div></div><div class="tiny muted">选时长档位和目标日期自动排；或复制提示词让别的 AI 结合你的真实进度生成后导入。</div></div>';
  var all=ST.tasks.filter(function(x){return x.planId===pl.id}),doneN=all.filter(function(x){return isDone(x.date,'t'+x.id)}).length,pctAll=all.length?Math.round(doneN/all.length*100):0;
- var h='<div class="card"><div class="head" style="margin-bottom:8px"><h2>备考计划</h2><div><button class="toggle" data-act="ai-plan-sheet">导入AI计划</button> · <button class="toggle" data-act="plan-ms-sheet">里程碑</button> · <button class="toggle" data-act="plan-sheet">调整</button> · <button class="toggle" data-act="plan-del">删除</button></div></div>';
+ var h='<div class="card"><div class="head" style="margin-bottom:8px"><h2>备考计划</h2><div><button class="toggle" data-act="batch-clean-sheet">批量清理</button> · <button class="toggle" data-act="ai-plan-sheet">导入AI计划</button> · <button class="toggle" data-act="plan-ms-sheet">里程碑</button> · <button class="toggle" data-act="plan-sheet">调整</button> · <button class="toggle" data-act="plan-del">删除</button></div></div>';
  var bd=planBand(pl.dailyBand);
  if(pl.mode==='whole'){
   var sm=pl.subMinutes||{xingce:180,common:60,shenlun:90},acc={xingce:0,common:0,shenlun:0};
@@ -1351,6 +1420,7 @@ function planSheet(){
  h+='<div class="field" id="plan-band-box"><label>每天能投入的时间（选大概范围就行，仅单科计划用）</label><div class="days">'+PLAN_BANDS.map(function(b){return '<button class="daychip planchip '+(band===b.key?'on':'')+'" data-act="plan-band" data-v="'+b.key+'">'+b.name+' '+b.min+'–'+b.max+' 分</button>'}).join('')+'</div></div>';
  h+='<div class="field"><label>重点模块（按顺序点选 · 越靠前权重越高 +20%）</label><div class="days">'+XC.map(function(m){var oi=f.indexOf(m.key);return '<button class="daychip focuschip '+(oi>=0?'on':'')+'" data-act="plan-focus" data-v="'+m.key+'">'+(oi>=0?'<b>'+(oi+1)+'</b> ':'')+esc(m.name)+'</button>'}).join('')+'</div><div class="tiny muted" style="margin-top:5px;" id="plan-focus-tip">'+(f.length?'当前顺序：'+f.map(function(k){return (XC.find(function(m){return m.key===k})||{}).name||k}).join(' → '):'按点选先后决定优先级，排课时重点模块出现更频繁')+'</div></div>';
  h+='<div class="field"><label>每周复盘日（到这天提示复盘、定下周重点）</label><div class="days">'+['一','二','三','四','五','六','日'].map(function(d,i){var v=i+1;return '<button class="daychip reviewday '+(reviewWd===v?'on':'')+'" data-act="plan-reviewday" data-v="'+v+'">周'+d+'</button>'}).join('')+'</div><div class="tiny muted" style="margin-top:5px;">'+(ST.weekFocus&&Object.keys(ST.weekFocus).length?'已为 '+Object.keys(ST.weekFocus).length+' 周设过重点 · ':'')+'<button class="toggle" data-act="weekly-focus-sheet">分周设重点</button>（一次定不完全部，可每周复盘时再定）</div></div>';
+ h+='<div class="field"><label>重新生成时，旧任务怎么处理</label><div class="days"><button class="daychip plreplace '+(UI.planReplace!==false?'on':'')+'" data-act="plan-replace" data-v="1">覆盖旧任务（推荐）</button><button class="daychip plreplace '+(UI.planReplace===false?'on':'')+'" data-act="plan-replace" data-v="0">保留旧任务，追加</button></div><div class="tiny muted" style="margin-top:4px;">之前设置不合理会堆出一堆重复任务，选「覆盖」会先清掉旧计划任务再生成；「追加」会保留旧的（适合只补几天）。</div></div>';
  h+='<div class="field" id="plan-old-box"><label class="row" style="gap:8px;align-items:center"><input type="checkbox" id="pl-shenlun" '+(pl.shenlun?'checked':'')+' style="width:auto"> 每天安排一项申论任务</label></div>';
  h+='<div class="note blue" style="margin-bottom:10px;">网课讲次从「网课记录」读取、章节从「资料库」读取；薄弱模块从已有套卷成绩自动算（正确率 &lt;70%）。目前按你已有的超格资料和真题试卷排，新增资料后重排即可。</div>';
  h+='<button class="btn primary wide" data-act="plan-generate">生成计划</button>';
@@ -1403,7 +1473,19 @@ function renderWork(){
   var fixedBody=fixed2.map(function(f){return '<div style="display:flex;gap:8px;padding:5px 0;border-top:.5px solid #EFEFE9;"><span class="tiny muted" style="width:44px;flex:none;">'+fmtMin(minOf(f.start))+'</span><span class="small muted grow">'+esc(f.label)+' · '+fmtMin(minOf(f.end))+'</span></div>'}).join('');
   h+=taskGroup('plan-fixed','固定时段 · 不计入学习','🕒','gray',fixed2.length+' 段',fixedBody,true);
  }
+ // 闪卡 / 知识点不再逐条铺在时间轴上，聚合成「总节点 → 模块 → 细分 → 逐道」的可展开树
+ var flashRows=rows.filter(function(r){return r.source==='到期闪卡'}),noteRows=rows.filter(function(r){return r.source==='到期知识点'});
+ var flashHubAt=flashRows.length?flashRows[0].start:1e9,noteHubAt=noteRows.length?noteRows[0].start:1e9;
+ var flashHubDone=false,noteHubDone=false;
  rows.forEach(function(r){
+  if(r.source==='到期闪卡'){
+   if(!flashHubDone){flashHubDone=true;h+=flashNoteHubHTML('flash',flashRows,t2)}
+   return;
+  }
+  if(r.source==='到期知识点'){
+   if(!noteHubDone){noteHubDone=true;h+=flashNoteHubHTML('note',noteRows,t2)}
+   return;
+  }
   var dn=isDone(t2,r.key),act=pd2.actual&&pd2.actual[r.key],color=r.type==='focus'?'#0F6E56':r.type==='memory'?'#185FA5':r.type==='course'?'#854F0B':'#5F5E5A';
   h+='<div style="display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-top:.5px solid #EFEFE9;"><span class="tiny muted" style="width:44px;flex:none;">'+fmtMin(r.start)+'</span><div style="flex:1;border-left:2px solid '+color+';padding-left:9px;min-width:0;"><div style="display:flex;justify-content:space-between;gap:6px;align-items:center;"><span class="check '+(dn?'on':'')+'" data-act="plan-done" data-key="'+esc(r.key)+'">'+(dn?'✓':'')+'</span><span class="grow" style="font-size:12px;'+(dn?' text-decoration:line-through;color:var(--muted)':'')+'">'+esc(r.label)+'</span><button class="toggle" data-act="'+(r.source==='背诵计划'?'go-recite':'plan-edit')+'" data-key="'+esc(r.key)+'">'+(r.source==='背诵计划'?'去背':'编辑')+'</button></div><div class="tiny muted">'+fmtMin(r.start)+' – '+fmtMin(r.end)+' · '+r.est+' 分钟'+(r.source?' · 来自'+esc(r.source):'')+(act!=null?' · 实际 '+act+' 分钟':'')+'</div></div></div>';
  });
@@ -3110,20 +3192,28 @@ document.addEventListener('click',function(e){
  else if(a==='wr-toggle'){wrToggle(v)}
  else if(a==='wr-save'){wrSave()}
  else if(a==='plan-band'){UI.planBand=v;document.querySelectorAll('[data-act="plan-band"]').forEach(function(b){b.classList.toggle('on',b.getAttribute('data-v')===v)})}
+ else if(a==='plan-replace'){UI.planReplace=(v==='1');document.querySelectorAll('[data-act="plan-replace"]').forEach(function(b){b.classList.toggle('on',(b.getAttribute('data-v')==='1')===UI.planReplace)})}
+ else if(a==='batch-clean-sheet'){batchCleanSheet()}
+ else if(a==='clean-pick'){UI.cleanSel=UI.cleanSel||{};UI.cleanSel[id]=!UI.cleanSel[id];batchCleanSheet()}
+ else if(a==='clean-sel-all'){UI.cleanSel={};ST.tasks.forEach(function(x){UI.cleanSel[x.id]=true});batchCleanSheet()}
+ else if(a==='clean-sel-none'){UI.cleanSel={};batchCleanSheet()}
+ else if(a==='clean-invert'){UI.cleanSel=UI.cleanSel||{};ST.tasks.forEach(function(x){UI.cleanSel[x.id]=!UI.cleanSel[x.id]});batchCleanSheet()}
+ else if(a==='clean-group-del'){var gk=el.getAttribute('data-g'),grp=taskGroupedBySource().find(function(g){return g.key===gk});confirmBox('删除「'+(gk||'该组')+'」整组 '+((grp&&grp.list.length)||0)+' 项任务？打卡记录一起移除，不可恢复。',function(){ST.tasks=ST.tasks.filter(function(x){return taskSourceKey(x)!==gk});UI.cleanSel={};save();batchCleanSheet();toast('已删除 '+((grp&&grp.list.length)||0)+' 项')})}
+ else if(a==='clean-apply'){var ids=Object.keys(UI.cleanSel||{}).filter(function(k){return UI.cleanSel[k]});if(!ids.length){toast('还没勾选任务');return}confirmBox('删除选中的 '+ids.length+' 项任务？打卡记录一起移除，不可恢复。',function(){ST.tasks=ST.tasks.filter(function(x){return ids.indexOf(x.id)<0});UI.cleanSel={};save();hideSheet();renderWork();toast('已删除 '+ids.length+' 项')})}
  else if(a==='plan-generate'){
   var target=document.getElementById('pl-target').value;
   if(!target||target<=today()){toast('目标日期要晚于今天');return}
   var bd=UI.planBand||'standard',exam=document.getElementById('pl-exam').value,w=wholeExam(exam);
   var rvSel=document.querySelector('[data-act="plan-reviewday"].on'),reviewWd=UI.planReviewWd!=null?UI.planReviewWd:parseInt(rvSel&&rvSel.getAttribute('data-v'),10)||0;
   ST.settings=ST.settings||{};ST.settings.reviewWeekday=reviewWd;
-  var cfg={exam:exam,target:target,base:document.getElementById('pl-base').value,dailyBand:bd,dailyMin:planBand(bd).mid,shenlun:document.getElementById('pl-shenlun').checked,focus:(UI.planFocus||[]).slice(),reviewWeekday:reviewWd};
+  var cfg={exam:exam,target:target,base:document.getElementById('pl-base').value,dailyBand:bd,dailyMin:planBand(bd).mid,shenlun:document.getElementById('pl-shenlun').checked,focus:(UI.planFocus||[]).slice(),reviewWeekday:reviewWd,replaceOld:UI.planReplace!==false};
   if(w){
    function pv(id){var el=document.getElementById(id);return el?num(el.value):0}
    var sm={xingce:pv('pl-xingce'),common:pv('pl-common'),shenlun:pv('pl-shenlun')};
    if(sm.xingce+sm.common+sm.shenlun<=0){toast('至少给一科填大于 0 的分钟数');return}
    cfg.subMinutes=sm;cfg.dailyBand=null;cfg.dailyMin=sm.xingce+sm.common+sm.shenlun;
   }
-  var pl=planBuild(cfg);hideSheet();UI.planFocus=[];UI.planReviewWd=null;renderWork();toast('已生成 '+ST.tasks.filter(function(x){return x.planId===pl.id}).length+' 项计划任务 · '+pl.milestones.length+' 个里程碑');
+  var pl=planBuild(cfg);hideSheet();UI.planFocus=[];UI.planReviewWd=null;renderWork();toast('已生成 '+ST.tasks.filter(function(x){return x.planId===pl.id}).length+' 项计划任务 · '+pl.milestones.length+' 个里程碑'+(cfg.replaceOld===false?'（旧任务已保留）':''));
  }
  else if(a==='plan-method-reset'){
   var mp={'pl-xingce':180,'pl-common':60,'pl-shenlun':90};
