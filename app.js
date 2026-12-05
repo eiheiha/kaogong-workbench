@@ -8,6 +8,13 @@ var XC=[
  {key:'judge',name:'判断推理',total:35,subs:[{key:'graphic',name:'图形推理',total:10},{key:'definition',name:'定义判断',total:10},{key:'analogy',name:'类比推理',total:5},{key:'logicj',name:'逻辑判断',total:5},{key:'group',name:'一拖五',total:5}]},
  {key:'data',name:'资料分析',total:20,subs:[]}
 ];
+var XC_TOTALS={
+ guokao:{politics:20,common:15,verbal:30,math:10,judge:35,data:20},
+ shaanxi:{politics:15,common:10,verbal:20,math:10,judge:30,data:15}
+};
+function xingceVariant(){return (ST&&ST.examCfg&&ST.examCfg.xingceVariant)||'guokao'}
+function shenlunVariant(){return (ST&&ST.examCfg&&ST.examCfg.shenlunVariant)||'guokao'}
+function applyVariantTotals(){var t=XC_TOTALS[xingceVariant()]||XC_TOTALS.guokao;XC.forEach(function(m){if(t[m.key]!=null)m.total=t[m.key]})}
 var SL=[{key:'summary',name:'归纳概括'},{key:'analysisq',name:'综合分析'},{key:'proposal',name:'提出对策'},{key:'execute',name:'贯彻执行'},{key:'essay',name:'大作文'}];
 var CATS=['一、知识盲区类（不会，底层知识点没掌握）','二、审题理解类（会知识点，但读题踩坑）','三、计算操作失误类（知识点懂，题看懂，粗心出错）','四、做题策略和时间类（能力能做出来，受节奏影响丢分）'];
 var DICT=[
@@ -646,11 +653,12 @@ function renderWork(){
 
 /* ============ 考场计时器 ============ */
 var EXAM_MODS={xingce:XC.map(function(x){return {key:x.key,name:x.name}}),shenlun:SL.map(function(x){return {key:x.key,name:x.name}})};
-var EXAM_LEN={xingce:120,shenlun:150};
 var AUDIO_PROFILE={
- xingce:{skip:1816,pre:[[618,'考前 20 分钟说明'],[1217,'考前 10 分钟提醒'],[1516,'考前 5 分钟提醒']],marks:[[1800,'还剩 90 分钟'],[6300,'还剩 15 分钟']]},
- shenlun:{skip:1811,pre:[[607,'考前 20 分钟说明'],[1213,'考前 10 分钟提醒'],[1553,'考前 5 分钟提醒']],marks:[[1805,'还剩 120 分钟'],[8095,'还剩 15 分钟']]}
+ xingce:{skip:1817,examMin:120,start:'30:17',end:'2:30:17',pre:[[619,'播报考场规则'],[1217,'启封试卷'],[1517,'分发试卷及草稿纸']],marks:[[1800,'还剩 90 分钟'],[6300,'还剩 15 分钟']]},
+ shenlun_guokao:{skip:1807,examMin:180,start:'30:07',end:'3:30:07',pre:[[607,'播报考场规则'],[1207,'启封试卷'],[1507,'分发试卷及草稿纸']],marks:[[1800,'还剩 150 分钟'],[9900,'还剩 15 分钟']]},
+ shenlun_shaanxi:{skip:1807,examMin:150,start:'30:07',end:'3:00:07',pre:[[607,'播报考场规则'],[1207,'启封试卷'],[1507,'分发试卷及草稿纸']],marks:[[1800,'还剩 120 分钟'],[8100,'还剩 15 分钟']]}
 };
+function audioProfile(type){return type==='xingce'?AUDIO_PROFILE.xingce:AUDIO_PROFILE['shenlun_'+shenlunVariant()]}
 function examDef(){return UI.exam||null}
 function examElapsed(){var e=UI.exam;if(!e||!e.started)return 0;return (e.endAt?e.endAt:Date.now())-e.startAt-e.pausedMs}
 function examRemain(){var e=UI.exam;if(!e)return 0;return Math.max(0,e.totalMs-examElapsed())}
@@ -658,10 +666,10 @@ function fmtClock(ms){var s=Math.max(0,Math.floor(ms/1000)),m=Math.floor(s/60),s
 function fmtDur(ms){return (ms/60000).toFixed(1)}
 function examModTime(k){var e=UI.exam;if(!e)return 0;var r=e.acc[k]||0;if(e.active===k&&!e.endAt&&!e.modPaused)r+=Date.now()-e.modSince;return r}
 function examStart(type){
- var mins=(ST.examCfg&&ST.examCfg[type])||EXAM_LEN[type];
+ var mins=(ST.examCfg&&ST.examCfg[type])||audioProfile(type).examMin;
  ST.examCfg=ST.examCfg||{};ST.examCfg.nodes=ST.examCfg.nodes||{};
  if(!ST.examCfg.nodes[type]||!ST.examCfg.nodes[type].length){
-  var prof=AUDIO_PROFILE[type];
+  var prof=audioProfile(type);
   if(prof&&prof.marks)ST.examCfg.nodes[type]=prof.marks.map(function(m){return {id:uid(),min:Math.round(m[0]/60),label:m[1],tone:'mid'}});
   save();
  }
@@ -696,7 +704,10 @@ function examTick(){
  renderExamClock();
 }
 function renderExamClock(){
- var e=UI.exam;if(!e)return;var el=document.getElementById('exam-clock');if(!el)return;
+ var e=UI.exam;if(!e)return;
+ var simEl=document.getElementById('exam-sim');
+ if(simEl){var base=e.type==='xingce'?540:840,mm=Math.floor(base+examElapsed()/60000);simEl.textContent=('0'+Math.floor(mm/60)).slice(-2)+':'+('0'+(mm%60)).slice(-2)}
+ var el=document.getElementById('exam-clock');if(!el)return;
  el.textContent=fmtClock(examRemain());
  if(examRemain()<=300000)el.classList.add('warn');else el.classList.remove('warn');
  var gs=document.getElementById('exam-mods');if(gs&&e.active){
@@ -711,9 +722,12 @@ function playTone(kind){
   g.gain.exponentialRampToValueAtTime(.0001,ac.currentTime+(kind==='long'?.8:.35));o.start();o.stop(ac.currentTime+(kind==='long'?.9:.4));
  }catch(e){}
 }
-function examAudioUrl(type){return 'exam-audio-'+(type||'xingce')}
+function examAudioUrl(type){
+ if(type==='shenlun')return 'exam-audio-shenlun-'+shenlunVariant();
+ return 'exam-audio-xingce-'+xingceVariant();
+}
 function playExamAudio(loop){
- var e=UI.exam;if(!e)return;var t=e.type,prof=AUDIO_PROFILE[t];
+ var e=UI.exam;if(!e)return;var t=e.type,prof=audioProfile(t);
  idbGetAudio(examAudioUrl(t)).then(function(blob){
   if(!blob){toast('本机还没有导入这段录音');return}
   if(e.audio){try{e.audio.pause()}catch(err){};if(e.audio.src&&e.audio.src.indexOf('blob:')===0)URL.revokeObjectURL(e.audio.src)}
@@ -772,20 +786,21 @@ function examAbort(){
 function renderExam(){
  var e=UI.exam;
  if(!e||!e.started){
-  var t=UI.examType||'xingce',cfg=ST.examCfg||{};
-  var mins=cfg[t]||EXAM_LEN[t];
+  var t=UI.examType||'xingce',cfg=ST.examCfg||{},prof=audioProfile(t);
+  var mins=cfg[t]||prof.examMin,v=t==='xingce'?xingceVariant():shenlunVariant();
   var h='<div class="head"><h1>考场计时器</h1><button class="btn sm" data-act="exam-back">返回记卷</button></div>';
   h+='<div class="note blue" style="margin-bottom:10px;">总时钟只管倒计时和录音；模块表你点哪个记哪个，切走自动停、回来接着累加。做题顺序完全自己定。</div>';
   h+='<div class="seg" style="margin-bottom:12px"><button class="'+(t==='xingce'?'on':'')+'" data-act="exam-type" data-v="xingce">行测</button><button class="'+(t==='shenlun'?'on':'')+'" data-act="exam-type" data-v="shenlun">申论</button></div>';
-  h+='<div class="card"><div class="field"><label>考试时长（分钟）</label><input id="ex-mins" type="number" value="'+mins+'"></div><div class="row"><button class="btn sm" data-act="exam-save-mins">保存时长</button><span class="tiny muted">行测默认 120 / 申论默认 150（按录音实测）</span></div></div>';
-  var prof=AUDIO_PROFILE[t];
+  h+='<div class="card"><div class="field"><label>考试版本</label><div class="seg"><button class="'+(v==='guokao'?'on':'')+'" data-act="exam-variant" data-v="guokao">国考</button><button class="'+(v==='shaanxi'?'on':'')+'" data-act="exam-variant" data-v="shaanxi">'+(t==='xingce'?'陕西省考':'省考申论')+'</button></div></div>';
+  if(t==='xingce')h+='<div class="tiny muted" style="margin-bottom:8px">当前题量：'+XC.map(function(m){return m.name.slice(0,2)+' '+m.total}).join(' / ')+' · 合计 '+XC.reduce(function(s,m){return s+m.total},0)+' 题</div>';
+  h+='<div class="field"><label>考试时长（分钟）</label><input id="ex-mins" type="number" value="'+mins+'"></div><div class="row"><button class="btn sm" data-act="exam-save-mins">保存时长</button><span class="tiny muted">切换版本会恢复该版本默认时长，录音也分开存</span></div></div>';
   h+='<div class="card"><h2 style="margin-bottom:8px;">考场录音</h2><div class="tiny muted" style="margin-bottom:10px;">录音文件选一次存进本机，之后一直在，不用每次导入。文件不上传，只有这台设备能读。</div>';
   h+='<div class="exam-audio" id="ex-audio-row" style="display:block"><span class="grow tiny muted">正在读取本机录音…</span></div>';
-  h+='<div class="note blue" style="margin-top:10px;">录音前 '+fmtClock(prof.skip*1000)+' 是考前等待与说明，开考时自动跳过，从正式考试开始播；计时从 0 开始，共 '+EXAM_LEN[t]+' 分钟。考前节点：'+prof.pre.map(function(p){return fmtClock(p[0]*1000)+' '+p[1]}).join('；')+'。</div>';
+  h+='<div class="note blue" style="margin-top:10px;">录音节点：0:00–'+fmtClock(prof.pre[0][0]*1000)+' 考前准备；'+prof.pre.map(function(p){return fmtClock(p[0]*1000)+' '+p[1]}).join('；')+'；'+prof.start+' 开始答题，'+prof.end+' 播报考试结束（后面是收尾广播）。开考自动跳到 '+prof.start+'，计时从 0 开始共 '+prof.examMin+' 分钟。</div>';
   h+='<button class="btn wide primary" data-act="exam-go" style="margin-top:10px">开考 · 开始计时</button></div>';
   h+='<div class="card"><div class="head" style="margin-bottom:8px"><h2>时间提示节点</h2><button class="btn sm" data-act="exam-node-sheet">添加节点</button></div>';
   var ns=(cfg.nodes&&cfg.nodes[t])||[];
-  if(!ns.length){var pf=AUDIO_PROFILE[t];h+='<div class="tiny muted">还没有节点。首次开考会自动加入录音里的播报节点（'+(pf&&pf.marks?pf.marks.map(function(m){return m[1]}).join('、'):'还剩 15 分钟')+'），也可以自己加。</div>'}
+  if(!ns.length){var pf=audioProfile(t);h+='<div class="tiny muted">还没有节点。首次开考会自动加入录音里的播报节点（'+(pf&&pf.marks?pf.marks.map(function(m){return m[1]}).join('、'):'还剩 15 分钟')+'），也可以自己加。</div>'}
   else h+=ns.map(function(n){return '<div class="row"><span class="pill gray">'+n.min+' 分</span><span class="grow small">'+esc(n.label)+'</span><button class="toggle" data-act="exam-node-del" data-id="'+n.id+'">删</button></div>'}).join('');
   h+='</div>';
   document.getElementById('page-exam').innerHTML=h;
@@ -795,6 +810,7 @@ function renderExam(){
  var isX=e.type==='xingce',mods=EXAM_MODS[e.type];
  var h2='<div class="head"><h1>考场计时中</h1><span class="pill '+(e.endAt?'gray':'red')+'">'+(e.endAt?'已交卷':'进行中')+'</span></div>';
  h2+='<div class="card" style="text-align:center"><div class="tiny muted">剩余时间</div><div class="exam-clock" id="exam-clock">'+fmtClock(examRemain())+'</div><div class="tiny muted" style="margin-top:4px">已用 '+fmtClock(examElapsed())+' · '+(isX?'行测':'申论')+'</div>';
+ h2+='<div class="note teal" style="margin-top:8px">模拟考场时间 <b id="exam-sim" style="font-size:18px">09:00</b><span class="tiny muted"> · '+(isX?'09:00–11:00':'14:00–'+(audioProfile(e.type).examMin===180?'17:00':'16:30'))+'</span></div>';
  if(!e.endAt)h2+='<div class="grid2" style="margin-top:10px"><button class="btn sm" data-act="exam-audio-toggle">'+(e.playing?'暂停录音':'播放录音')+'</button><button class="btn sm danger" data-act="exam-finish">交卷</button></div>';
  h2+='</div>';
  h2+='<div class="card"><div class="head" style="margin-bottom:8px"><h2>模块计时</h2><span class="tiny muted">'+(e.active&&!e.modPaused?'当前：'+modName(e.type,e.active):'点模块开始')+'</span></div><div class="exam-grid" id="exam-mods">';
@@ -1418,6 +1434,7 @@ else if(a==='schemes-sheet'){schemesSheet()}
  else if(a==='exam-open'){UI.exam=null;UI.examType=UI.paperType||'xingce';go('exam')}
  else if(a==='exam-back'){if(UI.exam&&UI.exam.started&&!UI.exam.endAt){confirmBox('计时还在进行，确定离开吗？离开后本次计时不保存。',function(){examAbort()})}else examAbort()}
  else if(a==='exam-type'){UI.examType=v;renderExam()}
+ else if(a==='exam-variant'){ST.examCfg=ST.examCfg||{};if(UI.examType==='xingce'){ST.examCfg.xingceVariant=v;applyVariantTotals()}else ST.examCfg.shenlunVariant=v;delete ST.examCfg[UI.examType];save();renderExam();toast('已切换考试版本，题量/时长/录音已更新')}
  else if(a==='exam-save-mins'){var em=num(document.getElementById('ex-mins').value);if(em&&em>0){ST.examCfg=ST.examCfg||{};ST.examCfg[UI.examType]=em;save();toast('时长已保存');renderExam()}}
  else if(a==='exam-go'){examStart(UI.examType||'xingce')}
  else if(a==='exam-mod'){examStartMod(el.getAttribute('data-k'))}
@@ -1519,5 +1536,5 @@ document.addEventListener('change',function(e){
  }
 });
 document.getElementById('mask').addEventListener('click',hideSheet);
-load();renderNav();render();
+load();applyVariantTotals();renderNav();render();
 if('serviceWorker' in navigator&&location.protocol!=='file:')window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js').catch(function(){})});
