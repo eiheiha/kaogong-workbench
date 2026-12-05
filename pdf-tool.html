@@ -138,10 +138,10 @@ button:disabled{opacity:.45;cursor:not-allowed}
 <div class="field"><label>答案 PDF（可选）</label><input type="file" id="afile" accept="application/pdf"></div>
 <div class="field"><label>清晰度</label><select id="quality"><option value="1">标准</option><option value="2" selected>高清</option><option value="3">超清</option></select></div>
 <div class="field"><label>起始题号</label><input id="startNo" type="number" value="1"></div>
-<div class="field"><label>首页标注（翻到试卷首页后填）</label><div class="row" style="gap:5px"><input id="startPage" type="text" inputmode="numeric" placeholder="如 P8" onchange="pickStartPage(this.value)"><button class="sm" style="white-space:nowrap" onclick="anchorCurrentPage()" title="把左栏当前 PDF 页设为首页">设为首页</button></div></div>
+<div class="field"><label>首页页码（试卷第一页上印的页码）</label><div class="row" style="gap:5px"><input id="startPage" type="text" inputmode="numeric" placeholder="如 P27" onchange="pickStartPage(this.value)"><button class="sm" style="white-space:nowrap" onclick="anchorCurrentPage()" title="把左栏当前 PDF 页设为首页">设为首页</button></div></div>
 <div class="field"><label>手机资料（套卷 / 知识点）</label><input type="file" id="libfile" accept="application/json,.json"></div>
 </div>
-<div id="startPageInfo" class="small muted" style="margin:-2px 0 6px">留空 = 来源位置按 PDF 文件页码显示。填 P8 后翻到试卷第一页，点「设为首页」，之后框题自动按页差推算（例：首页是 PDF 第 3 页，框在 PDF 第 5 页 → P10），不用再手动 ＋1。</div>
+<div id="startPageInfo" class="small muted" style="margin:-2px 0 6px">留空 = 来源位置按 PDF 文件页码显示。填试卷第一页上印的页码（不是 PDF 阅读器页码），再翻到那一页点「设为首页」。如果题目框比首页还早，系统会自动把首页锚点前移到最早题目框页，保证题目从你填的页码起算。</div>
 <div id="libstat" class="libstat" style="display:none"></div>
 <div id="libPick" class="libstat" style="display:none">新题默认来源：<select id="sourcePick" style="width:auto;min-width:240px;padding:3px 6px" onchange="pickSource(this.value)"></select><span class="small muted">（切换后新框的题自动用这个名字）</span></div>
 <div class="smartbar">
@@ -421,9 +421,16 @@ function editPage(i){
  var v=prompt('这道题的页码（直接填数字或 P数字；填 auto 恢复按首页锚点自动推算）',itemPage(it));
  if(v!==null)setItemPage(i,v);
 }
+function autoFixAnchor(){
+ if(!S.startPage||!S.startPdfPage||!S.items.length)return false;
+ var minPg=0;
+ S.items.forEach(function(it){var ids=itemIds('q',it),f=ids.length?findBox('q',ids[0]):null;if(f&&(!minPg||f.page<minPg))minPg=f.page});
+ if(minPg&&minPg<S.startPdfPage){S.startPdfPage=minPg;try{localStorage.setItem('kg-tool-start-pdf-page',String(minPg))}catch(err){}S.items.forEach(function(it){if(it.autoSourceDetail)it.sourceDetail=defaultDetail('q',itemIds('q',it))});return true}
+ return false;
+}
 function defaultDetail(w,ids){var pgs=[];ids.forEach(function(id){var b=findBox(w,id);if(b&&pgs.indexOf(b.page)<0)pgs.push(b.page)});pgs.sort(function(a,b){return a-b});if(w==='q'&&S.startPage&&S.startPdfPage&&pgs.length)return pgs.map(pageLabel).join('、');return autoDetail(w,ids)}
-function syncAutoDetail(it){if(it.autoSourceDetail)it.sourceDetail=defaultDetail('q',itemIds('q',it))}
-function refreshAutoDetails(){var hit=false;S.items.forEach(function(it){if(it.autoSourceDetail){var d=defaultDetail('q',itemIds('q',it));if(it.sourceDetail!==d){it.sourceDetail=d;hit=true}}});if(hit)renderItems()}
+function syncAutoDetail(it){autoFixAnchor();if(it.autoSourceDetail)it.sourceDetail=defaultDetail('q',itemIds('q',it))}
+function refreshAutoDetails(){autoFixAnchor();var hit=false;S.items.forEach(function(it){if(it.autoSourceDetail){var d=defaultDetail('q',itemIds('q',it));if(it.sourceDetail!==d){it.sourceDetail=d;hit=true}}});if(hit)renderItems()}
 function pickStartPage(v){var m=String(v||'').trim().match(/^P?\s*(\d+)$/i);S.startPage=m&&parseInt(m[1],10)>0?String(parseInt(m[1],10)):'';try{localStorage.setItem('kg-tool-start-page',S.startPage)}catch(err){}if(!S.startPage)S.startPdfPage=0;else if(!S.startPdfPage&&S.qDoc&&S.qPage)S.startPdfPage=S.qPage;try{localStorage.setItem('kg-tool-start-pdf-page',String(S.startPdfPage||''))}catch(err){}renderStartPageUI();refreshAutoDetails()}
 function anchorCurrentPage(){if(!S.qDoc){alert('请先上传题目 PDF，再翻到试卷首页');return}if(!S.startPage){alert('请先填首页标注，例如 P8');return}S.startPdfPage=S.qPage;try{localStorage.setItem('kg-tool-start-pdf-page',String(S.startPdfPage))}catch(err){}renderStartPageUI();refreshAutoDetails()}
 function startAnchorWarn(){
@@ -431,8 +438,8 @@ function startAnchorWarn(){
  var bad=S.items.filter(function(it){var ids=itemIds('q',it),f=ids.length?findBox('q',ids[0]):null;return f&&f.page<S.startPdfPage});
  return bad.length?('⚠ 检测到 '+bad.length+' 道题的题目框（如 PDF 第 '+Math.min.apply(null,bad.map(function(it){var ids=itemIds('q',it),f=ids.length?findBox('q',ids[0]):null;return f?f.page:999}))+' 页）在首页锚点 PDF 第 '+S.startPdfPage+' 页之前，页差为负、页码会算小。请翻到真正的试卷第一页重新点「设为首页」，或直接改条目上的页码。'):'';
 }
-function renderStartPageUI(){var el=$('startPage');if(el)el.value=S.startPage?'P'+S.startPage:'';var info=$('startPageInfo');if(!info)return;var warn=startAnchorWarn();
- info.textContent=S.startPage&&S.startPdfPage?('首页 = PDF 第 '+S.startPdfPage+' 页 → P'+S.startPage+' · 框题自动按页差推算，不用再手动 ＋1。换 PDF 后需重新设首页。'+(warn?' '+warn:'')):(S.startPage?'已填 P'+S.startPage+'，请翻到试卷首页点「设为首页」':'留空 = 来源位置按 PDF 文件页码显示。填 P8 后翻到试卷第一页，点「设为首页」，之后框题自动按页差推算（例：首页是 PDF 第 3 页，框在 PDF 第 5 页 → P10），不用再手动 ＋1。');
+function renderStartPageUI(){autoFixAnchor();var el=$('startPage');if(el)el.value=S.startPage?'P'+S.startPage:'';var info=$('startPageInfo');if(!info)return;var warn=startAnchorWarn();
+ info.textContent=S.startPage&&S.startPdfPage?('首页 = PDF 第 '+S.startPdfPage+' 页 → P'+S.startPage+' · 题目从 P'+S.startPage+' 起算；若题目框比首页早，已自动把首页锚点前移到最早题目框页。换 PDF 后需重新设首页。'+(warn?' '+warn:'')):(S.startPage?'已填 P'+S.startPage+'，请翻到试卷首页点「设为首页」':'留空 = 来源位置按 PDF 文件页码显示。填试卷第一页上印的页码，再翻到那一页点「设为首页」。');
  info.style.color=warn?'#A32D2D':'';info.style.fontWeight=warn?'600':'';
 }
 function boxGroup(w,id){for(var i=0;i<S.items.length;i++){var ids=itemIds(w,S.items[i]);if(ids.indexOf(id)>=0)return {i:i,ids:ids}}return null}
