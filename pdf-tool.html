@@ -8,7 +8,7 @@
 *{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:#F7F7F3;color:#2C2C2A;font-size:14px}
 header{background:#fff;border-bottom:1px solid #E8E8E2;padding:14px 22px;display:flex;justify-content:space-between;align-items:center}
 h1{font-size:17px;margin:0;font-weight:600}header .small{color:#888780;font-size:12px}
-.wrap{max-width:1280px;margin:0 auto;padding:18px}
+.wrap{max-width:1320px;margin:0 auto;padding:18px}
 .card{background:#fff;border:1px solid #E8E8E2;border-radius:12px;padding:16px;margin-bottom:14px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 .grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px}
@@ -19,52 +19,65 @@ textarea{resize:vertical;min-height:52px}
 button{border:1px solid #D3D1C7;border-radius:8px;background:#fff;padding:7px 12px;cursor:pointer}
 button.primary{background:#1D9E75;border-color:#1D9E75;color:#fff}
 button.danger{background:#FCEBEB;border-color:#F09595;color:#A32D2D}
+button.sm{padding:4px 9px;font-size:12px}
 button:disabled{opacity:.45;cursor:not-allowed}
 .row{display:flex;gap:8px;align-items:center}
-.pdfbox{position:relative;border:1px solid #E8E8E2;border-radius:10px;overflow:hidden;background:#F1EFE8}
-.pdfbox canvas{display:block;width:100%}.pdfbox .base{height:auto}.pdfbox .over{position:absolute;left:0;top:0;height:auto;touch-action:none}
-.tip{font-size:12px;color:#5F5E5A;background:#E6F1FB;border-radius:8px;padding:9px 11px;margin-bottom:12px}
-.item{border:1px solid #E8E8E2;border-radius:10px;padding:12px;margin-bottom:10px;background:#fff}
-.itemhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
-.itemhead b{font-size:13px}.thumb{width:92px;height:92px;object-fit:contain;background:#F1EFE8;border-radius:8px}
-.small{font-size:12px}.muted{color:#888780}.boxrow{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+.stage{position:relative;width:100%;line-height:0;background:#F1EFE8;border:1px solid #E8E8E2;border-radius:10px;overflow:hidden;user-select:none;-webkit-user-select:none}
+.stage .pg{display:block;width:100%;height:auto;pointer-events:none;-webkit-user-drag:none}
+.stage .layer{position:absolute;left:0;top:0;width:100%;height:100%;cursor:crosshair;touch-action:none}
+.box{position:absolute;border:2px solid #1D9E75;background:rgba(29,158,117,.07);border-radius:3px;line-height:1;pointer-events:none}
+.box .num{position:absolute;left:-2px;top:-19px;background:#1D9E75;color:#fff;font-size:12px;line-height:18px;padding:0 6px;border-radius:4px 4px 4px 0;pointer-events:auto}
+.box .del{position:absolute;right:-9px;top:-9px;width:18px;height:18px;background:#E24B4A;color:#fff;border-radius:50%;font-size:13px;line-height:18px;text-align:center;cursor:pointer;pointer-events:auto}
+.dragbox{position:absolute;border:2px dashed #1D9E75;background:rgba(29,158,117,.12);pointer-events:none}
+.tip{font-size:12px;color:#5F5E5A;background:#E6F1FB;border-radius:8px;padding:9px 11px;margin-bottom:12px;line-height:1.6}
+.item{border:1px solid #E8E8E2;border-radius:10px;padding:12px;margin-bottom:12px;background:#fff}
+.itemhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+.itemhead b{font-size:14px}
+.itembody{display:grid;grid-template-columns:190px 1fr;gap:14px}
+.shots{display:flex;flex-direction:column;gap:4px}
+.shotlabel{font-size:12px;color:#5F5E5A;margin-top:4px}
+.bigthumb{width:100%;max-height:260px;object-fit:contain;background:#F1EFE8;border-radius:8px;border:1px solid #E8E8E2}
+.small{font-size:12px}.muted{color:#888780}
 </style>
 </head>
 <body>
-<header><h1>考公工作台 · 电脑端 PDF 框选</h1><span class="small">框选后导出 JSON，发送到手机导入即可</span></header>
+<header><h1>考公工作台 · 电脑端 PDF 框选</h1><span class="small">拖一个矩形 = 一道错题，导出 JSON 发到手机导入即可</span></header>
 <div class="wrap">
 <div class="card">
-<div class="tip">用法：分别上传题目 PDF 和答案 PDF → 在两侧页面上拖拽框选题目/解析 → 生成条目 → 填好字段 → 导出框选包。题号按框选顺序配对应答案。</div>
+<div class="tip">用法：上传题目 PDF（答案 PDF 可选）→ 在题目页上用鼠标拖出矩形，拖一道就生成一道错题 → 在右侧填错因等字段 → 导出框选包。答案页也拖矩形，再在条目里「连接对应答案框」当解析图。红色 × 可删除单个框。</div>
 <div class="grid3">
 <div class="field"><label>题目 PDF</label><input type="file" id="qfile" accept="application/pdf"></div>
-<div class="field"><label>答案 PDF</label><input type="file" id="afile" accept="application/pdf"></div>
-<div class="field"><label>默认模块</label><select id="module"></select></div>
+<div class="field"><label>答案 PDF（可选）</label><input type="file" id="afile" accept="application/pdf"></div>
 <div class="field"><label>渲染清晰度</label><select id="quality"><option value="1">标准</option><option value="2" selected>高清（推荐）</option><option value="3">超清</option></select></div>
 </div>
 <div class="grid3">
+<div class="field"><label>默认模块</label><select id="module"></select></div>
 <div class="field"><label>来源名称</label><input id="sourceName" placeholder="如 超格行测套卷一"></div>
 <div class="field"><label>来源位置</label><input id="sourceDetail" placeholder="如 p12"></div>
-<div class="field"><label>题号从</label><input id="startNo" type="number" value="1"></div>
 </div>
 <div class="grid3">
+<div class="field"><label>题号从</label><input id="startNo" type="number" value="1"></div>
 <div class="field"><label>默认一级错因</label><select id="category"></select></div>
 <div class="field"><label>默认细分原因</label><select id="reasonCode"></select></div>
-<div class="field"><label>默认题目内容</label><input id="content" placeholder="可留空，导入后在 APP 补"></div>
 </div>
 <div class="grid3">
+<div class="field"><label>默认题目内容 / 关键词</label><input id="content" placeholder="可留空"></div>
 <div class="field"><label>默认答案 / 解析</label><input id="answer" placeholder="可留空"></div>
 <div class="field"><label>默认具体原因</label><input id="reasonDetail"></div>
-<div class="field"><label>默认改正方法</label><input id="fixMethod"></div>
 </div>
+<div class="grid3">
+<div class="field"><label>默认改正方法</label><input id="fixMethod"></div>
 <div class="field"><label>默认具体实操</label><input id="concrete"></div>
+<div class="field"><label>&nbsp;</label><button id="genBtn" onclick="generateItems()">按当前框重建条目</button></div>
+</div>
 </div>
 
 <div class="grid2">
-<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px;"><b>题目 PDF</b><div class="row"><button onclick="pageStep('q',-1)">上一页</button><span id="qpage" class="small muted">—</span><button onclick="pageStep('q',1)">下一页</button></div></div><div class="pdfbox"><canvas id="qbase" class="base"></canvas><canvas id="qover" class="over"></canvas></div><div class="row" style="margin-top:8px;"><button onclick="clearBoxes('q')">清空框选</button><span id="qcount" class="small muted">已框 0 块</span></div></div>
-<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px;"><b>答案 PDF</b><div class="row"><button onclick="pageStep('a',-1)">上一页</button><span id="apage" class="small muted">—</span><button onclick="pageStep('a',1)">下一页</button></div></div><div class="pdfbox"><canvas id="abase" class="base"></canvas><canvas id="aover" class="over"></canvas></div><div class="row" style="margin-top:8px;"><button onclick="clearBoxes('a')">清空框选</button><span id="acount" class="small muted">已框 0 块</span></div></div>
+<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px;"><b>题目 PDF</b><div class="row"><button onclick="pageStep('q',-1)">上一页</button><input id="qjump" type="number" min="1" value="1" title="输入页码回车跳转" style="width:62px" onchange="jumpPage('q',this.value)"><span id="qpage" class="small muted">/ — 页</span><button onclick="pageStep('q',1)">下一页</button></div></div><div class="stage"><img id="qimg" class="pg" alt="题目页"><div id="qlayer" class="layer"></div></div><div class="row" style="margin-top:8px;"><button onclick="clearBoxes('q')">清空框选</button><span id="qcount" class="small muted">已框 0 块</span></div></div>
+<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px;"><b>答案 PDF</b><div class="row"><button onclick="pageStep('a',-1)">上一页</button><input id="ajump" type="number" min="1" value="1" title="输入页码回车跳转" style="width:62px" onchange="jumpPage('a',this.value)"><span id="apage" class="small muted">/ — 页</span><button onclick="pageStep('a',1)">下一页</button></div></div><div class="stage"><img id="aimg" class="pg" alt="答案页"><div id="alayer" class="layer"></div></div><div class="row" style="margin-top:8px;"><button onclick="clearBoxes('a')">清空框选</button><span id="acount" class="small muted">已框 0 块</span></div></div>
 </div>
 
-<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:10px;"><b>条目列表</b><div class="row"><button id="genBtn" class="primary" onclick="generateItems()">生成条目</button><button id="exportBtn" onclick="exportPack()" disabled>导出框选包</button></div></div><div id="items"></div></div>
+<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:10px;"><b>错题条目</b><div class="row"><span id="itemCount" class="small muted">0 道</span><button id="exportBtn" class="primary" onclick="exportPack()">导出框选包</button></div></div><div id="items"><div class="muted small">在上方题目 PDF 上拖拽框选，拖一道就出一道错题。</div></div></div>
 </div>
 
 <script src="vendor/pdf.min.js"></script>
@@ -101,40 +114,65 @@ var XC=[
  {key:'data',name:'资料分析',total:20,subs:[]}
 ];
 if(window.pdfjsLib)pdfjsLib.GlobalWorkerOptions.workerSrc='vendor/pdf.worker.min.js';
-var S={qDoc:null,aDoc:null,qPage:1,aPage:1,qBoxes:{},aBoxes:{},items:[],qScale:1,aScale:1,quality:2,qCrops:{},aCrops:{}};
-document.getElementById('quality').onchange=function(){S.quality=parseInt(this.value,10)||2;if(S.qDoc)renderPage('q',S.qPage);if(S.aDoc)renderPage('a',S.aPage)};
+var S={qDoc:null,aDoc:null,qPage:1,aPage:1,qBoxes:{},aBoxes:{},items:[],qCanvas:null,aCanvas:null,qCrops:{},aCrops:{},quality:2};
 var $=function(id){return document.getElementById(id)};
 $('module').innerHTML=XC.map(function(m){return '<option>'+m.name+'</option>'}).join('');
 $('category').innerHTML=CATS.map(function(c,i){return '<option value="'+i+'">'+c+'</option>'}).join('');
 function fillReason(){var pre=String(parseInt($('category').value,10)+1);$('reasonCode').innerHTML=DICT.filter(function(x){return x[0][0]===pre}).map(function(x){return '<option value="'+x[0]+'">'+x[0]+' '+x[1]+'</option>'}).join('')}
 $('category').onchange=fillReason;fillReason();
+document.getElementById('quality').onchange=function(){S.quality=parseInt(this.value,10)||2;if(S.qDoc)renderPage('q',S.qPage);if(S.aDoc)renderPage('a',S.aPage)};
 ['q','a'].forEach(function(w){
- $('qfile')&&0;
- $(w==='q'?'qfile':'afile').addEventListener('change',function(e){var f=e.target.files[0];if(!f)return;f.arrayBuffer().then(function(ab){return pdfjsLib.getDocument({data:ab}).promise}).then(function(doc){S[w+'Doc']=doc;renderPage(w,1)}).catch(function(err){alert('PDF 读取失败：'+err.message)})});
+ $(w+'file').addEventListener('change',function(e){var f=e.target.files[0];if(!f)return;f.arrayBuffer().then(function(ab){return pdfjsLib.getDocument({data:ab}).promise}).then(function(doc){S[w+'Doc']=doc;S[w+'Boxes']={};$(w+'jump').max=String(doc.numPages);renderPage(w,1)}).catch(function(err){alert('PDF 读取失败：'+err.message)})});
 });
-function renderPage(w,n){var doc=S[w+'Doc'];if(!doc)return;n=Math.max(1,Math.min(doc.numPages,n));S[w+'Page']=n;$(w+'page').textContent=n+' / '+doc.numPages;doc.getPage(n).then(function(page){var base=$(w+'base'),v0=page.getViewport({scale:1}),scale=Math.min(4,(620*S.quality)/v0.width),vp=page.getViewport({scale:scale});S[w+'Scale']=scale;base.width=Math.round(vp.width);base.height=Math.round(vp.height);page.render({canvasContext:base.getContext('2d'),viewport:vp}).then(function(){setupOverlay(w,base)})})}
+function renderCanvas(w,page){var doc=S[w+'Doc'];if(!doc)return Promise.resolve(null);return doc.getPage(page).then(function(p){var v0=p.getViewport({scale:1}),scale=Math.min(4,(760*S.quality)/v0.width),vp=p.getViewport({scale:scale}),c=document.createElement('canvas');c.width=Math.round(vp.width);c.height=Math.round(vp.height);return p.render({canvasContext:c.getContext('2d'),viewport:vp}).then(function(){return c})})}
+function renderPage(w,n){var doc=S[w+'Doc'];if(!doc)return;n=Math.max(1,Math.min(doc.numPages,n));S[w+'Page']=n;$(w+'page').textContent='/ '+doc.numPages+' 页';$(w+'jump').value=String(n);renderCanvas(w,n).then(function(c){if(!c)return;S[w+'Canvas']=c;var img=$(w+'img');img.onload=function(){setupBoxes(w)};img.src=c.toDataURL('image/jpeg',.92)})}
 function pageStep(w,d){if(!S[w+'Doc'])return;renderPage(w,S[w+'Page']+d)}
-function setupOverlay(w,base){var ov=$(w+'over'),ctx=ov.getContext('2d'),key=w+'Boxes',boxes=S[key][S[w+'Page']]||(S[key][S[w+'Page']]=[]),drag=null;ov.width=base.width;ov.height=base.height;ov.style.height='auto';function draw(){ctx.clearRect(0,0,ov.width,ov.height);boxes.forEach(function(b,i){ctx.strokeStyle='#0F6E56';ctx.lineWidth=2;ctx.strokeRect(b.x,b.y,b.w,b.h);ctx.fillStyle='#0F6E56';ctx.font='14px sans-serif';ctx.fillText(String(i+1),b.x+4,b.y+17)});$(w+'count').textContent='已框 '+allBoxes(w).length+' 块'}function pt(e){var r=ov.getBoundingClientRect();return{x:(e.clientX-r.left)*ov.width/r.width,y:(e.clientY-r.top)*ov.height/r.height}}ov.onpointerdown=function(e){drag=pt(e);boxes.push({id:'b'+Date.now()+Math.random().toString(36).slice(2,6),page:S[w+'Page'],x:drag.x,y:drag.y,w:1,h:1});draw();try{ov.setPointerCapture(e.pointerId)}catch(err){}};ov.onpointermove=function(e){if(!drag)return;var p=pt(e),b=boxes[boxes.length-1];b.x=Math.min(drag.x,p.x);b.y=Math.min(drag.y,p.y);b.w=Math.abs(p.x-drag.x);b.h=Math.abs(p.y-drag.y);draw()};ov.onpointerup=function(){drag=null};draw()}
-function allBoxes(w){var out=[];Object.keys(S[w+'Boxes']).sort(function(a,b){return a-b}).forEach(function(pg){S[w+'Boxes'][pg].forEach(function(b){out.push(Object.assign({},b,{page:parseInt(pg,10)}))})});return out}
-function clearBoxes(w){S[w+'Boxes']={};var ov=$(w+'over');ov.getContext('2d').clearRect(0,0,ov.width,ov.height);$(w+'count').textContent='已框 0 块'}
-function crop(doc,box,scale){return doc.getPage(box.page).then(function(page){var v0=page.getViewport({scale:1}),s=Math.min(4,(620*S.quality)/v0.width),vp=page.getViewport({scale:s}),c=document.createElement('canvas');c.width=Math.round(vp.width);c.height=Math.round(vp.height);return page.render({canvasContext:c.getContext('2d'),viewport:vp}).then(function(){var out=document.createElement('canvas'),k=s/scale,sx=Math.round(box.x*k),sy=Math.round(box.y*k),sw=Math.max(1,Math.round(box.w*k)),sh=Math.max(1,Math.round(box.h*k));out.width=sw;out.height=sh;out.getContext('2d').drawImage(c,sx,sy,sw,sh,0,0,sw,sh);return out.toDataURL('image/jpeg',.85)})})}
-function generateItems(){
- var qs=allBoxes('q'),as=allBoxes('a');if(!qs.length){alert('请先框选题目');return}
- $('genBtn').disabled=true;$('genBtn').textContent='生成中…';
- var start=parseInt($('startNo').value,10)||1;
- Promise.all([Promise.all(qs.map(function(b){return crop(S.qDoc,b,S.qScale).then(function(d){S.qCrops[b.id]=d})})),Promise.all(as.map(function(b){return crop(S.aDoc,b,S.aScale).then(function(d){S.aCrops[b.id]=d})}))]).then(function(){
-  S.items=qs.map(function(qb,i){var ab=as[i]||null;return {qNo:String(start+i),module:$('module').value,sourceType:'PDF 导入',sourceName:$('sourceName').value.trim(),sourceDetail:$('sourceDetail').value.trim(),content:$('content').value.trim(),answer:$('answer').value.trim(),category:$('category').selectedOptions[0].text,reasonCode:$('reasonCode').value,reasonDetail:$('reasonDetail').value.trim(),fixMethod:$('fixMethod').value.trim(),concrete:$('concrete').value.trim(),qId:qb.id,answerId:ab?ab.id:'',img:S.qCrops[qb.id]||'',answerImg:ab?(S.aCrops[ab.id]||''):'',page:qb.page}});
-  renderItems();$('exportBtn').disabled=false;$('genBtn').disabled=false;$('genBtn').textContent='重新生成条目';
- })
+function jumpPage(w,n){n=parseInt(n,10);if(!n||!S[w+'Doc'])return;renderPage(w,n)}
+function cropBox(w,b){return (b.page===S[w+'Page']&&S[w+'Canvas']?Promise.resolve(S[w+'Canvas']):renderCanvas(w,b.page)).then(function(c){if(!c)return '';var sx=Math.round(b.x*c.width),sy=Math.round(b.y*c.height),sw=Math.max(1,Math.round(b.w*c.width)),sh=Math.max(1,Math.round(b.h*c.height)),out=document.createElement('canvas');out.width=sw;out.height=sh;out.getContext('2d').drawImage(c,sx,sy,sw,sh,0,0,sw,sh);return out.toDataURL('image/jpeg',.88)})}
+function allBoxes(w){var out=[];Object.keys(S[w+'Boxes']).map(Number).sort(function(a,b){return a-b}).forEach(function(pg){(S[w+'Boxes'][pg]||[]).forEach(function(b){out.push(Object.assign({},b,{page:pg}))})});out.sort(function(a,b){return a.page-b.page||a.y-b.y||a.x-b.x});return out}
+function updateCount(w){$(w+'count').textContent='已框 '+allBoxes(w).length+' 块'}
+function setupBoxes(w){
+ var layer=$(w+'layer'),boxes=S[w+'Boxes'][S[w+'Page']]||(S[w+'Boxes'][S[w+'Page']]=[]),list=allBoxes(w);
+ layer.innerHTML='';
+ boxes.forEach(function(b){
+  var d=document.createElement('div');d.className='box';d.style.left=(b.x*100)+'%';d.style.top=(b.y*100)+'%';d.style.width=(b.w*100)+'%';d.style.height=(b.h*100)+'%';
+  var num=document.createElement('span');num.className='num';num.textContent=String(list.findIndex(function(x){return x.id===b.id})+1);
+  var del=document.createElement('span');del.className='del';del.textContent='×';del.title='删除此框';
+  del.onpointerdown=function(e){e.stopPropagation()};
+  del.onclick=function(e){e.stopPropagation();var arr=S[w+'Boxes'][S[w+'Page']],j=arr.indexOf(b);if(j>=0)arr.splice(j,1);if(w==='q')S.items=S.items.filter(function(it){return it.qId!==b.id});delete S.qCrops[b.id];delete S.aCrops[b.id];setupBoxes(w);renderItems();updateCount(w)};
+  d.appendChild(num);d.appendChild(del);layer.appendChild(d);
+ });
+ var start=null,tmp=null;
+ function rel(e){var r=layer.getBoundingClientRect();return{x:Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),y:Math.max(0,Math.min(1,(e.clientY-r.top)/r.height))}}
+ layer.onpointerdown=function(e){if(e.target.classList.contains('del'))return;start=rel(e);tmp=document.createElement('div');tmp.className='dragbox';layer.appendChild(tmp);try{layer.setPointerCapture(e.pointerId)}catch(err){}e.preventDefault()};
+ layer.onpointermove=function(e){if(!start)return;var p=rel(e),x1=Math.min(start.x,p.x),y1=Math.min(start.y,p.y),x2=Math.max(start.x,p.x),y2=Math.max(start.y,p.y);tmp.style.left=(x1*100)+'%';tmp.style.top=(y1*100)+'%';tmp.style.width=((x2-x1)*100)+'%';tmp.style.height=((y2-y1)*100)+'%'};
+ layer.onpointerup=function(e){
+  if(!start)return;var p=rel(e),x1=Math.min(start.x,p.x),y1=Math.min(start.y,p.y),x2=Math.max(start.x,p.x),y2=Math.max(start.y,p.y);
+  if(tmp&&tmp.parentNode)tmp.parentNode.removeChild(tmp);tmp=null;start=null;
+  if(x2-x1<0.015||y2-y1<0.015)return;
+  var b={id:'b'+Date.now()+Math.random().toString(36).slice(2,6),page:S[w+'Page'],x:x1,y:y1,w:x2-x1,h:y2-y1};
+  boxes.push(b);setupBoxes(w);updateCount(w);
+  cropBox(w,b).then(function(d){
+   if(w==='q'){S.qCrops[b.id]=d;var as=allBoxes('a'),ab=as[S.items.length]||null,no=(parseInt($('startNo').value,10)||1)+S.items.length;S.items.push(makeItem(b,ab,no));renderItems();$('exportBtn').disabled=false}
+   else{S.aCrops[b.id]=d;renderItems()}
+  });
+ };
+ updateCount(w);
 }
+function makeItem(qb,ab,no){return{qNo:String(no),module:$('module').value,sourceType:'PDF 导入',sourceName:$('sourceName').value.trim(),sourceDetail:$('sourceDetail').value.trim(),content:$('content').value.trim(),answer:$('answer').value.trim(),category:CATS[parseInt($('category').value,10)]||'',reasonCode:$('reasonCode').value,reasonDetail:$('reasonDetail').value.trim(),fixMethod:$('fixMethod').value.trim(),concrete:$('concrete').value.trim(),qId:qb.id,answerId:ab?ab.id:'',img:S.qCrops[qb.id]||'',answerImg:ab?(S.aCrops[ab.id]||''):'',page:qb.page}}
+function generateItems(){var qs=allBoxes('q'),as=allBoxes('a');if(!qs.length){alert('请先在题目 PDF 上拖拽框选');return}$('genBtn').disabled=true;$('genBtn').textContent='生成中…';var start=parseInt($('startNo').value,10)||1;var jobs=qs.map(function(qb){return cropBox('q',qb).then(function(d){S.qCrops[qb.id]=d})}).concat(as.map(function(ab){return cropBox('a',ab).then(function(d){S.aCrops[ab.id]=d})}));Promise.all(jobs).then(function(){S.items=qs.map(function(qb,i){var ab=as[i]||null;return makeItem(qb,ab,start+i)});renderItems();$('exportBtn').disabled=false;$('genBtn').disabled=false;$('genBtn').textContent='按当前框重建条目'})}
+function removeItem(i){S.items.splice(i,1);renderItems()}
 function renderItems(){
+ $('itemCount').textContent=S.items.length+' 道';
+ if(!S.items.length){$('items').innerHTML='<div class="muted small">在上方题目 PDF 上拖拽框选，拖一道就出一道错题。</div>';return}
  var answerOpts=allBoxes('a').map(function(ab,i){return '<option value="'+ab.id+'">答案第 '+ab.page+' 页 · 第 '+(i+1)+' 块</option>'}).join('');
- $('items').innerHTML=S.items.map(function(it,i){return '<div class="item"><div class="itemhead"><b>第 '+esc(it.qNo)+' 题 · PDF 第 '+it.page+' 页</b><span class="small muted">'+(S.qCrops[it.qId]?'题目图已就绪':'题目图缺失')+'</span></div><div class="row"><img class="thumb" src="'+it.img+'"><div style="flex:1"><div class="grid3"><div class="field"><label>题号</label><input data-i="'+i+'" data-f="qNo" value="'+esc(it.qNo)+'"></div><div class="field"><label>模块</label><select data-i="'+i+'" data-f="module">'+XC.map(function(m){return '<option '+(m.name===it.module?'selected':'')+'>'+m.name+'</option>'}).join('')+'</select></div><div class="field"><label>来源名称</label><input data-i="'+i+'" data-f="sourceName" value="'+esc(it.sourceName)+'"></div></div></div></div><div class="field"><label>连接对应答案框</label><select data-i="'+i+'" data-f="answerId"><option value="">不配解析图</option>'+answerOpts+'</select></div><div class="grid2"><div class="field"><label>题目内容 / 关键词</label><input data-i="'+i+'" data-f="content" value="'+esc(it.content)+'"></div><div class="field"><label>答案 / 解析</label><input data-i="'+i+'" data-f="answer" value="'+esc(it.answer)+'"></div><div class="field"><label>一级错因</label><select data-i="'+i+'" data-f="category">'+CATS.map(function(c,j){return '<option value="'+j+'" '+(c===it.category?'selected':'')+'>'+c+'</option>'}).join('')+'</select></div><div class="field"><label>细分原因</label><input data-i="'+i+'" data-f="reasonCode" value="'+esc(it.reasonCode)+'"></div><div class="field"><label>具体原因</label><input data-i="'+i+'" data-f="reasonDetail" value="'+esc(it.reasonDetail)+'"></div><div class="field"><label>改正方法</label><input data-i="'+i+'" data-f="fixMethod" value="'+esc(it.fixMethod)+'"></div><div class="field"><label>具体实操</label><input data-i="'+i+'" data-f="concrete" value="'+esc(it.concrete)+'"></div></div></div>'}).join('');
- Array.prototype.forEach.call(document.querySelectorAll('#items [data-f]'),function(el){el.onchange=function(){var i=parseInt(el.getAttribute('data-i'),10),f=el.getAttribute('data-f');S.items[i][f]=el.value;if(f==='answerId')S.items[i].answerImg=S.aCrops[el.value]||''}});
+ $('items').innerHTML=S.items.map(function(it,i){return '<div class="item"><div class="itemhead"><b>第 '+esc(it.qNo)+' 题 · PDF 第 '+it.page+' 页</b><button class="danger sm" onclick="removeItem('+i+')">删除该题</button></div><div class="itembody"><div class="shots"><div class="shotlabel">题目图</div><img class="bigthumb" src="'+(it.img||'')+'" alt="题目">'+(it.answerImg?'<div class="shotlabel">解析图</div><img class="bigthumb" src="'+it.answerImg+'" alt="解析">':'<div class="shotlabel muted">未连接解析图</div>')+'</div><div class="iform"><div class="grid3"><div class="field"><label>题号</label><input data-i="'+i+'" data-f="qNo" value="'+esc(it.qNo)+'"></div><div class="field"><label>模块</label><select data-i="'+i+'" data-f="module">'+XC.map(function(m){return '<option '+(m.name===it.module?'selected':'')+'>'+m.name+'</option>'}).join('')+'</select></div><div class="field"><label>来源名称</label><input data-i="'+i+'" data-f="sourceName" value="'+esc(it.sourceName)+'"></div></div><div class="grid3"><div class="field"><label>来源位置</label><input data-i="'+i+'" data-f="sourceDetail" value="'+esc(it.sourceDetail)+'"></div><div class="field"><label>题目内容 / 关键词</label><input data-i="'+i+'" data-f="content" value="'+esc(it.content)+'"></div><div class="field"><label>答案 / 解析</label><input data-i="'+i+'" data-f="answer" value="'+esc(it.answer)+'"></div></div><div class="field"><label>连接对应答案框（解析图）</label><select data-i="'+i+'" data-f="answerId"><option value="">不配解析图</option>'+answerOpts+'</select></div><div class="grid3"><div class="field"><label>一级错因</label><select data-i="'+i+'" data-f="category">'+CATS.map(function(c,j){return '<option value="'+j+'" '+(c===it.category?'selected':'')+'>'+c+'</option>'}).join('')+'</select></div><div class="field"><label>细分原因</label><input data-i="'+i+'" data-f="reasonCode" value="'+esc(it.reasonCode)+'"></div><div class="field"><label>具体原因</label><input data-i="'+i+'" data-f="reasonDetail" value="'+esc(it.reasonDetail)+'"></div></div><div class="grid2"><div class="field"><label>改正方法</label><input data-i="'+i+'" data-f="fixMethod" value="'+esc(it.fixMethod)+'"></div><div class="field"><label>具体实操</label><input data-i="'+i+'" data-f="concrete" value="'+esc(it.concrete)+'"></div></div></div></div></div>'}).join('');
+ Array.prototype.forEach.call(document.querySelectorAll('#items [data-f]'),function(el){el.onchange=function(){var i=parseInt(el.getAttribute('data-i'),10),f=el.getAttribute('data-f');S.items[i][f]=el.value;if(f==='answerId'){S.items[i].answerImg=S.aCrops[el.value]||'';renderItems()}}});
  Array.prototype.forEach.call(document.querySelectorAll('#items select[data-f="answerId"]'),function(el){el.value=S.items[parseInt(el.getAttribute('data-i'),10)].answerId||''})
 }
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
-function exportPack(){var pack={app:'kaogong-workbench',version:1,createdAt:new Date().toISOString(),items:S.items};var blob=new Blob([JSON.stringify(pack)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='考公错题框选包.json';a.click();setTimeout(function(){URL.revokeObjectURL(a.href)},1000)}
+function clearBoxes(w){S[w+'Boxes']={};if(w==='q'){S.items=[];S.qCrops={};renderItems()}setupBoxes(w);$(w+'count').textContent='已框 0 块'}
+function exportPack(){var pack={app:'kaogong-workbench',version:1,createdAt:new Date().toISOString(),items:S.items};var blob=new Blob([JSON.stringify(pack)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='考公错题框选包.json';a.click();setTimeout(function(){URL.revokeObjectURL(a.href)},1000);alert('已导出 '+S.items.length+' 道错题，把 JSON 发到手机导入即可')}
 </script>
 </body>
 </html>
