@@ -726,18 +726,21 @@ function addNoteInput(i){var inp=$('know-in-'+i);if(!inp)return;addNoteTerm(i,in
 function dropNote(i,j){if(!S.items[i])return;var a=S.items[i].noteTerms||[];if(a[j]!=null){var gone=a.splice(j,1)[0];if(S.noteOpen[i]===gone)S.noteOpen[i]=null;refreshItemDOM(i)}}
 function toggleNoteDetail(i,j){var t=(S.items[i].noteTerms||[])[j];if(!t)return;S.noteEdit[i]=false;S.noteOpen[i]=(S.noteOpen[i]===t?null:t);refreshItemDOM(i)}
 function shotsHTML(it,i){
+ var apick='<div class="grid2" style="margin:8px 0"><div class="field"><label>主解析框（换绑会清空已有解析续框）</label><select data-i="'+i+'" data-f="answerId">'+answerOptions('不配解析图')+'</select></div><div class="field"><label>追加解析框（可逐次添加多个）</label><select data-i="'+i+'" data-f="addAnswerId">'+answerOptions('选择要追加的解析框…')+'</select></div></div>';
+ var aimg=it.answerImg?'<div class="shotlabel">解析图（已拼接）</div><img class="bigthumb" src="'+it.answerImg+'" alt="解析">':'<div class="shotlabel muted">未连接解析图</div>';
+ return '<div class="shots">'+boxChips('q',it,i)+boxChips('a',it,i)+'<div class="shotlabel">题目图</div><img class="bigthumb" src="'+(it.img||'')+'" alt="题目">'+aimg+apick+'</div>';
+}
+function knowHTML(it,i){
  var ns=it.noteTerms||[],open=S.noteOpen&&S.noteOpen[i];
  var nchips=ns.map(function(t,j){return '<span class="fchip kt'+(open===t?' on':'')+'" title="点开看释义 / 例句" onclick="toggleNoteDetail('+i+','+j+')">'+esc(t)+' <b title="移除知识点" onclick="event.stopPropagation();dropNote('+i+','+j+')">×</b></span>'}).join('');
  var editing=S.noteEdit&&S.noteEdit[i];
  var detail=open?('<div style="margin-top:7px"><div class="row" style="justify-content:space-between"><div class="small" style="color:#0F6E56;font-weight:600">'+esc(open)+'</div><button class="sm" onclick="toggleNoteEdit('+i+')">'+(editing?'✕ 收起':'✎ 填写')+'</button></div>'+(editing?noteEditHTML(findNote(open),i):noteDetailHTML(findNote(open)))+'</div>'):'';
- var apick='<div class="grid2" style="margin:8px 0"><div class="field"><label>主解析框（换绑会清空已有解析续框）</label><select data-i="'+i+'" data-f="answerId">'+answerOptions('不配解析图')+'</select></div><div class="field"><label>追加解析框（可逐次添加多个）</label><select data-i="'+i+'" data-f="addAnswerId">'+answerOptions('选择要追加的解析框…')+'</select></div></div>';
- var know='<div class="knowbox" style="margin:8px 0"><div class="small" style="color:#0F6E56;font-weight:600;margin-bottom:5px">关联知识点 <span class="muted" style="font-weight:400">· 点词条看内容，可多选</span></div>'+
+ var know='<div class="knowzone"><div class="knowbox" style="margin:8px 0"><div class="small" style="color:#0F6E56;font-weight:600;margin-bottom:5px">关联知识点 <span class="muted" style="font-weight:400">· 点词条看内容，可多选</span></div>'+
   '<div class="boxline" style="min-height:26px">'+(ns.length?nchips:'<span class="muted" style="font-size:12px">还没关联知识点</span>')+'</div>'+
   '<div class="row" style="margin-top:6px"><input id="know-in-'+i+'" list="noteList" placeholder="输入词条：有就带出内容，没有就新建" style="flex:1" onkeydown="if(event.key===\'Enter\'){event.preventDefault();addNoteInput('+i+')}"><button class="sm" onclick="addNoteInput('+i+')">＋ 添加</button></div>'+
   '<div class="small muted" style="margin-top:5px;line-height:1.5">不用先去手机导资料：输入词条回车即新建，点「✎ 填写」按本题模块（言语/数量/资料等）填公式、方法或释义；已有词条会带出内容。导框选包时一起带回手机。</div>'+
-  (S.notes.length?'<div class="row" style="margin-top:6px"><select style="flex:1;padding:4px 7px" onchange="addNoteTerm('+i+',this.value);this.value=\'\'">'+noteOptions()+'</select></div>':'')+detail+'</div>';
- var aimg=it.answerImg?'<div class="shotlabel">解析图（已拼接）</div><img class="bigthumb" src="'+it.answerImg+'" alt="解析">':'<div class="shotlabel muted">未连接解析图</div>';
- return '<div class="shots">'+boxChips('q',it,i)+boxChips('a',it,i)+'<div class="shotlabel">题目图</div><img class="bigthumb" src="'+(it.img||'')+'" alt="题目">'+aimg+apick+know+'</div>';
+  (S.notes.length?'<div class="row" style="margin-top:6px"><select style="flex:1;padding:4px 7px" onchange="addNoteTerm('+i+',this.value);this.value=\'\'">'+noteOptions()+'</select></div>':'')+detail+'</div></div>';
+ return know;
 }
 function bindItemFields(scope){
  Array.prototype.forEach.call(scope.querySelectorAll('[data-f]'),function(el){el.onchange=function(){
@@ -765,10 +768,10 @@ function bindItemFields(scope){
 }
 function refreshItemDOM(i){
  var el=document.querySelectorAll('#items .item')[i];if(!el||!S.items[i])return;
- var sh=el.querySelector('.shots');if(!sh)return;
  var box=$('items'),st=box.scrollTop;
- sh.outerHTML=shotsHTML(S.items[i],i);
- var fresh=el.querySelector('.shots');if(fresh)bindItemFields(fresh);
+ var sh=el.querySelector('.shots');
+ if(sh){sh.outerHTML=shotsHTML(S.items[i],i);var fresh=el.querySelector('.shots');if(fresh)bindItemFields(fresh)}
+ var kz=el.querySelector('.knowzone');if(kz)kz.outerHTML=knowHTML(S.items[i],i);
  box.scrollTop=st;
 }
 function refreshAnswerSelects(){
@@ -834,6 +837,7 @@ function renderItems(){
    +'<div class="field"><label>来源名称（自动记忆，可下拉选套卷）</label><input list="sourceList" data-i="'+i+'" data-f="sourceName" value="'+esc(it.sourceName)+'" title="'+esc(it.sourceName)+'" placeholder="书名 / 套卷 / 讲义"></div>'
    +'<div class="grid3"><div class="field"><label>来源位置（自动读页码，可改）</label><input data-i="'+i+'" data-f="sourceDetail" value="'+esc(it.sourceDetail)+'" placeholder="页码 / 题号"></div><div class="field"><label>题目内容 / 关键词（闪卡正面）</label><textarea class="ta" data-i="'+i+'" data-f="content">'+esc(it.content)+'</textarea></div><div class="field"><label>答案 / 解析（闪卡背面）</label><textarea class="ta" data-i="'+i+'" data-f="answer">'+esc(it.answer)+'</textarea>'+formulaBarHTML()+'</div></div>'
    +reasonsHTML(it,i)
+   +knowHTML(it,i)
    +'</div>';
   return '<div class="item'+(S.activeItem===i?' active':'')+'" data-idx="'+i+'" onclick="setActive('+i+')">'+head+'<div class="itembody">'+shotsHTML(it,i)+f+'</div></div>';
  }).join('');
