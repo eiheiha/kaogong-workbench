@@ -854,15 +854,24 @@ function renderRecite(){
 function planSheet(){
  var pl=ST.studyPlan||{},f=(UI.planFocus=((pl.focus||[]).slice())),band=(UI.planBand=pl.dailyBand||'standard');
  var exams=['国考行测','陕西省考行测','国考申论','省考申论'];
+ var cds=ST.countdowns.slice().sort(function(a,b){return a.date<b.date?-1:1});
+ var picked=cds.find(function(c){return c.date===pl.target})||(pl.target?null:cds[0]);
+ var targetVal=pl.target||(picked?picked.date:addDays(today(),60));
  var h='<h2>定制备考计划</h2><div class="note" style="margin-bottom:10px;">按目标日期分基础 / 强化 / 冲刺三阶段，再按<b>每周、每月</b>设里程碑：每个节点写明正确率、刷题量、要看的网课讲次和资料章节，倒推到每天任务。网课 / 资料进度有变化可一键重排，打卡不会丢。</div>';
- h+='<div class="grid2"><div class="field"><label>考试类型</label><select id="pl-exam">'+exams.map(function(x){return '<option '+(pl.exam===x?'selected':'')+'>'+x+'</option>'}).join('')+'</select></div><div class="field"><label>目标日期</label><input id="pl-target" type="date" value="'+(pl.target||addDays(today(),60))+'"></div></div>';
+ h+='<div class="field"><label>目标日期来源（可直接沿用考试倒计时）</label><select id="pl-countdown"><option value="">自定义（手填日期）</option>'+cds.map(function(c){return '<option value="'+c.date+'" '+(picked&&c.id===picked.id?'selected':'')+'>'+esc(c.name)+' · '+cnDate(c.date)+'（'+(dayDiff(today(),c.date)>=0?'还有 '+dayDiff(today(),c.date)+' 天':'已结束')+'）</option>'}).join('')+'</select><div class="tiny muted" style="margin-top:4px;">'+(cds.length?'选倒计时会自动填入下面的目标日期；想自己定就选「自定义」。':'还没有倒计时，可先在工作台「考试倒计时」添加。')+'</div></div>';
+ h+='<div class="grid2"><div class="field"><label>考试类型</label><select id="pl-exam">'+exams.map(function(x){return '<option '+(pl.exam===x?'selected':'')+'>'+x+'</option>'}).join('')+'</select></div><div class="field"><label>目标日期</label><input id="pl-target" type="date" value="'+targetVal+'"></div></div>';
  h+='<div class="field"><label>基础水平</label><select id="pl-base"><option value="zero"'+(pl.base==='zero'?' selected':'')+'>零基础（基础 50%）</option><option value="normal"'+(!pl.base||pl.base==='normal'?' selected':'')+'>一般（基础 40%）</option><option value="good"'+(pl.base==='good'?' selected':'')+'>较好（基础 30%）</option></select></div>';
- h+='<div class="field"><label>每天能投入的时间（选大概范围就行）</label><div class="days">'+PLAN_BANDS.map(function(b){return '<button class="daychip '+(band===b.key?'on':'')+'" data-act="plan-band" data-v="'+b.key+'">'+b.name+' '+b.min+'–'+b.max+' 分</button>'}).join('')+'</div></div>';
- h+='<div class="field"><label>重点模块（多选，权重 +20%）</label><div class="days">'+XC.map(function(m){return '<button class="daychip '+(f.indexOf(m.key)>=0?'on':'')+'" data-act="plan-focus" data-v="'+m.key+'">'+esc(m.name)+'</button>'}).join('')+'</div></div>';
+ h+='<div class="field"><label>每天能投入的时间（选大概范围就行）</label><div class="days">'+PLAN_BANDS.map(function(b){return '<button class="daychip planchip '+(band===b.key?'on':'')+'" data-act="plan-band" data-v="'+b.key+'">'+b.name+' '+b.min+'–'+b.max+' 分</button>'}).join('')+'</div></div>';
+ h+='<div class="field"><label>重点模块（多选，权重 +20%）</label><div class="days">'+XC.map(function(m){return '<button class="daychip focuschip '+(f.indexOf(m.key)>=0?'on':'')+'" data-act="plan-focus" data-v="'+m.key+'">'+esc(m.name)+'</button>'}).join('')+'</div></div>';
  h+='<div class="field"><label class="row" style="gap:8px;align-items:center"><input type="checkbox" id="pl-shenlun" '+(pl.shenlun?'checked':'')+' style="width:auto"> 每天安排一项申论任务</label></div>';
  h+='<div class="note blue" style="margin-bottom:10px;">网课讲次从「网课记录」读取、章节从「资料库」读取；薄弱模块从已有套卷成绩自动算（正确率 &lt;70%）。目前按你已有的超格资料和真题试卷排，新增资料后重排即可。</div>';
  h+='<button class="btn primary wide" data-act="plan-generate">生成计划</button>';
  showSheet(h);
+ var cdSel=document.getElementById('pl-countdown'),tzSel=document.getElementById('pl-target');
+ if(cdSel&&tzSel){
+  cdSel.addEventListener('change',function(){tzSel.value=cdSel.value});
+  tzSel.addEventListener('change',function(){if(cdSel.value&&cdSel.value!==tzSel.value)cdSel.value=''});
+ }
 }
 function renderWork(){
  var t=today(),d=new Date(),wk=['日','一','二','三','四','五','六'][d.getDay()];

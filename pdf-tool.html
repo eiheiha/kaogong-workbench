@@ -119,10 +119,10 @@ button:disabled{opacity:.45;cursor:not-allowed}
 <div class="field"><label>答案 PDF（可选）</label><input type="file" id="afile" accept="application/pdf"></div>
 <div class="field"><label>清晰度</label><select id="quality"><option value="1">标准</option><option value="2" selected>高清</option><option value="3">超清</option></select></div>
 <div class="field"><label>起始题号</label><input id="startNo" type="number" value="1"></div>
-<div class="field"><label>起始页码（留空=读 PDF 页码）</label><div class="row" style="gap:5px"><input id="startPage" type="number" min="1" placeholder="如 8" onchange="pickStartPage(this.value)"><button class="sm" title="起始页码 +1，换下一页时点一下" onclick="bumpStartPage(1)">＋1</button></div></div>
+<div class="field"><label>起始页码（留空=读 PDF 文件页码）</label><div class="row" style="gap:5px"><input id="startPage" type="text" inputmode="numeric" placeholder="如 P8" onchange="pickStartPage(this.value)"><button class="sm" title="页码 +1，换下一页时点一下" onclick="bumpStartPage(1)">＋1</button></div></div>
 <div class="field"><label>手机资料（套卷 / 知识点）</label><input type="file" id="libfile" accept="application/json,.json"></div>
 </div>
-<div class="small muted" style="margin:-2px 0 6px">起始页码填了以后，新框的题来源位置都固定用这一页（换页点 ＋1）；留空则按 PDF 实际页码自动读取。</div>
+<div class="small muted" style="margin:-2px 0 6px">填了 P8 后，新框的题来源位置统一写 P8（换页点 ＋1）；留空才按 PDF 文件页码自动读，不受封面 / 目录影响。</div>
 <div id="libstat" class="libstat" style="display:none"></div>
 <div id="libPick" class="libstat" style="display:none">新题默认来源：<select id="sourcePick" style="width:auto;min-width:240px;padding:3px 6px" onchange="pickSource(this.value)"></select><span class="small muted">（切换后新框的题自动用这个名字）</span></div>
 <div class="smartbar">
@@ -245,11 +245,11 @@ function allBoxes(w){var out=[];Object.keys(S[w+'Boxes']).map(Number).sort(funct
 function findBox(w,id){var bs=S[w+'Boxes'];for(var pg in bs){var f=(bs[pg]||[]).find(function(b){return b.id===id});if(f)return f}return null}
 function itemIds(w,it){var key=w==='q'?'qBoxes':'aBoxes',pk=w==='q'?'qId':'answerId';return (it[key]||(it[pk]?[it[pk]]:[])).slice()}
 function autoDetail(w,ids){var pgs=[];ids.forEach(function(id){var b=findBox(w,id);if(b&&pgs.indexOf(b.page)<0)pgs.push(b.page)});pgs.sort(function(a,b){return a-b});return pgs.length?'PDF 第 '+pgs.join('、')+' 页':''}
-function defaultDetail(w,ids){if(w==='q'&&S.startPage)return 'PDF 第 '+S.startPage+' 页';return autoDetail(w,ids)}
+function defaultDetail(w,ids){if(w==='q'&&S.startPage)return 'P'+S.startPage;return autoDetail(w,ids)}
 function syncAutoDetail(it){if(it.autoSourceDetail)it.sourceDetail=defaultDetail('q',itemIds('q',it))}
-function pickStartPage(v){v=String(v||'').trim();S.startPage=/^\d+$/.test(v)&&parseInt(v,10)>0?String(parseInt(v,10)):'';try{localStorage.setItem('kg-tool-start-page',S.startPage)}catch(err){}renderStartPageUI()}
+function pickStartPage(v){var m=String(v||'').trim().match(/^P?\s*(\d+)$/i);S.startPage=m&&parseInt(m[1],10)>0?String(parseInt(m[1],10)):'';try{localStorage.setItem('kg-tool-start-page',S.startPage)}catch(err){}renderStartPageUI()}
 function bumpStartPage(d){var n=parseInt(S.startPage,10)||0;pickStartPage(String(Math.max(1,n+d)))}
-function renderStartPageUI(){var el=$('startPage');if(el)el.value=S.startPage}
+function renderStartPageUI(){var el=$('startPage');if(el)el.value=S.startPage?'P'+S.startPage:''}
 function boxGroup(w,id){for(var i=0;i<S.items.length;i++){var ids=itemIds(w,S.items[i]);if(ids.indexOf(id)>=0)return {i:i,ids:ids}}return null}
 function updateCount(w){$(w+'count').textContent='已框 '+allBoxes(w).length+' 块'}
 function setActive(i){if(!S.items[i])return;S.activeItem=i;Array.prototype.forEach.call(document.querySelectorAll('#items .item'),function(el,j){el.classList.toggle('active',j===i)})}
