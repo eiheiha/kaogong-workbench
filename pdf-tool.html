@@ -142,11 +142,12 @@ button:disabled{opacity:.45;cursor:not-allowed}
 <div id="libstat" class="libstat" style="display:none"></div>
 <div id="libPick" class="libstat" style="display:none">新题默认来源：<select id="sourcePick" style="width:auto;min-width:240px;padding:3px 6px" onchange="pickSource(this.value)"></select><span class="small muted">（切换后新框的题自动用这个名字）</span></div>
 <div class="smartbar">
- <div class="row"><b>新题默认模块</b><select id="defaultModule" style="width:auto;min-width:148px" onchange="pickDefaultModule(this.value)"></select><span class="small muted">像做套卷一样一个模块一个模块录，换模块时在这里改；已录的题单独改不受影响</span><button class="sm" onclick="openRuleSheet()">⚙ 错因识别规则 <span id="ruleCount" class="muted">(0)</span></button></div>
+ <div class="row"><b>新题默认模块</b><select id="defaultModule" style="width:auto;min-width:140px" onchange="pickDefaultModule(this.value)"></select><span class="small muted">细分</span><select id="defaultSubModule" style="width:auto;min-width:112px" onchange="pickDefaultSubModule(this.value)"></select><span class="small muted">像做套卷一样一个模块一个模块录，换模块时在这里改；已录的题单独改不受影响</span><button class="sm" onclick="openRuleSheet()">⚙ 错因识别规则 <span id="ruleCount" class="muted">(0)</span></button></div>
  <div id="ruleHint" class="small muted" style="margin-top:6px"></div>
 </div>
 <datalist id="sourceList"></datalist>
 <datalist id="moduleList"></datalist>
+<datalist id="subModuleList"></datalist>
 <datalist id="noteList"></datalist>
 <div id="appendBar" class="appendbar" style="display:none"><span id="appendText"></span><span class="row"><button class="sm" onclick="appendNextPage()">翻到下一页</button><button class="sm" onclick="setAppend(null)">取消</button></span></div>
 </div>
@@ -191,8 +192,10 @@ var XC=[
  {key:'judge',name:'判断推理',total:35,subs:[{key:'graphic',name:'图形推理',total:10},{key:'definition',name:'定义判断',total:10},{key:'analogy',name:'类比推理',total:5},{key:'logicj',name:'逻辑判断',total:5},{key:'group',name:'一拖五',total:5}]},
  {key:'data',name:'资料分析',total:20,subs:[]}
 ];
+function subModuleName(mod,sub){var m=XC.find(function(x){return x.name===mod});if(!m)return '';var s=(m.subs||[]).find(function(x){return x.name===sub||x.key===sub});return s?s.name:''}
+function subOptions(mod,cur){var m=XC.find(function(x){return x.name===mod}),subs=m?(m.subs||[]):[];return '<option value="">不细分</option>'+subs.map(function(s){return '<option value="'+esc(s.name)+'" '+(s.name===cur?'selected':'')+'>'+esc(s.name)+'</option>'}).join('')}
 if(window.pdfjsLib)pdfjsLib.GlobalWorkerOptions.workerSrc='vendor/pdf.worker.min.js';
-var S={qDoc:null,aDoc:null,qPage:1,aPage:1,qBoxes:{},aBoxes:{},items:[],qCanvas:null,aCanvas:null,qCrops:{},aCrops:{},quality:2,append:null,activeItem:0,lastSourceName:'',renderTimer:null,sources:[],notes:[],papers:[],noteOpen:{},noteEdit:{}};
+var S={qDoc:null,aDoc:null,qPage:1,aPage:1,qBoxes:{},aBoxes:{},items:[],qCanvas:null,aCanvas:null,qCrops:{},aCrops:{},quality:2,append:null,activeItem:0,lastSourceName:'',renderTimer:null,sources:[],notes:[],papers:[],noteOpen:{},noteEdit:{},defaultSubModule:''};
 try{S.lastSourceName=localStorage.getItem('kg-tool-source-name')||''}catch(err){}
 function cleanSourceName(s){var v=String(s||'').trim().replace(/\s+/g,' ');if(!v||v.length>40)return '';if(v.length>24&&/[，。；？！、：]/.test(v))return '';if(/^\d/.test(v)&&/[一二三四五六七八九十]、/.test(v))return '';return v}
 function persistLibrary(){try{localStorage.setItem('kg-tool-library',JSON.stringify({sources:S.sources,notes:S.notes,papers:S.papers}))}catch(err){}}
@@ -204,16 +207,18 @@ try{
  if(lib&&lib.papers)S.papers=lib.papers.filter(function(p){return cleanSourceName(p.name)});
  if(S.lastSourceName&&!cleanSourceName(S.lastSourceName))S.lastSourceName='';
 }catch(err){}
-var DEFAULT_RULES=[{id:'builtin-common',field:'module',value:'常识',category:CATS[0],reasonCode:'1.3',enabled:true,label:'模块 = 常识 → 常识背记不足'}];
+var DEFAULT_RULES=[{id:'builtin-common',field:'module',value:'常识',category:CATS[0],reasonCode:'1.3',enabled:true,label:'模块 = 常识 → 常识背记不足'},{id:'builtin-graphic',field:'subModule',value:'图形推理',category:CATS[0],reasonCode:'1.4',enabled:true,label:'细分模块 = 图形推理 → 规律识别失败'},{id:'builtin-logicfill',field:'subModule',value:'逻辑填空',category:CATS[0],reasonCode:'1.3',enabled:true,label:'细分模块 = 逻辑填空 → 词语积累不足'}];
 try{
  var rawRules=localStorage.getItem('kg-tool-reason-rules');
  S.rules=rawRules==null?JSON.parse(JSON.stringify(DEFAULT_RULES)):JSON.parse(rawRules);
  if(!Array.isArray(S.rules))S.rules=[];
  S.defaultModule=localStorage.getItem('kg-tool-default-module')||'';
+ S.defaultSubModule=localStorage.getItem('kg-tool-default-sub-module')||'';
  S.startPage=localStorage.getItem('kg-tool-start-page')||'';
  S.startPdfPage=parseInt(localStorage.getItem('kg-tool-start-pdf-page'),10)||0;
-}catch(err){S.rules=JSON.parse(JSON.stringify(DEFAULT_RULES));S.defaultModule='';S.startPage='';S.startPdfPage=0}
+}catch(err){S.rules=JSON.parse(JSON.stringify(DEFAULT_RULES));S.defaultModule='';S.defaultSubModule='';S.startPage='';S.startPdfPage=0}
 if(XC.map(function(m){return m.name}).indexOf(S.defaultModule)<0)S.defaultModule='';
+if(!subModuleName(S.defaultModule,S.defaultSubModule))S.defaultSubModule='';
 function rememberSource(v){var c=cleanSourceName(v);if(!c)return;S.lastSourceName=c;try{localStorage.setItem('kg-tool-source-name',c)}catch(err){}}
 function noteOptions(){return '<option value="">＋添加知识点…</option>'+S.notes.map(function(n){var term=typeof n==='string'?n:n.term,mod=typeof n==='string'?'':(n.module||''),pv=typeof n==='string'?'':String(n.meaning||n.summary||n.example||'');return '<option value="'+esc(term)+'" title="'+esc(pv.slice(0,90))+'">'+esc(term+(mod?' · '+mod:''))+'</option>'}).join('')}
 function normTerm(t){return String(t==null?'':t).trim().replace(/[：:。.\s]+$/g,'').replace(/\s+/g,' ')}
@@ -437,31 +442,39 @@ function defaultFix(category){var ci=Math.max(0,CATS.indexOf(category)),pre=Stri
 function defaultReason(category){var ci=Math.max(0,CATS.indexOf(category)),pre=String(ci+1),d=DICT.find(function(x){return x[0][0]===pre});return d?d[0]:''}
 function newReason(category){var c=category||CATS[0];return{category:c,reasonCode:defaultReason(c),reasonDetail:'',fixMethod:defaultFix(c),concrete:'',autoRuleId:'',ruleLocked:false}}
 function ensureReasons(it){if(!it)return[];if(!Array.isArray(it.reasons)||!it.reasons.length){var c=it.category||CATS[0];it.reasons=[{category:c,reasonCode:it.reasonCode||defaultReason(c),reasonDetail:it.reasonDetail||'',fixMethod:it.fixMethod||defaultFix(c),concrete:it.concrete||'',autoRuleId:'',ruleLocked:false}]}return it.reasons}
-function pickDefaultModule(v){S.defaultModule=XC.map(function(m){return m.name}).indexOf(v)>=0?v:'';try{localStorage.setItem('kg-tool-default-module',S.defaultModule)}catch(err){}renderDefaultUI()}
+function pickDefaultModule(v){S.defaultModule=XC.map(function(m){return m.name}).indexOf(v)>=0?v:'';if(!subModuleName(S.defaultModule,S.defaultSubModule))S.defaultSubModule='';try{localStorage.setItem('kg-tool-default-module',S.defaultModule);localStorage.setItem('kg-tool-default-sub-module',S.defaultSubModule)}catch(err){}renderDefaultUI()}
+function pickDefaultSubModule(v){S.defaultSubModule=subModuleName(S.defaultModule,v);try{localStorage.setItem('kg-tool-default-sub-module',S.defaultSubModule)}catch(err){}renderDefaultUI()}
 function renderDefaultUI(){
  var sel=$('defaultModule');if(sel){
   sel.innerHTML='<option value="">不默认（每题手选）</option>'+XC.map(function(m){return '<option '+(m.name===S.defaultModule?'selected':'')+'>'+m.name+'</option>'}).join('');
  }
+ var ss=$('defaultSubModule');if(ss){ss.innerHTML=subOptions(S.defaultModule,S.defaultSubModule);ss.disabled=!S.defaultModule}
  var ml=$('moduleList');if(ml)ml.innerHTML=XC.map(function(m){return '<option value="'+esc(m.name)+'"></option>'}).join('');
+ var sl=$('subModuleList');if(sl)sl.innerHTML=XC.reduce(function(a,m){return a.concat((m.subs||[]).map(function(s){return s.name}))},[]).filter(function(v,i,arr){return arr.indexOf(v)===i}).map(function(v){return '<option value="'+esc(v)+'"></option>'}).join('');
  var rc=$('ruleCount');if(rc)rc.textContent='('+S.rules.length+')';
  var hint=$('ruleHint');if(hint){
   var on=S.rules.filter(function(r){return r.enabled});
-  hint.textContent=on.length?'已启用 '+on.length+' 条识别规则，符合条件时自动带出错因（识别后手动改错因会锁定，不再覆盖）':'暂无启用的识别规则，点右侧按钮添加';
+  hint.textContent=on.length?'已启用 '+on.length+' 条识别规则：细分模块规则优先于大模块规则；识别后手动改错因会锁定，不再覆盖':'暂无启用的识别规则，点右侧按钮添加';
  }
 }
 function saveRules(){try{localStorage.setItem('kg-tool-reason-rules',JSON.stringify(S.rules))}catch(err){}renderDefaultUI()}
 function ruleLabel(r){
- var f={module:'模块 = ',sourceName:'来源含「',content:'题目含「',answer:'解析含「'}[r.field]||'';
- return f+(r.field==='module'?r.value:r.value+'」')+' → '+r.reasonCode+' '+((DICT.find(function(x){return x[0]===r.reasonCode})||[])[1]||'');
+ var f={module:'模块 = ',subModule:'细分 = ',sourceName:'来源含「',content:'题目含「',answer:'解析含「'}[r.field]||'';
+ return f+((r.field==='module'||r.field==='subModule')?r.value:r.value+'」')+' → '+r.reasonCode+' '+((DICT.find(function(x){return x[0]===r.reasonCode})||[])[1]||'');
 }
 function ruleHit(r,it){
  if(!r||!r.enabled||!r.value||!it)return false;
  var v=it[r.field];if(v==null||v==='')return false;
  v=String(v);
- if(r.field==='module')return v===r.value;
+ if(r.field==='module'||r.field==='subModule')return v===r.value;
  return v.toLowerCase().indexOf(String(r.value).trim().toLowerCase())>=0;
 }
-function findRuleFor(it){for(var i=0;i<S.rules.length;i++)if(ruleHit(S.rules[i],it))return S.rules[i];return null}
+function findRuleFor(it){
+ var i,j;
+ for(i=0;i<S.rules.length;i++)if(S.rules[i].enabled&&S.rules[i].field==='subModule'&&ruleHit(S.rules[i],it))return S.rules[i];
+ for(j=0;j<S.rules.length;j++)if(S.rules[j].field!=='subModule'&&ruleHit(S.rules[j],it))return S.rules[j];
+ return null;
+}
 function ruleName(id){var r=S.rules.find(function(x){return x.id===id});return r?ruleLabel(r):'已删除的规则'}
 function applyRulesToItem(it,opts){
  if(!it)return false;var r=ensureReasons(it)[0];if(!r)return false;
@@ -475,7 +488,7 @@ function applyRulesToItem(it,opts){
 function lockReason(i,ri){var r=ensureReasons(S.items[i])[ri];if(r){r.ruleLocked=true;r.autoRuleId=r.autoRuleId||'';refreshReasonDOM(i)}}
 function unlockReason(i,ri){var it=S.items[i];if(!it)return;var r=ensureReasons(it)[ri];if(!r)return;r.ruleLocked=false;applyRulesToItem(it);refreshReasonDOM(i)}
 function syncPrimary(it){if(!it)return;var r=ensureReasons(it)[0]||{};it.category=r.category||CATS[0];it.reasonCode=r.reasonCode||'';it.reasonDetail=r.reasonDetail||'';it.fixMethod=r.fixMethod||'';it.concrete=r.concrete||''}
-function makeItem(qb,ab,no){var cat=CATS[0],r=newReason(cat);var it={qNo:String(no),module:S.defaultModule||XC[0].name,sourceType:'PDF 导入',sourceName:S.lastSourceName||'',sourceDetail:defaultDetail('q',[qb.id]),autoSourceDetail:true,content:'',answer:'',category:cat,reasonCode:r.reasonCode,reasonDetail:'',fixMethod:r.fixMethod,concrete:'',reasons:[r],noteTerms:[],qId:qb.id,qBoxes:[qb.id],answerId:ab?ab.id:'',aBoxes:ab?[ab.id]:[],img:S.qCrops[qb.id]||'',answerImg:ab?(S.aCrops[ab.id]||''):'',page:qb.page};applyRulesToItem(it);return it}
+function makeItem(qb,ab,no){var cat=CATS[0],r=newReason(cat),mod=S.defaultModule||XC[0].name;var it={qNo:String(no),module:mod,subModule:subModuleName(mod,S.defaultSubModule),sourceType:'PDF 导入',sourceName:S.lastSourceName||'',sourceDetail:defaultDetail('q',[qb.id]),autoSourceDetail:true,content:'',answer:'',category:cat,reasonCode:r.reasonCode,reasonDetail:'',fixMethod:r.fixMethod,concrete:'',reasons:[r],noteTerms:[],qId:qb.id,qBoxes:[qb.id],answerId:ab?ab.id:'',aBoxes:ab?[ab.id]:[],img:S.qCrops[qb.id]||'',answerImg:ab?(S.aCrops[ab.id]||''):'',page:qb.page};applyRulesToItem(it);return it}
 function generateItems(){var qs=allBoxes('q'),as=allBoxes('a');if(!qs.length){alert('请先在题目 PDF 上拖拽框选');return}$('genBtn').disabled=true;$('genBtn').textContent='生成中…';var old=S.items;var start=parseInt($('startNo').value,10)||1;var jobs=qs.map(function(qb){return cropBox('q',qb).then(function(d){S.qCrops[qb.id]=d})}).concat(as.map(function(ab){return cropBox('a',ab).then(function(d){S.aCrops[ab.id]=d})}));Promise.all(jobs).then(function(){
  S.items=qs.map(function(qb,i){
   var keep=old.find(function(it){return itemIds('q',it).indexOf(qb.id)>=0});
@@ -581,7 +594,7 @@ function renderItems(){
  box.innerHTML=S.items.map(function(it,i){
   var head='<div class="itemhead"><b>第 '+esc(it.qNo)+' 题 · '+esc(pageLabel(it.page))+(S.activeItem===i?' <span class="small muted">· 当前</span>':'')+'</b><button class="danger sm" onclick="removeItem('+i+')">删除该题</button></div>';
   var f='<div class="iform">'
-   +'<div class="grid2"><div class="field"><label>题号</label><input data-i="'+i+'" data-f="qNo" value="'+esc(it.qNo)+'"></div><div class="field"><label>模块</label><select data-i="'+i+'" data-f="module">'+XC.map(function(m){return '<option '+(m.name===it.module?'selected':'')+'>'+m.name+'</option>'}).join('')+'</select></div></div>'
+   +'<div class="grid3"><div class="field"><label>题号</label><input data-i="'+i+'" data-f="qNo" value="'+esc(it.qNo)+'"></div><div class="field"><label>模块</label><select data-i="'+i+'" data-f="module">'+XC.map(function(m){return '<option '+(m.name===it.module?'selected':'')+'>'+m.name+'</option>'}).join('')+'</select></div><div class="field"><label>细分模块（可触发识别规则）</label><select data-i="'+i+'" data-f="subModule">'+subOptions(it.module,it.subModule)+'</select></div></div>'
    +'<div class="field"><label>来源名称（自动记忆，可下拉选套卷）</label><input list="sourceList" data-i="'+i+'" data-f="sourceName" value="'+esc(it.sourceName)+'" title="'+esc(it.sourceName)+'" placeholder="书名 / 套卷 / 讲义"></div>'
    +'<div class="grid3"><div class="field"><label>来源位置（自动读页码，可改）</label><input data-i="'+i+'" data-f="sourceDetail" value="'+esc(it.sourceDetail)+'" placeholder="页码 / 题号"></div><div class="field"><label>题目内容 / 关键词（闪卡正面）</label><textarea class="ta" data-i="'+i+'" data-f="content">'+esc(it.content)+'</textarea></div><div class="field"><label>答案 / 解析（闪卡背面）</label><textarea class="ta" data-i="'+i+'" data-f="answer">'+esc(it.answer)+'</textarea></div></div>'
    +'<div class="grid2"><div class="field"><label>主解析框（换绑会清空已有解析续框）</label><select data-i="'+i+'" data-f="answerId">'+answerOptions('不配解析图')+'</select></div><div class="field"><label>追加解析框（可逐次添加多个）</label><select data-i="'+i+'" data-f="addAnswerId">'+answerOptions('选择要追加的解析框…')+'</select></div></div>'
@@ -600,8 +613,11 @@ function renderItems(){
   }
   if(f==='sourceName'){it.sourceName=el.value;rememberSource(el.value);return}
   if(f==='sourceDetail'){it.sourceDetail=el.value;it.autoSourceDetail=false;return}
-  it[f]=el.value;
-  if(['module','sourceName','content'].indexOf(f)>=0&&applyRulesToItem(it))refreshReasonDOM(i);
+  if(f==='module'){
+   it.module=el.value;it.subModule=subModuleName(it.module,it.subModule)||'';
+   var ss=box.querySelector('.item[data-idx="'+i+'"] select[data-f="subModule"]');if(ss)ss.innerHTML=subOptions(it.module,it.subModule);
+  }else it[f]=el.value;
+  if(['module','subModule','sourceName','content'].indexOf(f)>=0&&applyRulesToItem(it))refreshReasonDOM(i);
  }});
  Array.prototype.forEach.call(box.querySelectorAll('select[data-f="answerId"]'),function(el){el.value=S.items[parseInt(el.getAttribute('data-i'),10)].answerId||''});
  S.items.forEach(function(_,i){bindReasonFields(i)});
@@ -621,15 +637,15 @@ function moveRule(i,d){var j=i+d;if(j<0||j>=S.rules.length)return;var t=S.rules[
 function applyRulesToAll(){var n=0;S.items.forEach(function(it){if(applyRulesToItem(it))n++});renderItems();return n}
 function testRule(){
  var text=($('ruleTest').value||'').trim();if(!text)return;
- var it={module:text,sourceName:text,content:text,answer:text};
+ var it={module:text,subModule:text,sourceName:text,content:text,answer:text};
  var hits=S.rules.filter(function(r){return ruleHit(r,it)});
  $('ruleTestOut').textContent=hits.length?('命中 '+hits.length+' 条：'+hits.map(ruleLabel).join(' ｜ ')):'未命中任何规则';
 }
 function renderRuleRows(){
  var body=$('ruleRows');if(!body)return;
- var fields=[['module','模块（等于）'],['sourceName','来源名称（包含）'],['content','题目内容（包含）'],['answer','答案解析（包含）']];
+ var fields=[['module','模块（等于）'],['subModule','细分模块（等于）'],['sourceName','来源名称（包含）'],['content','题目内容（包含）'],['answer','答案解析（包含）']];
  body.innerHTML=S.rules.map(function(r,i){
-  var valInput=r.field==='module'?'<input list="moduleList" data-ri="'+i+'" data-rk="value" value="'+esc(r.value)+'" placeholder="从模块中选，如：常识">':'<input data-ri="'+i+'" data-rk="value" value="'+esc(r.value)+'" placeholder="包含这个词就命中，如：娜娜爸爸家教中心">';
+  var valInput=r.field==='module'?'<input list="moduleList" data-ri="'+i+'" data-rk="value" value="'+esc(r.value)+'" placeholder="从模块中选，如：常识">':(r.field==='subModule'?'<input list="subModuleList" data-ri="'+i+'" data-rk="value" value="'+esc(r.value)+'" placeholder="从细分模块选，如：图形推理 / 逻辑填空">':'<input data-ri="'+i+'" data-rk="value" value="'+esc(r.value)+'" placeholder="包含这个词就命中，如：娜娜爸爸家教中心">');
   return '<div class="rulerow">'
    +'<div class="field"><label>启用</label><label class="row" style="margin:0"><input type="checkbox" data-ri="'+i+'" data-rk="enabled" style="width:auto" '+(r.enabled?'checked':'')+'></label></div>'
    +'<div class="field"><label>条件字段</label><select data-ri="'+i+'" data-rk="field">'+fields.map(function(f){return '<option value="'+f[0]+'" '+(r.field===f[0]?'selected':'')+'>'+f[1]+'</option>'}).join('')+'</select></div>'
