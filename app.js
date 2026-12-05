@@ -1601,7 +1601,7 @@ function renderMe(){
 
 h+='<div class="card"><h2 style="margin-bottom:8px;">电脑端 PDF 框选工具</h2><div class="note blue" style="margin-bottom:10px">电脑上打开下面的地址，上传题目 PDF 和答案 PDF，用鼠标拖框选题目 → 导出框选包 JSON → 回到「错题本 → 导入框选包」传到手机。手机屏幕小，批量录题用电脑更省力。</div><div class="row"><input id="tool-url" readonly value="https://eiheiha.github.io/kaogong-workbench/pdf-tool.html" style="flex:1;font-size:12px" onclick="this.select()"><button class="btn primary" data-act="copy-tool-url">复制</button></div><button class="btn sm" data-act="export-library" style="margin-top:10px;">导出套卷 + 知识点给电脑</button><div class="tiny muted" style="margin-top:6px;">导出的 JSON 在电脑工具页顶部导入，来源名称就能下拉选已有套卷，错题也能关联已有知识点。</div></div>';
 
- h+='<div class="card"><h2 style="margin-bottom:8px;">让 AI 帮我做词表 / 时政考点</h2><div class="note" style="margin-bottom:10px">这里存着两段提示词，复制给任意 AI 就能按统一格式生成词表或考点，回来一键导入。不用再翻文档、也不怕忘。</div><button class="btn primary wide" data-act="word-import-sheet">导入词表 / 内置成语（48 条）</button><button class="btn wide" data-act="prompt-sheet" style="margin-top:8px;">打开提示词（可一键复制）</button></div>';
+ h+='<div class="card"><h2 style="margin-bottom:8px;">让 AI 帮我做词表 / 时政考点</h2><div class="note" style="margin-bottom:10px">这里存着两段提示词，复制给任意 AI 就能按统一格式生成词表或考点，回来一键导入。不用再翻文档、也不怕忘。</div><button class="btn primary wide" data-act="word-import-sheet">导入词表 / 内置成语（48 条）</button><button class="btn wide" data-act="affair-import-sheet" style="margin-top:8px;">导入时政 / 内置考点（8 条）</button><button class="btn wide" data-act="prompt-sheet" style="margin-top:8px;">打开提示词（可一键复制）</button></div>';
 
  h+='<div class="small muted" style="text-align:center;padding:8px 0 20px">考公工作台 · 本地离线版 v12</div>';
  document.getElementById('page-me').innerHTML=h;
@@ -1802,11 +1802,11 @@ function linkLabel(l){
  return l.label||'来源';
 }
 function renderNotes(){
- var mods=['全部','词卡'].concat(XC.map(function(m){return m.name}),SL.map(function(s){return s.name}));
- var isWord=UI.noteFilter==='词卡';
- var h='<div class="head"><h1>知识库</h1><div><button class="btn sm" data-act="word-import-sheet">导入词表</button> <button class="btn sm" data-act="ms-new" data-type="note">里程碑</button> <button class="btn primary sm" data-act="new-note">+ 记一条</button></div></div>';
+ var mods=['全部','词卡','时政'].concat(XC.map(function(m){return m.name}),SL.map(function(s){return s.name}));
+ var isWord=UI.noteFilter==='词卡',isAff=UI.noteFilter==='时政';
+ var h='<div class="head"><h1>知识库</h1><div><button class="btn sm" data-act="word-import-sheet">词表</button> <button class="btn sm" data-act="affair-import-sheet">时政</button> <button class="btn sm" data-act="ms-new" data-type="note">里程碑</button> <button class="btn primary sm" data-act="new-note">+ 记一条</button></div></div>';
  h+='<div class="chips">'+mods.map(function(m){return '<button class="chip '+(UI.noteFilter===m?'on':'')+'" data-act="note-filter" data-v="'+m+'">'+m+'</button>'}).join('')+'</div>';
- var list=ST.notes.filter(function(n){return UI.noteFilter==='全部'||(isWord&&n.kind==='word')||(!isWord&&n.module===UI.noteFilter)});
+ var list=ST.notes.filter(function(n){return UI.noteFilter==='全部'||(isWord&&n.kind==='word')||(isAff&&n.kind==='affair')||(!isWord&&!isAff&&n.kind!=='word'&&n.kind!=='affair'&&n.module===UI.noteFilter)});
  if(isWord){
   var groups=[];list.forEach(function(n){if(n.group&&groups.indexOf(n.group)<0)groups.push(n.group)});
   if(groups.length){
@@ -1814,8 +1814,21 @@ function renderNotes(){
    if((UI.wordGroup||'全部组')!=='全部组')list=list.filter(function(n){return n.group===UI.wordGroup});
   }
  }
- if(!list.length){h+='<div class="card"><div class="empty">还没有知识点。做题或看网课时遇到成语、字词、公式，随手记一条；也可以从上面「导入词表」一键导入内置成语。</div></div>'}
+ if(isAff){
+  var cats=[];list.forEach(function(n){if(n.category&&cats.indexOf(n.category)<0)cats.push(n.category)});
+  var af=UI.affairCat||'全部',wk=UI.affairWeek||'全部';
+  var weeks=[];list.forEach(function(n){if(n.week&&weeks.indexOf(n.week)<0)weeks.push(n.week)});weeks.sort().reverse();
+  h+='<div class="chips">'+['全部'].concat(cats).map(function(c){return '<button class="chip '+(af===c?'on':'')+'" data-act="affair-cat" data-v="'+esc(c)+'">'+esc(c)+'</button>'}).join('')+'</div>';
+  h+='<div class="chips">'+['全部周','本周','本月'].concat(weeks.slice(0,12)).map(function(w){return '<button class="chip '+(wk===w?'on':'')+'" data-act="affair-week" data-v="'+esc(w)+'">'+esc(w.replace('全部周','全部').replace('本周','本周').replace('本月','本月'))+'</button>'}).join('')+'</div>';
+  if(af!=='全部')list=list.filter(function(n){return n.category===af});
+  var t0=today(),ws=addDays(t0,-6),wm=t0.slice(0,7);
+  if(wk==='本周')list=list.filter(function(n){return n.eventDate>=ws&&n.eventDate<=t0});
+  else if(wk==='本月')list=list.filter(function(n){return (n.eventDate||'').slice(0,7)===wm});
+  else if(wk!=='全部周')list=list.filter(function(n){return n.week===wk});
+ }
+ if(!list.length){h+='<div class="card"><div class="empty">还没有知识点。做题或看网课时遇到成语、字词、公式，随手记一条；也可以从上面「词表 / 时政」一键导入内置内容。</div></div>'}
  list.slice().reverse().forEach(function(n){
+  if(n.kind==='affair'){h+=affairCardHTML(n);return}
   if(n.kind==='word'){h+=wordCardHTML(n);return}
   var due=n.srs&&n.srs.due,late=due&&due<=today();
   h+='<div class="mistake" style="border:.5px solid var(--line);border-radius:12px;background:#fff;padding:11px 12px;margin-bottom:8px;"><div style="display:flex;justify-content:space-between;align-items:center;"><span style="font-size:14px;font-weight:600;">'+esc(n.term)+'</span><span class="pill '+(late?'teal':'gray')+'">'+(late?'今日到期':cnDate(due)+' 复习')+'</span></div><div style="font-size:12px;color:var(--muted2);margin-top:6px;line-height:1.55;">'+esc(n.meaning||'')+'</div>'+(n.example?'<div class="tiny muted" style="margin-top:5px;">例：'+esc(n.example)+'</div>':'')+'<div class="tiny muted" style="margin-top:7px;">'+esc(n.module||'')+' · '+((n.links||[]).length)+' 个来源</div><div style="display:flex;gap:6px;margin-top:8px;">'+(n.links||[]).slice(0,3).map(function(l,i){return '<button class="btn sm" data-act="open-link" data-id="'+n.id+'" data-i="'+i+'">'+esc(linkLabel(l))+'</button>'}).join('')+'<button class="btn sm" data-act="edit-note" data-id="'+n.id+'">编辑</button><button class="btn sm danger" data-act="del-note" data-id="'+n.id+'">删</button></div></div>'
@@ -1904,6 +1917,96 @@ function importBuiltinWords(){
  var out=importWordlist(b.words.map(function(w){return Object.assign({},w,{_source:'内置成语'})}),false);
  hideSheet();go('notes');toast('导入 '+out.added+' 条'+(out.skip.length?'，跳过 '+out.skip.length+' 条重复':''));
 }
+var AFFAIR_CATS={国内时政:1,国际时政:1,重要会议:1,政策文件:1};
+function affWeek(d){
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(d||''))return '';
+ var dt=new Date(d+'T00:00:00'),t=new Date(dt.valueOf());
+ t.setDate(t.getDate()+4-(t.getDay()||7));
+ var y0=new Date(t.getFullYear(),0,1),w=Math.ceil((((t-y0)/86400000)+1)/7);
+ return t.getFullYear()+'-W'+String(w).padStart(2,'0');
+}
+function parseAffairs(text){
+ var t=String(text||'').trim().replace(/^```(?:json|javascript)?\s*/i,'').replace(/\s*```$/,'').trim(),o=null;
+ try{o=JSON.parse(t)}catch(e){
+  var lines=t.split(/\r?\n/).filter(function(x){return x.trim()});
+  if(lines.length<2)return {error:'格式不对：需要 kaogong-current-affairs JSON 或带表头的 CSV'};
+  var heads=csvLine(lines[0]).map(function(x){return x.trim()});
+  if(heads.indexOf('title')<0||heads.indexOf('summary')<0)return {error:'CSV 表头必须含 title,summary'};
+  o={type:'kaogong-current-affairs',version:1,points:lines.slice(1).map(function(line){
+   var cells=csvLine(line),p={};
+   heads.forEach(function(h,i){p[h]=(cells[i]||'').trim()});
+   p.keywords=p.keywords?String(p.keywords).split('|').filter(Boolean):[];
+   p.frequency=parseInt(p.frequency,10)||2;
+   return p;
+   })};
+ }
+ if(!o||o.type!=='kaogong-current-affairs'||!Array.isArray(o.points))return {error:'不是 kaogong-current-affairs 格式（type 或 points 不对）'};
+ return {points:o.points.slice(0,500)};
+}
+function importAffairs(points,over){
+ var t=today(),skip=[],added=0,exist={};
+ ST.notes.forEach(function(n){if(n.kind==='affair')exist[(n.title||'')+'|'+(n.eventDate||'')]=n});
+ function arr(v){return Array.isArray(v)?v.filter(Boolean).map(function(x){return String(x).trim()}):(v?String(v).split('|').filter(Boolean):[])}
+ points.forEach(function(p,i){
+  var title=String(p.title||'').trim(),summary=String(p.summary||'').trim();
+  if(!title||!summary){skip.push('第 '+(i+1)+' 条缺 title / summary');return}
+  var date=/^\d{4}-\d{2}-\d{2}$/.test(p.date||'')?p.date:t;
+  var key=title+'|'+date;
+  if(exist[key]&&!over){skip.push('「'+title+'」已存在');return}
+  var f=parseInt(p.frequency,10);f=(f>=1&&f<=3)?f:2;
+  var data={kind:'affair',title:title,summary:summary,eventDate:date,week:/^\d{4}-W\d{2}$/.test(p.week||'')?p.week:affWeek(date),category:AFFAIR_CATS[p.category]?p.category:'其他',keywords:arr(p.keywords),detail:String(p.detail||''),frequency:f,module:'常识时政',term:title,meaning:summary,importedAt:t,affairSource:p._source||'导入'};
+  var old=exist[key];
+  if(old){Object.keys(data).forEach(function(k){old[k]=data[k]})}
+  else{var note=Object.assign({id:uid(),links:[],srs:{due:t,interval:0,reps:0,lapses:0},rounds:[],createdAt:Date.now()},data);ST.notes.push(note);exist[key]=note}
+  added++;
+ });
+ save();return {added:added,skip:skip};
+}
+function affairImportSheet(){
+ var b=window.KAOGONG_BUILTIN_AFFAIRS,have=ST.notes.filter(function(n){return n.kind==='affair'}).length;
+ var h='<h2>导入时政考点</h2><div class="note blue" style="margin-bottom:10px;">按《导入格式规范》的 kaogong-current-affairs JSON / CSV 导入；粘贴 AI 输出也可以。考点进入背诵池按关键词挖空自测，按「标题 + 日期」去重，数据只存本机。</div>';
+ if(b&&b.points&&b.points.length){
+  var cats=[];b.points.forEach(function(p){if(cats.indexOf(p.category)<0)cats.push(p.category)});
+  h+='<div class="card tight" style="margin-bottom:10px"><div class="row"><b>内置时政考点</b><span class="pill teal">'+b.points.length+' 条</span></div><div class="tiny muted" style="margin:5px 0;line-height:1.55">'+esc(cats.join(' / '))+'</div><button class="btn primary wide" data-act="affair-import-builtin" style="margin-top:6px">一键导入这批时政考点</button></div>';
+ }
+ h+='<div class="field"><label>粘贴 JSON / CSV</label><textarea id="affair-import-text" style="min-height:120px;font-size:12px" placeholder=\'{"type":"kaogong-current-affairs","version":1,"points":[...]}\'></textarea></div>';
+ h+='<label class="row tiny" style="gap:6px;margin-bottom:8px"><input type="checkbox" id="affair-overwrite" style="width:auto"> 已存在的考点覆盖更新（保留复习进度）</label>';
+ h+='<button class="btn wide" data-act="affair-import-paste">解析并导入</button>';
+ h+='<label class="btn wide" style="margin-top:8px;cursor:pointer">选择 .json / .csv 文件<input type="file" id="affair-import-file" accept=".json,.csv,application/json,text/csv" style="display:none"></label>';
+ h+='<div class="tiny muted" style="margin-top:8px">当前时政考点 '+have+' 条 · 单次最多 500 条</div>';
+ showSheet(h);
+ var f=document.getElementById('affair-import-file');
+ if(f)f.addEventListener('change',function(){
+  var file=f.files[0];if(!file)return;var r=new FileReader();
+  r.onload=function(){var ow=document.getElementById('affair-overwrite');applyAffairImport(r.result,!!(ow&&ow.checked))};
+  r.readAsText(file);f.value='';
+ });
+}
+function applyAffairImport(text,over){
+ var res=parseAffairs(text);
+ if(res.error){toast(res.error);return}
+ var out=importAffairs(res.points,{overwrite:over});
+ hideSheet();go('notes');
+ toast('导入 '+out.added+' 条'+(out.skip.length?'，跳过 '+out.skip.length+' 条':''));
+ if(out.skip.length)showSheet('<h2>导入结果</h2><div class="note">新增 '+out.added+' 条，跳过 '+out.skip.length+' 条：<br>'+out.skip.slice(0,12).map(esc).join('<br>')+(out.skip.length>12?'<br>…':'')+'</div><button class="btn primary wide" data-act="go-notes">去知识库查看</button>');
+}
+function importBuiltinAffairs(){
+ var b=window.KAOGONG_BUILTIN_AFFAIRS;if(!b||!b.points){toast('内置时政未加载');return}
+ var out=importAffairs(b.points.map(function(p){return Object.assign({},p,{_source:'内置时政'})}),false);
+ hideSheet();go('notes');toast('导入 '+out.added+' 条'+(out.skip.length?'，跳过 '+out.skip.length+' 条重复':''));
+}
+function affairCardHTML(n){
+ var due=n.srs&&n.srs.due,late=due&&due<=today(),f=n.frequency||2;
+ var h='<div class="mistake" style="border:.5px solid var(--line);border-radius:12px;background:#fff;padding:11px 12px;margin-bottom:8px;">';
+ h+='<div style="display:flex;justify-content:space-between;align-items:center;gap:6px"><span style="font-size:14px;font-weight:600">'+esc(n.title)+'</span><span class="pill '+(f>=3?'red':f===2?'amber':'gray')+'">考频 '+'★'.repeat(f)+'</span></div>';
+ h+='<div class="tiny muted" style="margin-top:5px">'+esc(n.eventDate||'')+(n.week?' · '+esc(n.week):'')+' · '+esc(n.category||'其他')+'</div>';
+ h+='<div style="font-size:12px;color:var(--muted2);margin-top:6px;line-height:1.55">'+esc(n.summary||'')+'</div>';
+ if(n.keywords&&n.keywords.length)h+='<div class="tiny muted" style="margin-top:5px">关键词：'+esc(n.keywords.join('、'))+'</div>';
+ if(n.detail)h+='<div class="tiny" style="margin-top:6px;line-height:1.55;color:var(--muted2)">'+esc(n.detail.length>110?n.detail.slice(0,110)+'…':n.detail)+'</div>';
+ h+='<div class="tiny muted" style="margin-top:7px">'+(late?'今日到期':cnDate(due)+' 复习')+' · '+((n.links||[]).length)+' 个来源</div>';
+ h+='<div style="display:flex;gap:6px;margin-top:8px"><button class="btn sm" data-act="open-note-flash" data-id="'+n.id+'">背诵</button><button class="btn sm" data-act="edit-note" data-id="'+n.id+'">编辑</button><button class="btn sm danger" data-act="del-note" data-id="'+n.id+'">删</button></div></div>';
+ return h;
+}
 function wordCardHTML(n){
  var tone=n.tone||'',due=n.srs&&n.srs.due,late=due&&due<=today();
  var h='<div class="mistake" data-jump-term="'+esc(n.term)+'" style="border:.5px solid var(--line);border-radius:12px;background:#fff;padding:11px 12px;margin-bottom:8px;">';
@@ -1957,15 +2060,38 @@ function noteForm(note,preset){
  if(preset&&!UI.noteDraft.links.some(function(l){return l.type===preset.type&&l.id===preset.id&&l.lesson===preset.lesson}))UI.noteDraft.links.push(preset);
  renderNoteSheet();
 }
+function maskedSummary(n,all){
+ var s=String(n.summary||''),kws=(n.keywords||[]).slice().filter(Boolean).sort(function(a,b){return b.length-a.length});
+ var shown=UI.affairShown||{};
+ kws.forEach(function(k,i){
+  var re=new RegExp(k.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'g');
+  s=s.replace(re,function(m){return (all||shown[i])?m:'______'});
+ });
+ return s;
+}
 function noteFlash(id,keepReveal){
  var n=ST.notes.find(function(x){return x.id===id});if(!n)return;if(!keepReveal)UI.noteRevealed=false;
- var q=UI.noteList||[],iv=(n.srs&&n.srs.interval)||0;
+ var q=UI.noteList||[],iv=(n.srs&&n.srs.interval)||0,isAff=n.kind==='affair';
  var cnt=q.length?((UI.noteIdx+1)+' / '+q.length):'卡片详情';
- var h='<h2>知识点闪卡 <span class="tiny muted" style="font-weight:400;">'+cnt+'</span></h2>';
- h+='<div class="card tight" style="text-align:center;"><div class="tiny muted">'+esc(n.module||'')+'</div><div style="font-size:22px;font-weight:600;margin:10px 0;">'+esc(n.term)+'</div><div class="tiny muted">先想含义和用法，再展开</div></div>';
- if(!UI.noteRevealed)h+='<div class="note" style="margin-bottom:10px;">回想释义和例句，再对照答案。</div><button class="btn primary wide" data-act="note-reveal" data-id="'+id+'">显示释义</button>';
- else{
+ var h='<h2>'+(isAff?'时政考点闪卡':'知识点闪卡')+' <span class="tiny muted" style="font-weight:400;">'+cnt+'</span></h2>';
+ if(isAff){
+  h+='<div class="card tight"><div class="tiny muted">'+esc(n.eventDate||'')+(n.week?' · '+esc(n.week):'')+' · '+esc(n.category||'其他')+' · 考频 '+'★'.repeat(n.frequency||2)+'</div><div style="font-size:16px;font-weight:600;margin:8px 0;line-height:1.45">'+esc(n.title)+'</div><div id="affairMask" style="font-size:13px;line-height:1.75;background:var(--tealbg);border-radius:8px;padding:10px 11px;margin-top:6px;">'+esc(maskedSummary(n,!!UI.affairAllShown))+'</div></div>';
+  if((n.keywords||[]).length){
+   h+='<div class="row" style="gap:6px;flex-wrap:wrap;margin:10px 0"><button class="btn sm" data-act="affair-show-all" data-id="'+id+'">'+(UI.affairAllShown?'已全部显示':'全部显示')+'</button><span class="tiny muted">点下方空格逐个揭开</span></div>';
+   h+='<div class="row" style="gap:6px;flex-wrap:wrap">'+n.keywords.map(function(k,i){return '<button class="btn sm" data-act="affair-show-one" data-id="'+id+'" data-i="'+i+'">'+(UI.affairAllShown||(UI.affairShown||{})[i]?esc(k):'______ '+(i+1))+'</button>'}).join('')+'</div>';
+  }
+  if(!UI.noteRevealed)h+='<div class="note" style="margin:10px 0;">先根据标题回想考点，点空格对答案，再展开详情自评。</div><button class="btn primary wide" data-act="note-reveal" data-id="'+id+'">展开详细内容</button>';
+  else{
+   h+='<div class="card tight" style="margin-top:10px"><div class="row" style="margin-bottom:6px;"><h3>详细内容</h3><span class="toggle" data-act="note-hide" data-id="'+id+'">收起</span></div><div style="font-size:13px;line-height:1.6;">'+esc(n.detail||'（没填详细内容）')+'</div></div>';
+  }
+ }else{
+  h+='<div class="card tight" style="text-align:center;"><div class="tiny muted">'+esc(n.module||'')+'</div><div style="font-size:22px;font-weight:600;margin:10px 0;">'+esc(n.term)+'</div><div class="tiny muted">先想含义和用法，再展开</div></div>';
+  if(!UI.noteRevealed)h+='<div class="note" style="margin-bottom:10px;">回想释义和例句，再对照答案。</div><button class="btn primary wide" data-act="note-reveal" data-id="'+id+'">显示释义</button>';
+  else{
   h+='<div class="card tight"><div class="row" style="margin-bottom:6px;"><h3>释义 / 例句</h3><span class="toggle" data-act="note-hide" data-id="'+id+'">收起</span></div><div style="font-size:13px;line-height:1.6;">'+esc(n.meaning||'（没填释义）')+'</div>'+(n.example?'<div style="font-size:12px;line-height:1.6;margin-top:9px;color:var(--muted2)">例：'+esc(n.example)+'</div>':'')+wordFlashDetail(n)+'</div>';
+  }
+ }
+ if(UI.noteRevealed){
   if((n.links||[]).length)h+='<div class="note blue" style="margin:9px 0;">来源：'+(n.links||[]).map(function(l,i){return '<button class="toggle" data-act="open-link" data-id="'+id+'" data-i="'+i+'">'+esc(linkLabel(l))+'</button>'}).join(' · ')+'</div>';
   h+='<div style="font-size:13px;font-weight:600;margin:12px 0 8px;">你记得怎么样？<span class="tiny muted" style="font-weight:400;">上次间隔 '+iv+' 天</span></div>';
   var opts=[['again','再次',1,'#FCEBEB','#A32D2D'],['hard','困难',Math.max(1,Math.round(iv*1.2)||1),'#FAEEDA','#854F0B'],['good','良好',Math.max(2,Math.round(iv*2.5)||2),'#E1F5EE','#0F6E56'],['easy','简单',Math.max(3,Math.round(iv*3.25)||3),'#E6F1FB','#185FA5']];
@@ -2193,8 +2319,12 @@ else if(a==='new-mistake'){UI.newImg='';mistakeForm(null)}
  else if(a==='reupload-mistake-img'){reuploadMistakeImg(id)}
  else if(a==='save-reupload'){var rx=document.getElementById('ru-preview'),mm=getMistake(id);if(!rx||!rx._data){toast('请先选图片');return}mm.imgId='img-'+mm.id;idbPut(mm.imgId,rx._data).then(function(){save();hideSheet();toast('图片已保存');flashSheet(id,true)}).catch(function(){toast('图片保存失败')})}
  else if(a==='flash-skip'){UI.flashIdx++;var qq=UI.flashList||[];if(UI.flashIdx>=qq.length){hideSheet();toast('已跳过，明天再见');go('work')}else flashSheet(qq[UI.flashIdx].m.id)}
- else if(a==='note-filter'){UI.noteFilter=v;if(v!=='词卡')UI.wordGroup='全部组';renderNotes()}
+ else if(a==='note-filter'){UI.noteFilter=v;UI.wordGroup='全部组';UI.affairCat='全部';UI.affairWeek='全部周';renderNotes()}
  else if(a==='word-group'){UI.wordGroup=v;renderNotes()}
+ else if(a==='affair-cat'){UI.affairCat=v;renderNotes()}
+ else if(a==='affair-week'){UI.affairWeek=v;renderNotes()}
+ else if(a==='affair-show-one'){UI.affairShown=UI.affairShown||{};UI.affairShown[parseInt(el.getAttribute('data-i'),10)]=true;noteFlash(id,true)}
+ else if(a==='affair-show-all'){UI.affairAllShown=!UI.affairAllShown;noteFlash(id,true)}
  else if(a==='word-jump'){
   var wn=ST.notes.find(function(x){return x.kind==='word'&&x.term===v});
   if(wn){UI.noteFilter='词卡';UI.wordGroup='全部组';UI.noteJump=v;renderNotes()}
@@ -2203,6 +2333,9 @@ else if(a==='new-mistake'){UI.newImg='';mistakeForm(null)}
  else if(a==='word-import-sheet'){wordImportSheet()}
  else if(a==='word-import-builtin'){importBuiltinWords()}
  else if(a==='word-import-paste'){var wt=document.getElementById('word-import-text'),wo=document.getElementById('word-overwrite');applyWordImport(wt?wt.value:'',!!(wo&&wo.checked))}
+ else if(a==='affair-import-sheet'){affairImportSheet()}
+ else if(a==='affair-import-builtin'){importBuiltinAffairs()}
+ else if(a==='affair-import-paste'){var at=document.getElementById('affair-import-text'),ao=document.getElementById('affair-overwrite');applyAffairImport(at?at.value:'',!!(ao&&ao.checked))}
  else if(a==='go-notes'){hideSheet();go('notes')}
  else if(a==='new-note'){noteForm(null,null)}
  else if(a==='edit-note'){noteForm(ST.notes.find(function(x){return x.id===id}),null)}
@@ -2213,7 +2346,7 @@ else if(a==='new-mistake'){UI.newImg='';mistakeForm(null)}
  else if(a==='add-note-link-mistake'){syncNoteDraft();var mid=document.getElementById('nt-mistake').value;if(!mid){toast('请先选一道错题');return}UI.noteDraft.links.push({type:'mistake',id:mid});renderNoteSheet()}
  else if(a==='add-note-link-course'){syncNoteDraft();var cid=document.getElementById('nt-course').value;if(!cid){toast('请先选一门课');return}UI.noteDraft.links.push({type:'course',id:cid,lesson:num(document.getElementById('nt-lesson').value)||1,position:document.getElementById('nt-position').value.trim()});renderNoteSheet()}
  else if(a==='save-note'){syncNoteDraft();var nd=UI.noteDraft;if(!nd.term){toast('请填词条');return}if(id){var ni=ST.notes.findIndex(function(x){return x.id===id});nd.id=id;nd.createdAt=ST.notes[ni].createdAt;nd.srs=ST.notes[ni].srs;nd.rounds=ST.notes[ni].rounds;ST.notes[ni]=nd}else{nd.id=uid();nd.createdAt=Date.now();nd.srs={due:today(),interval:0,reps:0,lapses:0};nd.rounds=[];ST.notes.push(nd)}UI.noteDraft=null;save();hideSheet();toast('知识点已保存');renderNotes()}
- else if(a==='open-note-flash'){var nq0=noteQueue().list;UI.noteList=nq0;UI.noteIdx=Math.max(0,nq0.findIndex(function(x){return x.n.id===id}));UI.noteRevealed=false;noteFlash(id)}
+ else if(a==='open-note-flash'){var nq0=noteQueue().list;UI.noteList=nq0;UI.noteIdx=Math.max(0,nq0.findIndex(function(x){return x.n.id===id}));UI.noteRevealed=false;UI.affairShown={};UI.affairAllShown=false;noteFlash(id)}
  else if(a==='note-reveal'){UI.noteRevealed=true;noteFlash(id,true)}
  else if(a==='note-hide'){UI.noteRevealed=false;noteFlash(id)}
  else if(a==='rate-note'){rateNote(id,v)}
