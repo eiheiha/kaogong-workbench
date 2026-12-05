@@ -89,6 +89,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
 <div class="field"><label>手机资料（套卷 / 知识点）</label><input type="file" id="libfile" accept="application/json,.json"></div>
 </div>
 <div id="libstat" class="libstat" style="display:none"></div>
+<div id="libPick" class="libstat" style="display:none">新题默认来源：<select id="sourcePick" style="width:auto;min-width:240px;padding:3px 6px" onchange="pickSource(this.value)"></select><span class="small muted">（切换后新框的题自动用这个名字）</span></div>
 <datalist id="sourceList"></datalist>
 <div id="appendBar" class="appendbar" style="display:none"><span id="appendText"></span><span class="row"><button class="sm" onclick="appendNextPage()">翻到下一页</button><button class="sm" onclick="setAppend(null)">取消</button></span></div>
 </div>
@@ -134,27 +135,42 @@ var XC=[
  {key:'data',name:'资料分析',total:20,subs:[]}
 ];
 if(window.pdfjsLib)pdfjsLib.GlobalWorkerOptions.workerSrc='vendor/pdf.worker.min.js';
-var S={qDoc:null,aDoc:null,qPage:1,aPage:1,qBoxes:{},aBoxes:{},items:[],qCanvas:null,aCanvas:null,qCrops:{},aCrops:{},quality:2,append:null,activeItem:0,lastSourceName:'',renderTimer:null,sources:[],notes:[]};
+var S={qDoc:null,aDoc:null,qPage:1,aPage:1,qBoxes:{},aBoxes:{},items:[],qCanvas:null,aCanvas:null,qCrops:{},aCrops:{},quality:2,append:null,activeItem:0,lastSourceName:'',renderTimer:null,sources:[],notes:[],papers:[]};
 try{S.lastSourceName=localStorage.getItem('kg-tool-source-name')||''}catch(err){}
-try{var lib=JSON.parse(localStorage.getItem('kg-tool-library')||'null');if(lib&&lib.sources)S.sources=lib.sources;if(lib&&lib.notes)S.notes=lib.notes}catch(err){}
+try{var lib=JSON.parse(localStorage.getItem('kg-tool-library')||'null');if(lib&&lib.sources)S.sources=lib.sources;if(lib&&lib.notes)S.notes=lib.notes;if(lib&&lib.papers)S.papers=lib.papers}catch(err){}
 function rememberSource(v){S.lastSourceName=v;try{localStorage.setItem('kg-tool-source-name',v)}catch(err){}}
 function noteOptions(){return '<option value="">＋添加知识点…</option>'+S.notes.map(function(n){return '<option value="'+esc(typeof n==='string'?n:n.term)+'">'+esc(typeof n==='string'?n:n.term+(n.module?' · '+n.module:''))+'</option>'}).join('')}
 function renderLibraryUI(){
- $('sourceList').innerHTML=S.sources.map(function(s){return '<option value="'+esc(s)+'"></option>'}).join('');
+ $('sourceList').innerHTML=S.sources.map(function(s){return '<option value="'+esc(s)+'" label="'+esc(s)+'"></option>'}).join('');
+ var pick=$('sourcePick');
+ if(pick){
+  var cur=S.lastSourceName,has=cur&&S.sources.indexOf(cur)>=0;
+  var opt=function(s){return '<option value="'+esc(s)+'" '+(s===cur?'selected':'')+'>'+esc(s)+'</option>'};
+  var paperNames=S.papers.map(function(p){return p.name}),otherNames=S.sources.filter(function(s){return paperNames.indexOf(s)<0});
+  var html=cur&&!has?opt(cur):'';
+  if(paperNames.length)html+='<optgroup label="套卷">'+paperNames.map(opt).join('')+'</optgroup>';
+  if(otherNames.length)html+='<optgroup label="其他来源">'+otherNames.map(opt).join('')+'</optgroup>';
+  pick.innerHTML=html||'<option value="">（未载入套卷）</option>';
+  $('libPick').style.display=(S.sources.length||cur)?'block':'none';
+ }
  var st=$('libstat');st.style.display=(S.sources.length||S.notes.length)?'block':'none';
  st.textContent='已载入 '+S.sources.length+' 个套卷 / 来源、'+S.notes.length+' 个知识点（来源名称可直接下拉选）';
  Array.prototype.forEach.call(document.querySelectorAll('#items select[data-f="addNote"]'),function(el){el.innerHTML=noteOptions()});
 }
+function pickSource(v){rememberSource(v);renderLibraryUI()}
 document.getElementById('libfile').addEventListener('change',function(e){
  var f=e.target.files[0];if(!f)return;var r=new FileReader();
  r.onload=function(){
   var d;try{d=JSON.parse(r.result)}catch(err){alert('资料文件解析失败');return}
   if(!d||d.type!=='library'){alert('这不是「套卷+知识点」导出文件');return}
-  var names=(d.sources||[]).slice();
+  var names=[];
   (d.papers||[]).forEach(function(p){if(p&&p.name&&names.indexOf(p.name)<0)names.push(p.name)});
+  (d.sources||[]).forEach(function(s){if(s&&names.indexOf(s)<0)names.push(s)});
+  S.papers=(d.papers||[]).map(function(p){return{id:p.id||'',name:p.name||'',date:p.date||''}}).filter(function(p){return p.name});
   S.sources=names;S.notes=(d.notes||[]).map(function(n){return typeof n==='string'?{term:n,module:''}:{term:n.term||'',module:n.module||''}}).filter(function(n){return n.term});
-  try{localStorage.setItem('kg-tool-library',JSON.stringify({sources:S.sources,notes:S.notes}))}catch(err){}
-  renderLibraryUI();alert('已载入 '+S.sources.length+' 个套卷 / 来源、'+S.notes.length+' 个知识点');
+  try{localStorage.setItem('kg-tool-library',JSON.stringify({sources:S.sources,notes:S.notes,papers:S.papers}))}catch(err){}
+  if(S.papers.length)rememberSource(S.papers[S.papers.length-1].name);
+  renderLibraryUI();alert('已载入 '+S.sources.length+' 个套卷 / 来源、'+S.notes.length+' 个知识点\n新题默认来源：'+(S.lastSourceName||'未设置'));
  };
  r.readAsText(f);
 });
@@ -387,7 +403,8 @@ function renderItems(){
  box.innerHTML=S.items.map(function(it,i){
   var head='<div class="itemhead"><b>第 '+esc(it.qNo)+' 题 · PDF 第 '+it.page+' 页'+(S.activeItem===i?' <span class="small muted">· 当前</span>':'')+'</b><button class="danger sm" onclick="removeItem('+i+')">删除该题</button></div>';
   var f='<div class="iform">'
-   +'<div class="grid3"><div class="field"><label>题号</label><input data-i="'+i+'" data-f="qNo" value="'+esc(it.qNo)+'"></div><div class="field"><label>模块</label><select data-i="'+i+'" data-f="module">'+XC.map(function(m){return '<option '+(m.name===it.module?'selected':'')+'>'+m.name+'</option>'}).join('')+'</select></div><div class="field"><label>来源名称（自动记忆，可下拉选套卷）</label><input list="sourceList" data-i="'+i+'" data-f="sourceName" value="'+esc(it.sourceName)+'" placeholder="书名 / 套卷 / 讲义"></div></div>'
+   +'<div class="grid2"><div class="field"><label>题号</label><input data-i="'+i+'" data-f="qNo" value="'+esc(it.qNo)+'"></div><div class="field"><label>模块</label><select data-i="'+i+'" data-f="module">'+XC.map(function(m){return '<option '+(m.name===it.module?'selected':'')+'>'+m.name+'</option>'}).join('')+'</select></div></div>'
+   +'<div class="field"><label>来源名称（自动记忆，可下拉选套卷）</label><input list="sourceList" data-i="'+i+'" data-f="sourceName" value="'+esc(it.sourceName)+'" title="'+esc(it.sourceName)+'" placeholder="书名 / 套卷 / 讲义"></div>'
    +'<div class="grid3"><div class="field"><label>来源位置（自动读页码，可改）</label><input data-i="'+i+'" data-f="sourceDetail" value="'+esc(it.sourceDetail)+'" placeholder="页码 / 题号"></div><div class="field"><label>题目内容 / 关键词（闪卡正面）</label><textarea class="ta" data-i="'+i+'" data-f="content">'+esc(it.content)+'</textarea></div><div class="field"><label>答案 / 解析（闪卡背面）</label><textarea class="ta" data-i="'+i+'" data-f="answer">'+esc(it.answer)+'</textarea></div></div>'
    +'<div class="grid2"><div class="field"><label>主解析框（换绑会清空已有解析续框）</label><select data-i="'+i+'" data-f="answerId">'+answerOptions('不配解析图')+'</select></div><div class="field"><label>追加解析框（可逐次添加多个）</label><select data-i="'+i+'" data-f="addAnswerId">'+answerOptions('选择要追加的解析框…')+'</select></div></div>'
    +reasonsHTML(it,i)
