@@ -1613,7 +1613,17 @@ function groupByModule(list){
  out.sort(function(a,b){return b.items.length-a.items.length||a.name.localeCompare(b.name)});
  return out;
 }
+/* 第三级：细分模块。只有该模块下确实有条目填了 subModule 才细分；没填的归到「未分细分」，避免漏项 */
+function groupBySubModule(list){
+ var map={},out=[],has=false;
+ list.forEach(function(m){var sb=String((m&&m.subModule)||'').trim();if(sb)has=true;var name=sb||'未分细分';if(!map[name]){map[name]={name:name,items:[]};out.push(map[name])}map[name].items.push(m)});
+ if(!has)return null;
+ out.sort(function(a,b){return (a.name==='未分细分'?1:0)-(b.name==='未分细分'?1:0)||b.items.length-a.items.length||a.name.localeCompare(b.name)});
+ return out;
+}
 function sourceOfNote(n){
+ // 批量设来源写入的显式来源优先；否则从关联的错题 / 网课推断
+ var own=String((n&&n.sourceName)||'').trim();if(own)return own;
  var lk=(n&&n.links)||[];
  for(var i=0;i<lk.length;i++){
   var l=lk[i];if(!l||!l.id)continue;
@@ -1632,11 +1642,40 @@ function groupBySource(list){
  out.sort(function(a,b){return b.items.length-a.items.length||a.name.localeCompare(b.name)});
  return out;
 }
+/* 未标来源批量设来源：统计当前可见的未标来源条目，弹窗输入来源名，整组写回 sourceName */
+function unmarkedList(scope){
+ var src=scope==='mistake'?ST.mistakes:ST.notes;
+ return src.filter(function(x){
+  if(scope==='mistake')return sourceOfMistake(x)==='未标来源'&&(UI.mistakeFilter==='全部'||x.sourceType===UI.mistakeFilter);
+  return sourceOfNote(x)==='未标来源';
+ });
+}
+function batchSourceSheet(scope){
+ var list=unmarkedList(scope),isM=scope==='mistake';
+ if(!list.length){toast('当前没有未标来源的条目');return}
+ UI.batchSourceScope=scope;
+ var names=ST.papers.map(function(p){return p.name}).filter(function(x){return x&&x!=='未标来源'});
+ var srcOpts='';names.forEach(function(n){srcOpts+='<option value="'+esc(n)+'">'+esc(n)+'</option>'});
+ var h='<h2>批量设来源</h2><div class="note teal" style="margin-bottom:10px">当前有 <b>'+list.length+'</b> '+(isM?'道错题':'条知识点')+'未标来源。填一个来源名，整组一次改好；可下拉选已有套卷，也可直接输入新名字。</div>';
+ h+='<div class="field"><label>来源名称</label><input id="bs-name" list="bs-src-list" placeholder="如：超格行测套卷二"><datalist id="bs-src-list">'+srcOpts+'</datalist></div>';
+ h+='<div class="tiny muted" style="margin:6px 0 12px">只改来源名称，不动其它内容；改完这组会归到新来源下。</div>';
+ h+='<button class="btn primary wide" data-act="batch-source-save">确认把这 '+list.length+' '+(isM?'道':'条')+'设为该来源</button>';
+ showSheet(h);
+}
+function batchSourceSave(){
+ var name=String((document.getElementById('bs-name')||{}).value||'').trim();
+ if(!name){toast('请填来源名称');return}
+ if(name==='未标来源'){toast('来源名不能是「未标来源」');return}
+ var scope=UI.batchSourceScope||'mistake',list=unmarkedList(scope),n=0;
+ list.forEach(function(x){x.sourceName=name;if(scope==='mistake'&&!x.sourceType)x.sourceType='自由来源';n++});
+ UI.batchSourceScope=null;save();hideSheet();toast('已把 '+n+' '+(scope==='mistake'?'道错题':'条知识点')+'设为「'+name+'」');
+ (scope==='mistake'?renderMistakes:renderNotes)();
+}
 function renderMistakes(){
  var h='<div class="head"><h1>错题本</h1><div><button class="btn sm" data-act="export-sheet">导出</button> <button class="btn sm" data-act="ms-new" data-type="mistake">里程碑</button> <button class="btn sm" data-act="pack-import">导入框选包</button> <button class="btn sm" data-act="pdf-import-sheet">PDF 框选</button> <button class="btn primary sm" data-act="new-mistake">+ 记一道</button></div></div>';
  h+='<div class="chips"><button class="chip '+(UI.mistakeFilter==='全部'?'on':'')+'" data-act="mistake-filter" data-v="全部">全部来源</button>'+SRC_TYPES.map(function(s){return '<button class="chip '+(UI.mistakeFilter===s?'on':'')+'" data-act="mistake-filter" data-v="'+s+'">'+s+'</button>'}).join('')+'</div>';
  var list=ST.mistakes.filter(function(x){return UI.mistakeFilter==='全部'||x.sourceType===UI.mistakeFilter});
- h+='<div class="chips" style="margin-top:-2px"><button class="chip '+(UI.groupMistake?'on':'')+'" data-act="group-mistake">按来源·模块分组 '+(UI.groupMistake?'✓':'')+'</button>'+(UI.groupMistake?'<button class="chip" data-act="fold-all-groups" data-scope="mistake">'+(Object.keys(UI.foldGroups).some(function(k){return (k.indexOf('m:')===0||k.indexOf('m2:')===0)&&UI.foldGroups[k]})?'全部展开':'全部折叠')+'</button>':'')+'</div>';
+ h+='<div class="chips" style="margin-top:-2px"><button class="chip '+(UI.groupMistake?'on':'')+'" data-act="group-mistake">按来源·模块·细分分组 '+(UI.groupMistake?'✓':'')+'</button>'+(UI.groupMistake?'<button class="chip" data-act="fold-all-groups" data-scope="mistake">'+(Object.keys(UI.foldGroups).some(function(k){return (k.indexOf('m:')===0||k.indexOf('m2:')===0||k.indexOf('m3:')===0)&&UI.foldGroups[k]})?'全部展开':'全部折叠')+'</button>':'')+'</div>';
  if(!list.length){h+='<div class="card"><div class="empty">还没有错题。教材、APP、网课里的错题都能记，录入后自动生成闪卡并按间隔安排复习。</div></div>'}
  else{
   h+='<div class="small muted" style="margin:2px 0 8px">共 '+list.length+' 道错题'+(UI.groupMistake?' · 分成 '+groupBySource(list).length+' 个来源 / '+Object.keys(list.reduce(function(a,m){a[m.module||'未分模块']=1;return a},{})).length+' 类模块':'')+'</div>';
@@ -1654,14 +1693,24 @@ function renderMistakes(){
   if(UI.groupMistake){
    groupBySource(list).forEach(function(g){
     var key='m:'+g.name,fold=!!UI.foldGroups[key];
-    h+='<div class="grphead '+(fold?'fold':'')+'" data-act="fold-group" data-k="'+esc(key)+'"><span class="ga">▾</span><span class="gt">'+esc(g.name)+'</span><span class="gc">'+g.items.length+' 道</span></div>';
+    var batchBtn=g.name==='未标来源'?'<button class="btn sm batchsrc" data-act="batch-source" data-scope="mistake">批量设来源</button>':'';
+    h+='<div class="grphead '+(fold?'fold':'')+'" data-act="fold-group" data-k="'+esc(key)+'"><span class="ga">▾</span><span class="gt">'+esc(g.name)+'</span><span class="gc">'+g.items.length+' 道</span>'+batchBtn+'</div>';
     if(fold)return;
     var mods=groupByModule(g.items);
     h+='<div class="grpbody">';
     mods.forEach(function(mo){
      var mk='m2:'+g.name+'|'+mo.name,mf=!!UI.foldGroups[mk],multi=mods.length>1;
      if(multi)h+='<div class="subgrphead '+(mf?'fold':'')+'" data-act="fold-group" data-k="'+esc(mk)+'"><span class="ga">▾</span><span class="gt">'+esc(mo.name)+'</span><span class="gc">'+mo.items.length+' 道</span></div>';
-     if(!mf)h+=mo.items.slice().reverse().map(renderM).join('');
+     if(mf)return;
+     var subs=groupBySubModule(mo.items);
+     if(!subs){h+=mo.items.slice().reverse().map(renderM).join('');return}
+     // 细分层只要有细分值就显示小标题，让「图形推理」这类细分一眼可见（未分细分的散条目不单列标题）
+     var subMulti=subs.some(function(s){return s.name!=='未分细分'});
+     subs.forEach(function(sb){
+      var sk='m3:'+g.name+'|'+mo.name+'|'+sb.name,sf=!!UI.foldGroups[sk];
+      if(subMulti)h+='<div class="subsubgrphead '+(sf?'fold':'')+'" data-act="fold-group" data-k="'+esc(sk)+'"><span class="ga">▾</span><span class="gt">'+esc(sb.name)+'</span><span class="gc">'+sb.items.length+' 道</span></div>';
+      if(!sf)h+=sb.items.slice().reverse().map(renderM).join('');
+     });
     });
     h+='</div>';
    });
@@ -2131,21 +2180,38 @@ function renderNotes(){
   else if(wk==='本月')list=list.filter(function(n){return (n.eventDate||'').slice(0,7)===wm});
   else if(wk!=='全部周')list=list.filter(function(n){return n.week===wk});
  }
- h+='<div class="chips" style="margin-top:-2px"><button class="chip '+(UI.groupNote?'on':'')+'" data-act="group-note">按来源分组 '+(UI.groupNote?'✓':'')+'</button>'+(UI.groupNote?'<button class="chip" data-act="fold-all-groups" data-scope="note">'+(Object.keys(UI.foldGroups).some(function(k){return k.indexOf('n:')===0&&UI.foldGroups[k]})?'全部展开':'全部折叠')+'</button>':'')+'</div>';
+ h+='<div class="chips" style="margin-top:-2px"><button class="chip '+(UI.groupNote?'on':'')+'" data-act="group-note">按来源·模块·细分分组 '+(UI.groupNote?'✓':'')+'</button>'+(UI.groupNote?'<button class="chip" data-act="fold-all-groups" data-scope="note">'+(Object.keys(UI.foldGroups).some(function(k){return (k.indexOf('n:')===0||k.indexOf('n2:')===0||k.indexOf('n3:')===0)&&UI.foldGroups[k]})?'全部展开':'全部折叠')+'</button>':'')+'</div>';
  if(!list.length){h+='<div class="card"><div class="empty">还没有知识点。做题或看网课时遇到成语、字词、公式，随手记一条；也可以从上面「词表 / 时政」导入内容。</div></div>'}
  var renderN=function(n){
   if(n.kind==='affair')return affairCardHTML(n);
   if(n.kind==='word')return wordCardHTML(n);
   var due=n.srs&&n.srs.due,late=due&&due<=today();
-  return '<div class="mistake" style="border:.5px solid var(--line);border-radius:12px;background:#fff;padding:11px 12px;margin-bottom:8px;"><div style="display:flex;justify-content:space-between;align-items:center;"><span style="font-size:14px;font-weight:600;">'+esc(n.term)+'</span><span class="pill '+(late?'teal':'gray')+'">'+(late?'今日到期':cnDate(due)+' 复习')+'</span></div><div style="font-size:12px;color:var(--muted2);margin-top:6px;line-height:1.55;">'+esc(n.meaning||'')+'</div>'+(n.example?'<div class="tiny muted" style="margin-top:5px;">例：'+esc(n.example)+'</div>':'')+'<div class="tiny muted" style="margin-top:7px;">'+esc(n.module||'')+' · '+((n.links||[]).length)+' 个来源</div><div style="display:flex;gap:6px;margin-top:8px;">'+(n.links||[]).slice(0,3).map(function(l,i){return '<button class="btn sm" data-act="open-link" data-id="'+n.id+'" data-i="'+i+'">'+esc(linkLabel(l))+'</button>'}).join('')+'<button class="btn sm" data-act="edit-note" data-id="'+n.id+'">编辑</button><button class="btn sm danger" data-act="del-note" data-id="'+n.id+'">删</button></div></div>';
+  return '<div class="mistake" style="border:.5px solid var(--line);border-radius:12px;background:#fff;padding:11px 12px;margin-bottom:8px;"><div style="display:flex;justify-content:space-between;align-items:center;"><span style="font-size:14px;font-weight:600;">'+esc(n.term)+'</span><span class="pill '+(late?'teal':'gray')+'">'+(late?'今日到期':cnDate(due)+' 复习')+'</span></div><div style="font-size:12px;color:var(--muted2);margin-top:6px;line-height:1.55;">'+esc(n.meaning||'')+'</div>'+(n.example?'<div class="tiny muted" style="margin-top:5px;">例：'+esc(n.example)+'</div>':'')+'<div class="tiny muted" style="margin-top:7px;">'+esc(n.module||'')+(n.subModule?' · '+esc(n.subModule):'')+' · '+((n.links||[]).length)+' 个来源</div><div style="display:flex;gap:6px;margin-top:8px;">'+(n.links||[]).slice(0,3).map(function(l,i){return '<button class="btn sm" data-act="open-link" data-id="'+n.id+'" data-i="'+i+'">'+esc(linkLabel(l))+'</button>'}).join('')+'<button class="btn sm" data-act="edit-note" data-id="'+n.id+'">编辑</button><button class="btn sm danger" data-act="del-note" data-id="'+n.id+'">删</button></div></div>';
  };
  if(UI.groupNote){
   var withSrc=list.map(function(n){return Object.assign({},n,{__grp:sourceOfNote(n)})});
   h+='<div class="small muted" style="margin:2px 0 8px">按来源分成 '+groupBySource(withSrc).length+' 组（知识点来源取它关联的错题 / 网课）</div>';
   groupBySource(withSrc).forEach(function(g){
    var key='n:'+g.name,fold=!!UI.foldGroups[key];
-   h+='<div class="grphead '+(fold?'fold':'')+'" data-act="fold-group" data-k="'+esc(key)+'"><span class="ga">▾</span><span class="gt">'+esc(g.name)+'</span><span class="gc">'+g.items.length+' 条</span></div>';
-   if(!fold)h+='<div class="grpbody">'+g.items.slice().reverse().map(renderN).join('')+'</div>';
+   var batchBtn=g.name==='未标来源'?'<button class="btn sm batchsrc" data-act="batch-source" data-scope="note">批量设来源</button>':'';
+   h+='<div class="grphead '+(fold?'fold':'')+'" data-act="fold-group" data-k="'+esc(key)+'"><span class="ga">▾</span><span class="gt">'+esc(g.name)+'</span><span class="gc">'+g.items.length+' 条</span>'+batchBtn+'</div>';
+   if(fold)return;
+   var mods=groupByModule(g.items);
+   h+='<div class="grpbody">';
+   mods.forEach(function(mo){
+    var mk='n2:'+g.name+'|'+mo.name,mf=!!UI.foldGroups[mk],multi=mods.length>1;
+    if(multi)h+='<div class="subgrphead '+(mf?'fold':'')+'" data-act="fold-group" data-k="'+esc(mk)+'"><span class="ga">▾</span><span class="gt">'+esc(mo.name)+'</span><span class="gc">'+mo.items.length+' 条</span></div>';
+    if(mf)return;
+    var subs=groupBySubModule(mo.items);
+    if(!subs){h+=mo.items.slice().reverse().map(renderN).join('');return}
+    var subMulti=subs.some(function(s){return s.name!=='未分细分'});
+    subs.forEach(function(sb){
+     var sk='n3:'+g.name+'|'+mo.name+'|'+sb.name,sf=!!UI.foldGroups[sk];
+     if(subMulti)h+='<div class="subsubgrphead '+(sf?'fold':'')+'" data-act="fold-group" data-k="'+esc(sk)+'"><span class="ga">▾</span><span class="gt">'+esc(sb.name)+'</span><span class="gc">'+sb.items.length+' 条</span></div>';
+     if(!sf)h+=sb.items.slice().reverse().map(renderN).join('');
+    });
+   });
+   h+='</div>';
   });
  }else h+=list.slice().reverse().map(renderN).join('');
  document.getElementById('page-notes').innerHTML=h;
@@ -2361,6 +2427,7 @@ function syncNoteDraft(){
  UI.noteDraft.meaning=document.getElementById('nt-meaning').value.trim();
  UI.noteDraft.example=document.getElementById('nt-example').value.trim();
  UI.noteDraft.module=document.getElementById('nt-module').value;
+ var subEl=document.getElementById('nt-sub');UI.noteDraft.subModule=subEl?subEl.value:'';
  var extra=['qtype','formula','method','tips','pitfall','condition','rule','point','memory','source','note'];
  extra.forEach(function(k){var el=document.getElementById('nt-'+k);if(!el)return;var v=String(el.value||'').trim();if(v)UI.noteDraft[k]=v;else delete UI.noteDraft[k]});
 }
@@ -2371,6 +2438,8 @@ function renderNoteSheet(){
  h+='<div class="field"><label>释义</label><textarea id="nt-meaning" style="min-height:54px" placeholder="含义、感情色彩、适用对象">'+esc(d.meaning)+'</textarea></div>';
  h+='<div class="field"><label>例句（保留题目语境最好）</label><textarea id="nt-example" style="min-height:54px">'+esc(d.example)+'</textarea></div>';
  h+='<div class="field"><label>所属模块</label><select id="nt-module">'+mods.map(function(x){return '<option '+(d.module===x?'selected':'')+'>'+x+'</option>'}).join('')+'</select></div>';
+ var noteSubs=subNames(XC.map(function(x){return x.name}).indexOf(d.module)>=0,d.module);
+ h+='<div class="field"><label>细分模块（言语/判断可细分，如逻辑填空、图形推理）</label><select id="nt-sub"><option value="">无</option>'+noteSubs.map(function(x){return '<option '+(d.subModule===x?'selected':'')+'>'+x+'</option>'}).join('')+'</select></div>';
  h+='<div class="divider"></div><div class="small muted" style="margin-bottom:7px;">按模块补充（数量填公式/方法，资料填公式/速算，判断填考点/规则，常识与政治填考点/记忆要点；没有就留空）</div>';
  [['qtype','题型 / 考点'],['formula','核心公式'],['method','解题思路 / 方法'],['tips','技巧 / 速算'],['pitfall','易错点'],['condition','适用条件'],['rule','判定规则'],['point','考点内容'],['memory','记忆要点'],['source','出处 / 时间'],['note','自由补充']].forEach(function(p){
   h+='<div class="field"><label>'+p[1]+'</label><textarea id="nt-'+p[0]+'" style="min-height:46px" placeholder="可留空">'+esc(d[p[0]]||'')+'</textarea></div>';
@@ -2382,9 +2451,15 @@ function renderNoteSheet(){
  h+='<div class="field" style="margin-top:10px;"><label>从网课关联</label><select id="nt-course"><option value="">不选</option>'+ST.courses.map(function(c){return '<option value="'+c.id+'">'+esc(c.name)+'</option>'}).join('')+'</select></div><div class="grid2"><input id="nt-lesson" type="number" placeholder="第几讲"><input id="nt-position" placeholder="时间点，如 12:30"></div><button class="btn wide" data-act="add-note-link-course">关联网课节点</button>';
  h+='<button class="btn primary wide" data-act="save-note" data-id="'+(d.id||'')+'" style="margin-top:14px;">保存知识点</button>';
  showSheet(h);
+ var nm=document.getElementById('nt-module'),ns=document.getElementById('nt-sub');
+ if(nm&&ns)nm.addEventListener('change',function(){
+  var isX=XC.map(function(x){return x.name}).indexOf(nm.value)>=0;
+  var names=subNames(isX,nm.value);
+  ns.innerHTML='<option value="">无</option>'+names.map(function(x){return '<option>'+x+'</option>'}).join('');
+ });
 }
 function noteForm(note,preset){
- UI.noteDraft=note?JSON.parse(JSON.stringify(note)):{id:'',term:'',meaning:'',example:'',module:'言语理解',links:[],srs:{due:today(),interval:0,reps:0,lapses:0},rounds:[]};
+ UI.noteDraft=note?JSON.parse(JSON.stringify(note)):{id:'',term:'',meaning:'',example:'',module:'言语理解',subModule:'',links:[],srs:{due:today(),interval:0,reps:0,lapses:0},rounds:[]};
  if(preset&&!UI.noteDraft.links.some(function(l){return l.type===preset.type&&l.id===preset.id&&l.lesson===preset.lesson}))UI.noteDraft.links.push(preset);
  renderNoteSheet();
 }
@@ -2617,22 +2692,34 @@ else if(a==='schemes-sheet'){schemesSheet()}
  else if(a==='mistake-filter'){UI.mistakeFilter=v;renderMistakes()}
  else if(a==='group-mistake'){UI.groupMistake=!UI.groupMistake;renderMistakes()}
  else if(a==='group-note'){UI.groupNote=!UI.groupNote;renderNotes()}
- else if(a==='fold-group'){var gk=el.getAttribute('data-k');UI.foldGroups[gk]=!UI.foldGroups[gk];(gk.indexOf('m:')===0||gk.indexOf('m2:')===0?renderMistakes:renderNotes)()}
+ else if(a==='fold-group'){var gk=el.getAttribute('data-k');UI.foldGroups[gk]=!UI.foldGroups[gk];(gk.indexOf('m:')===0||gk.indexOf('m2:')===0||gk.indexOf('m3:')===0?renderMistakes:renderNotes)()}
  else if(a==='task-group-fold'){var tg=el.getAttribute('data-g'),sy=window.scrollY,grp=el.parentNode;UI.taskFold[tg]=!grp.classList.contains('fold');renderWork();window.scrollTo(0,sy)}
  else if(a==='fold-all-groups'){
   var sc=el.getAttribute('data-scope'),pre=sc==='mistake'?'m:':'n:';
-  var keys=Object.keys(UI.foldGroups).filter(function(k){return k.indexOf(pre)===0||(sc==='mistake'&&k.indexOf('m2:')===0)});
+  var keys=Object.keys(UI.foldGroups).filter(function(k){return k.indexOf(pre)===0||(sc==='mistake'&&(k.indexOf('m2:')===0||k.indexOf('m3:')===0))||(sc==='note'&&(k.indexOf('n2:')===0||k.indexOf('n3:')===0))});
   var folded=keys.length>0&&keys.every(function(k){return UI.foldGroups[k]});
   var listAll=sc==='mistake'?ST.mistakes.filter(function(x){return UI.mistakeFilter==='全部'||x.sourceType===UI.mistakeFilter}):ST.notes;
   if(folded)keys.forEach(function(k){delete UI.foldGroups[k]});
   else{
    groupBySource(listAll.map(function(x){return Object.assign({},x,{__grp:sc==='mistake'?sourceOfMistake(x):sourceOfNote(x)})})).forEach(function(g){
     UI.foldGroups[pre+g.name]=true;
-    if(sc==='mistake')groupByModule(g.items).forEach(function(mo){UI.foldGroups['m2:'+g.name+'|'+mo.name]=true});
+    if(sc==='mistake'){
+     groupByModule(g.items).forEach(function(mo){
+      UI.foldGroups['m2:'+g.name+'|'+mo.name]=true;
+      var subs=groupBySubModule(mo.items);if(subs&&subs.some(function(s){return s.name!=='未分细分'}))subs.forEach(function(sb){UI.foldGroups['m3:'+g.name+'|'+mo.name+'|'+sb.name]=true});
+     });
+    }else{
+     groupByModule(g.items).forEach(function(mo){
+      UI.foldGroups['n2:'+g.name+'|'+mo.name]=true;
+      var subs=groupBySubModule(mo.items);if(subs&&subs.some(function(s){return s.name!=='未分细分'}))subs.forEach(function(sb){UI.foldGroups['n3:'+g.name+'|'+mo.name+'|'+sb.name]=true});
+     });
+    }
    });
   }
   (sc==='mistake'?renderMistakes:renderNotes)();
  }
+ else if(a==='batch-source'){batchSourceSheet(el.getAttribute('data-scope'))}
+ else if(a==='batch-source-save'){batchSourceSave()}
  else if(a==='pack-import'){packImportSheet()}
  else if(a==='pdf-import-sheet'){pdfImportSheet()}
  else if(a==='pdf-page'){var w2=el.getAttribute('data-which');renderPdfSide(w2,UI.pdfImp[w2+'Page']+parseInt(el.getAttribute('data-d'),10))}
