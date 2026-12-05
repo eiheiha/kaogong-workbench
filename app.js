@@ -198,6 +198,40 @@ function render(){({work:renderWork,add:renderAdd,exam:renderExam,analysis:rende
 function idbOpen(){return new Promise(function(res,rej){if(!window.indexedDB){rej(new Error('no idb'));return}var r=indexedDB.open('tjfp-img',1);r.onupgradeneeded=function(){r.result.createObjectStore('imgs')};r.onsuccess=function(){res(r.result)};r.onerror=function(){rej(r.error)}})}
 function idbPut(k,v){return idbOpen().then(function(db){return new Promise(function(res,rej){var tx=db.transaction('imgs','readwrite');tx.objectStore('imgs').put(v,k);tx.oncomplete=function(){res()};tx.onerror=function(){rej(tx.error)};tx.onabort=function(){rej(tx.error||new Error('存储中断'))}})})}
 function idbGet(k){return idbOpen().then(function(db){return new Promise(function(res,rej){var tx=db.transaction('imgs','readonly'),q=tx.objectStore('imgs').get(k);q.onsuccess=function(){res(q.result)};q.onerror=function(){rej(q.error)}})})}
+var AUDIO_CHUNK=2*1024*1024;
+function idbPutAudio(key,blob,onProgress){
+ var n=Math.ceil(blob.size/AUDIO_CHUNK),i=0;
+ var meta={name:blob.name||'',size:blob.size,type:blob.type||'audio/mpeg',n:n,at:Date.now()};
+ function next(){
+  if(i>=n)return idbPut(key+'-meta',meta).then(function(){return meta});
+  var idx=i++;
+  return idbPut(key+'-chunk-'+idx,blob.slice(idx*AUDIO_CHUNK,Math.min((idx+1)*AUDIO_CHUNK,blob.size))).then(function(){
+   if(onProgress)onProgress(idx+1,n);return next();
+  });
+ }
+ return next();
+}
+function idbGetAudio(key){
+ return idbGet(key+'-meta').then(function(meta){
+  if(!meta)return null;var parts=[],i=0;
+  function next(){
+   if(i>=meta.n)return Promise.resolve(new Blob(parts,{type:meta.type}));
+   var idx=i++;return idbGet(key+'-chunk-'+idx).then(function(part){parts[idx]=part;return next()});
+  }
+  return next();
+ });
+}
+function idbDelAudio(key){
+ return idbGet(key+'-meta').then(function(meta){
+  if(!meta)return;var i=0;
+  function next(){
+   if(i>=meta.n)return idbDel(key+'-meta');var idx=i++;
+   return idbDel(key+'-chunk-'+idx).then(function(){return next()});
+  }
+  return next();
+ }).catch(function(){});
+}
+function idbDel(k){return idbOpen().then(function(db){return new Promise(function(res){var tx=db.transaction('imgs','readwrite');tx.objectStore('imgs').delete(k);tx.oncomplete=function(){res()};tx.onerror=function(){res()};tx.onabort=function(){res()}})})}
 function idbDel(k){return idbOpen().then(function(db){return new Promise(function(res){var tx=db.transaction('imgs','readwrite');tx.objectStore('imgs').delete(k);tx.oncomplete=function(){res()}})})}
 function idbAll(){return idbOpen().then(function(db){return new Promise(function(res){var tx=db.transaction('imgs','readonly'),s=tx.objectStore('imgs'),out={};s.openCursor().onsuccess=function(e){var c=e.target.result;if(c){out[c.key]=c.value;c.continue()}else res(out)}})})}
 
@@ -612,7 +646,11 @@ function renderWork(){
 
 /* ============ 考场计时器 ============ */
 var EXAM_MODS={xingce:XC.map(function(x){return {key:x.key,name:x.name}}),shenlun:SL.map(function(x){return {key:x.key,name:x.name}})};
-var EXAM_LEN={xingce:120,shenlun:180};
+var EXAM_LEN={xingce:120,shenlun:150};
+var AUDIO_PROFILE={
+ xingce:{skip:1816,pre:[[618,'考前 20 分钟说明'],[1217,'考前 10 分钟提醒'],[1516,'考前 5 分钟提醒']],marks:[[1800,'还剩 90 分钟'],[6300,'还剩 15 分钟']]},
+ shenlun:{skip:1811,pre:[[607,'考前 20 分钟说明'],[1213,'考前 10 分钟提醒'],[1553,'考前 5 分钟提醒']],marks:[[1805,'还剩 120 分钟'],[8095,'还剩 15 分钟']]}
+};
 function examDef(){return UI.exam||null}
 function examElapsed(){var e=UI.exam;if(!e||!e.started)return 0;return (e.endAt?e.endAt:Date.now())-e.startAt-e.pausedMs}
 function examRemain(){var e=UI.exam;if(!e)return 0;return Math.max(0,e.totalMs-examElapsed())}
@@ -621,6 +659,12 @@ function fmtDur(ms){return (ms/60000).toFixed(1)}
 function examModTime(k){var e=UI.exam;if(!e)return 0;var r=e.acc[k]||0;if(e.active===k&&!e.endAt&&!e.modPaused)r+=Date.now()-e.modSince;return r}
 function examStart(type){
  var mins=(ST.examCfg&&ST.examCfg[type])||EXAM_LEN[type];
+ ST.examCfg=ST.examCfg||{};ST.examCfg.nodes=ST.examCfg.nodes||{};
+ if(!ST.examCfg.nodes[type]||!ST.examCfg.nodes[type].length){
+  var prof=AUDIO_PROFILE[type];
+  if(prof&&prof.marks)ST.examCfg.nodes[type]=prof.marks.map(function(m){return {id:uid(),min:Math.round(m[0]/60),label:m[1],tone:'mid'}});
+  save();
+ }
  UI.exam={type:type,totalMs:mins*60000,started:true,startAt:Date.now(),endAt:0,pausedMs:0,
   pausedAt:0,acc:{},active:null,modSince:0,modPaused:false,fired:{},playing:false};
  EXAM_MODS[type].forEach(function(m){UI.exam.acc[m.key]=0});
@@ -667,43 +711,41 @@ function playTone(kind){
   g.gain.exponentialRampToValueAtTime(.0001,ac.currentTime+(kind==='long'?.8:.35));o.start();o.stop(ac.currentTime+(kind==='long'?.9:.4));
  }catch(e){}
 }
-var BUILTIN_AUDIO={
- xingce:{name:'省考行测 · 考场广播',src:'./audio/xingce-broadcast.mp3',mb:37},
- shenlun:{name:'省考申论 · 考场广播',src:'./audio/shenlun-broadcast.mp3',mb:43}
-};
 function examAudioUrl(type){return 'exam-audio-'+(type||'xingce')}
-function examBuiltinKey(type){return 'exam-audio-builtin-'+(type||'xingce')}
-function examAudioMode(type){var c=ST.examCfg||{};return (c.audioMode&&c.audioMode[type])||'builtin'}
 function playExamAudio(loop){
- var e=UI.exam;if(!e)return;var t=e.type,mode=examAudioMode(t);
- function start(src,isBlob){
-  if(e.audio){try{e.audio.pause()}catch(err){};if(isBlob&&e.audio.src&&e.audio.src.indexOf('blob:')===0)URL.revokeObjectURL(e.audio.src)}
-  var a=new Audio();a.src=src;a.loop=!!loop;a.volume=.85;e.audio=a;e.playing=true;
-  a.onerror=function(){toast('内置广播需要联网，或先点「存到本机」')};
+ var e=UI.exam;if(!e)return;var t=e.type,prof=AUDIO_PROFILE[t];
+ idbGetAudio(examAudioUrl(t)).then(function(blob){
+  if(!blob){toast('本机还没有导入这段录音');return}
+  if(e.audio){try{e.audio.pause()}catch(err){};if(e.audio.src&&e.audio.src.indexOf('blob:')===0)URL.revokeObjectURL(e.audio.src)}
+  var a=new Audio();a.src=URL.createObjectURL(blob);a.loop=!!loop;a.volume=.85;e.audio=a;e.playing=true;
+  if(prof&&prof.skip)a.addEventListener('loadedmetadata',function(){try{a.currentTime=prof.skip}catch(err){}},{once:true});
   var btn=document.querySelector('[data-act="exam-audio-toggle"]');if(btn)btn.textContent='暂停录音';
   return a.play().catch(function(){e.playing=false;toast('点一下页面即可播放考场录音')});
- }
- var key=mode==='builtin'?examBuiltinKey(t):examAudioUrl(t);
- idbGet(key).then(function(blob){
-  if(blob)return start(URL.createObjectURL(blob),true);
-  if(mode==='builtin'){var b=BUILTIN_AUDIO[t];if(b)return start(b.src,false)}
- }).catch(function(){
-  if(mode==='builtin'){var b=BUILTIN_AUDIO[t];if(b)start(b.src,false)}
+ }).catch(function(err){toast('读取录音失败：'+((err&&err.message)||'请重新导入'))});
+}
+function examDelAudio(t){
+ t=t||'xingce';var key=examAudioUrl(t);
+ idbGet(key+'-meta').then(function(meta){
+  if(!meta){toast('本机没有这段录音');return}
+  confirmBox('删除本机这段录音？可释放约 '+Math.round(meta.size/1048576)+'MB 空间。',function(){
+   idbDelAudio(key).then(function(){
+    ST.examCfg=ST.examCfg||{};
+    if(ST.examCfg.audioNames)delete ST.examCfg.audioNames[t];
+    save();renderExam();toast('已删除本机录音');
+   });
+  });
  });
 }
-function examUseBuiltin(t){
- ST.examCfg=ST.examCfg||{};ST.examCfg.audioMode=ST.examCfg.audioMode||{};ST.examCfg.audioMode[t]='builtin';
- save();renderExam();toast('已切换为内置考场广播');
-}
-function examSaveBuiltin(t){
- var b=BUILTIN_AUDIO[t||'xingce'];if(!b)return;
- toast('正在下载「'+b.name+'」到本机，约 '+b.mb+'MB…');
- fetch(b.src).then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.blob()})
- .then(function(blob){return idbPut(examBuiltinKey(t||'xingce'),blob)})
- .then(function(){
-  ST.examCfg=ST.examCfg||{};ST.examCfg.audioMode=ST.examCfg.audioMode||{};ST.examCfg.audioMode[t||'xingce']='builtin';
-  save();renderExam();toast('已存到本机，断网也能听');
- }).catch(function(err){toast('下载失败：'+((err&&err.message)||'需要联网')+'；可先在线听')});
+function refreshExamAudioRow(t){
+ var row=document.getElementById('ex-audio-row');if(!row)return;
+ idbGet(examAudioUrl(t)+'-meta').then(function(meta){
+  var row=document.getElementById('ex-audio-row');if(!row)return;
+  var name=(ST.examCfg&&ST.examCfg.audioNames&&ST.examCfg.audioNames[t])||(meta&&meta.name)||'未导入录音';
+  var label=meta?'<span class="pill teal">已存本机 '+Math.round(meta.size/1048576)+'MB</span>':'<span class="pill gray">未导入</span>';
+  row.innerHTML='<div class="row"><span class="grow small">'+esc(name)+'</span>'+label+'</div>'+
+   '<div class="row" style="margin-top:6px"><label class="btn sm" style="cursor:pointer">'+(meta?'更换录音':'导入录音')+'<input type="file" accept="audio/*" id="ex-audio" style="display:none" data-ex-type="'+t+'"></label>'+
+   (meta?'<button class="btn sm danger" data-act="exam-audio-del">删除</button>':'')+'</div>';
+ }).catch(function(){});
 }
 function stopExamAudio(){var e=UI.exam;if(e&&e.audio){try{e.audio.pause()}catch(err){}if(e.audio.src&&e.audio.src.indexOf('blob:')===0)URL.revokeObjectURL(e.audio.src)}}
 function examFinish(auto){
@@ -735,19 +777,19 @@ function renderExam(){
   var h='<div class="head"><h1>考场计时器</h1><button class="btn sm" data-act="exam-back">返回记卷</button></div>';
   h+='<div class="note blue" style="margin-bottom:10px;">总时钟只管倒计时和录音；模块表你点哪个记哪个，切走自动停、回来接着累加。做题顺序完全自己定。</div>';
   h+='<div class="seg" style="margin-bottom:12px"><button class="'+(t==='xingce'?'on':'')+'" data-act="exam-type" data-v="xingce">行测</button><button class="'+(t==='shenlun'?'on':'')+'" data-act="exam-type" data-v="shenlun">申论</button></div>';
-  h+='<div class="card"><div class="field"><label>考试时长（分钟）</label><input id="ex-mins" type="number" value="'+mins+'"></div><div class="row"><button class="btn sm" data-act="exam-save-mins">保存时长</button><span class="tiny muted">行测默认 120 / 申论默认 180</span></div></div>';
-  var b=BUILTIN_AUDIO[t],mode=examAudioMode(t),customName=(cfg.audioNames&&cfg.audioNames[t])||'';
-  h+='<div class="card"><h2 style="margin-bottom:8px;">考场录音</h2><div class="tiny muted" style="margin-bottom:10px;">已内置省考考场广播，点「开考」自动从头播放；也可以导入自己的录音（只存本机）。</div>';
-  h+='<div class="exam-audio"><span class="grow">'+(mode==='builtin'?esc(b.name)+'（在线播放）':esc(customName||'自定义录音'))+'</span><label class="btn sm" style="cursor:pointer">换自己的<input type="file" accept="audio/*" id="ex-audio" style="display:none" data-ex-type="'+t+'"></label></div>';
-  h+='<div class="row" style="margin-top:8px;flex-wrap:wrap">'+(mode==='builtin'?'<span class="pill teal">内置广播</span>':'<button class="btn sm" data-act="exam-audio-builtin" data-v="'+t+'">用内置广播</button>')+'<button class="btn sm" data-act="exam-audio-offline" data-v="'+t+'">存到本机（离线可听）</button></div>';
-  h+='<div class="tiny muted" style="margin-top:6px;">内置广播首次在线听；点「存到本机」下载约 '+b.mb+'MB，之后断网也能听。</div>';
+  h+='<div class="card"><div class="field"><label>考试时长（分钟）</label><input id="ex-mins" type="number" value="'+mins+'"></div><div class="row"><button class="btn sm" data-act="exam-save-mins">保存时长</button><span class="tiny muted">行测默认 120 / 申论默认 150（按录音实测）</span></div></div>';
+  var prof=AUDIO_PROFILE[t];
+  h+='<div class="card"><h2 style="margin-bottom:8px;">考场录音</h2><div class="tiny muted" style="margin-bottom:10px;">录音文件选一次存进本机，之后一直在，不用每次导入。文件不上传，只有这台设备能读。</div>';
+  h+='<div class="exam-audio" id="ex-audio-row" style="display:block"><span class="grow tiny muted">正在读取本机录音…</span></div>';
+  h+='<div class="note blue" style="margin-top:10px;">录音前 '+fmtClock(prof.skip*1000)+' 是考前等待与说明，开考时自动跳过，从正式考试开始播；计时从 0 开始，共 '+EXAM_LEN[t]+' 分钟。考前节点：'+prof.pre.map(function(p){return fmtClock(p[0]*1000)+' '+p[1]}).join('；')+'。</div>';
   h+='<button class="btn wide primary" data-act="exam-go" style="margin-top:10px">开考 · 开始计时</button></div>';
   h+='<div class="card"><div class="head" style="margin-bottom:8px"><h2>时间提示节点</h2><button class="btn sm" data-act="exam-node-sheet">添加节点</button></div>';
   var ns=(cfg.nodes&&cfg.nodes[t])||[];
-  if(!ns.length)h+='<div class="tiny muted">还没有节点。可设「第 115 分钟 剩 5 分钟」这类提示，到点震动 + 提示音。</div>';
+  if(!ns.length){var pf=AUDIO_PROFILE[t];h+='<div class="tiny muted">还没有节点。首次开考会自动加入录音里的播报节点（'+(pf&&pf.marks?pf.marks.map(function(m){return m[1]}).join('、'):'还剩 15 分钟')+'），也可以自己加。</div>'}
   else h+=ns.map(function(n){return '<div class="row"><span class="pill gray">'+n.min+' 分</span><span class="grow small">'+esc(n.label)+'</span><button class="toggle" data-act="exam-node-del" data-id="'+n.id+'">删</button></div>'}).join('');
   h+='</div>';
   document.getElementById('page-exam').innerHTML=h;
+  refreshExamAudioRow(t);
   return;
  }
  var isX=e.type==='xingce',mods=EXAM_MODS[e.type];
@@ -1381,8 +1423,7 @@ else if(a==='schemes-sheet'){schemesSheet()}
  else if(a==='exam-mod'){examStartMod(el.getAttribute('data-k'))}
  else if(a==='exam-pause-mod'){examPauseMod()}
  else if(a==='exam-finish'){confirmBox('交卷并生成记卷草稿？各模块用时会自动填好。',function(){examFinish(false)})}
- else if(a==='exam-audio-builtin'){examUseBuiltin(v||'xingce')}
- else if(a==='exam-audio-offline'){examSaveBuiltin(v||'xingce')}
+ else if(a==='exam-audio-del'){examDelAudio(UI.examType||'xingce')}
  else if(a==='exam-audio-toggle'){var ex=UI.exam;if(!ex)return;if(ex.audio&&!ex.playing){try{ex.audio.play();ex.playing=true;renderExam()}catch(e){}}else if(ex.audio){ex.audio.pause();ex.playing=false;renderExam()}else{playExamAudio(true)}}
  else if(a==='exam-fill'){var fid=UI.examDone||UI.editPaper;hideSheet();UI.exam=null;UI.editPaper=fid;UI.paperType=getPaper(fid)?getPaper(fid).type:'xingce';go('add')}
  else if(a==='exam-done'){hideSheet();UI.exam=null;go('add')}
@@ -1467,12 +1508,13 @@ document.addEventListener('change',function(e){
  if(e.target.id==='import-file'){var f=e.target.files[0];if(!f)return;var rd=new FileReader();rd.onload=function(){try{var o=JSON.parse(rd.result);if(!o.papers)throw new Error('bad');var imgs=o._images||{};delete o._images;ST=o;normalize();save();Object.keys(imgs).forEach(function(k){idbPut(k,imgs[k]).catch(function(){})});toast('导入成功');go('work')}catch(err){toast('文件格式不对')}};rd.readAsText(f);e.target.value=''}
  if(e.target.id==='ex-audio'){
   var af=e.target.files[0],tp=e.target.getAttribute('data-ex-type')||'xingce';if(!af)return;
-  if(af.size>40*1024*1024)toast('文件较大，存不下时请直接用内置广播');else toast('正在保存录音…');
-  idbPut(examAudioUrl(tp),af).then(function(){
-   ST.examCfg=ST.examCfg||{};ST.examCfg.audioNames=ST.examCfg.audioNames||{};ST.examCfg.audioMode=ST.examCfg.audioMode||{};
-   ST.examCfg.audioNames[tp]=af.name.replace(/\.[^.]+$/,'');ST.examCfg.audioMode[tp]='custom';
-   save();renderExam();toast('录音已导入，本机保存')
-  }).catch(function(err){toast('录音保存失败：'+((err&&err.message)||'存储空间不足，建议用内置广播'))});
+  toast('正在保存录音 0%…');
+  idbPutAudio(examAudioUrl(tp),af,function(done,total){toast('正在保存录音 '+Math.round(done/total*100)+'%…')})
+  .then(function(meta){
+   ST.examCfg=ST.examCfg||{};ST.examCfg.audioNames=ST.examCfg.audioNames||{};
+   ST.examCfg.audioNames[tp]=af.name.replace(/\.[^.]+$/,'');
+   save();renderExam();toast('录音已存本机，'+Math.round(meta.size/1048576)+'MB，以后不用再导');
+  }).catch(function(err){toast('录音保存失败：'+((err&&err.message)||'存储空间不足'))});
   e.target.value=''
  }
 });
