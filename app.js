@@ -47,7 +47,7 @@ var TIER_DEF={
  '75':{politics:{c:15,t:15},common:{c:8,t:null},verbal:{c:23,t:27},math:{c:5,t:10},judge:{c:30,t:33},data:{c:17,t:27}},
  '80':{politics:{c:16,t:15},common:{c:8,t:null},verbal:{c:24,t:27},math:{c:7,t:15},judge:{c:31,t:33},data:{c:18,t:25}}
 };
-var ST,UI={tab:'work',paperType:'xingce',anaType:'xingce',source:'全部',anaPaper:'',mistakeFilter:'全部',subAdd:{},subAna:{},editPaper:null,editMistake:null,tierDraft:null,habitDraft:null,mindId:'',draftMods:null,flashRevealed:false,flashList:[],flashIdx:0,noteRevealed:false,noteList:[],noteIdx:0,noteDraft:null,noteFilter:'全部',groupMistake:false,groupNote:false,foldGroups:{},taskFold:{},reciteMs:'',reciteIdx:0,reciteShow:false,recitePrompted:false};
+var ST,UI={tab:'work',paperType:'xingce',anaType:'xingce',source:'全部',anaPaper:'',mistakeFilter:'全部',subAdd:{},subAna:{},editPaper:null,editMistake:null,tierDraft:null,habitDraft:null,mindId:'',draftMods:null,flashRevealed:false,flashList:[],flashIdx:0,noteRevealed:false,noteList:[],noteIdx:0,noteDraft:null,noteFilter:'全部',groupMistake:false,groupNote:false,foldGroups:{},taskFold:{},reciteMs:'',reciteIdx:0,reciteShow:false,recitePrompted:false,exportForm:null};
 
 function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;')}
 function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,7)}
@@ -1600,7 +1600,7 @@ function groupBySource(list){
  return out;
 }
 function renderMistakes(){
- var h='<div class="head"><h1>错题本</h1><div><button class="btn sm" data-act="ms-new" data-type="mistake">里程碑</button> <button class="btn sm" data-act="pack-import">导入框选包</button> <button class="btn sm" data-act="pdf-import-sheet">PDF 框选</button> <button class="btn primary sm" data-act="new-mistake">+ 记一道</button></div></div>';
+ var h='<div class="head"><h1>错题本</h1><div><button class="btn sm" data-act="export-sheet">导出</button> <button class="btn sm" data-act="ms-new" data-type="mistake">里程碑</button> <button class="btn sm" data-act="pack-import">导入框选包</button> <button class="btn sm" data-act="pdf-import-sheet">PDF 框选</button> <button class="btn primary sm" data-act="new-mistake">+ 记一道</button></div></div>';
  h+='<div class="chips"><button class="chip '+(UI.mistakeFilter==='全部'?'on':'')+'" data-act="mistake-filter" data-v="全部">全部来源</button>'+SRC_TYPES.map(function(s){return '<button class="chip '+(UI.mistakeFilter===s?'on':'')+'" data-act="mistake-filter" data-v="'+s+'">'+s+'</button>'}).join('')+'</div>';
  var list=ST.mistakes.filter(function(x){return UI.mistakeFilter==='全部'||x.sourceType===UI.mistakeFilter});
  h+='<div class="chips" style="margin-top:-2px"><button class="chip '+(UI.groupMistake?'on':'')+'" data-act="group-mistake">按来源分组 '+(UI.groupMistake?'✓':'')+'</button>'+(UI.groupMistake?'<button class="chip" data-act="fold-all-groups" data-scope="mistake">'+(Object.keys(UI.foldGroups).some(function(k){return k.indexOf('m:')===0&&UI.foldGroups[k]})?'全部展开':'全部折叠')+'</button>':'')+'</div>';
@@ -1691,6 +1691,225 @@ function cleanSourceName(s){var v=String(s||'').trim().replace(/\s+/g,' ');if(!v
 function exportLibrary(){var sources=[];function add(s){var v=cleanSourceName(s);if(v&&sources.indexOf(v)<0)sources.push(v)}
  (ST.papers||[]).forEach(function(p){add(p&&p.name)});(ST.mistakes||[]).forEach(function(m){add(m&&m.sourceName)});
  var notes=(ST.notes||[]).map(function(n){var o={};Object.keys(n||{}).forEach(function(k){if(['links','srs','rounds','id','createdAt'].indexOf(k)<0)o[k]=n[k]});o.term=n.term||'';return o}).filter(function(n){return n.term});var out={app:'kaogong-workbench',type:'library',version:3,createdAt:new Date().toISOString(),sources:sources,papers:(ST.papers||[]).map(function(p){return{id:p.id,name:p.name,date:p.date,source:p.source}}),notes:notes};var blob=new Blob([JSON.stringify(out)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='考公资料给电脑-'+today()+'.json';a.click();setTimeout(function(){URL.revokeObjectURL(a.href)},1000);toast('已导出 '+sources.length+' 个套卷/来源、'+notes.length+' 个知识点')}
+
+/* ============ 错题导出（Excel 分 Sheet + PDF 刷题/复盘版） ============ */
+function loadVendor(file,globalCheck){
+ if(globalCheck())return Promise.resolve();
+ return new Promise(function(res,rej){var s=document.createElement('script');s.src='vendor/'+file;s.onload=function(){res()};s.onerror=function(){rej(new Error('加载 '+file+' 失败'))};document.head.appendChild(s)});
+}
+function exportMasters(){return ['全部','未复习','复习中','已掌握']}
+function masteryOf(m){
+ var s=m.srs||{},itv=num(s.interval)||0,reps=num(s.reps)||0;
+ if(itv>=15||reps>=5)return '已掌握';
+ if(itv>=2||reps>=2)return '复习中';
+ return '未复习';
+}
+function shortCat(c){return String(c||'').replace(/^[一二三四五六七八九十]、/,'').replace(/（[^）]*）/g,'').trim()}
+function exportTerms(m){
+ var id=m&&m.id;if(!id)return [];
+ return (ST.notes||[]).filter(function(n){return (n.links||[]).some(function(l){return l&&l.type==='mistake'&&l.id===id})}).map(function(n){return n.term||''}).filter(Boolean);
+}
+function defaultExportForm(){return{module:'全部',subModule:'全部',note:'全部',cat:'全部',mastery:'全部',source:'全部',from:'',to:'',limit:'',sort:'old'}}
+function filteredExport(f){
+ f=f||UI.exportForm||defaultExportForm();
+ var list=(ST.mistakes||[]).filter(function(m){
+  if(f.module&&f.module!=='全部'&&m.module!==f.module)return false;
+  if(f.subModule&&f.subModule!=='全部'&&m.subModule!==f.subModule)return false;
+  if(f.note&&f.note!=='全部'&&exportTerms(m).indexOf(f.note)<0)return false;
+  if(f.cat&&f.cat!=='全部'){
+   var rs=reasonsOf(m),hit=rs.some(function(r){return r.category===f.cat||r.reasonCode===f.cat});
+   if(!hit&&(m.category||'')!==f.cat)return false;
+  }
+  if(f.mastery&&f.mastery!=='全部'&&masteryOf(m)!==f.mastery)return false;
+  if(f.source&&f.source!=='全部'&&sourceOfMistake(m)!==f.source)return false;
+  if(f.from&&cnTime(m.createdAt)<f.from+'T00:00:00')return false;
+  if(f.to&&cnTime(m.createdAt)>f.to+'T23:59:59')return false;
+  return true;
+ });
+ if(f.sort==='new')list.sort(function(a,b){return (b.createdAt||0)-(a.createdAt||0)});
+ else if(f.sort==='module')list.sort(function(a,b){return String(a.module||'').localeCompare(String(b.module||''))||Number(a.qNo||0)-Number(b.qNo||0)});
+ else if(f.sort==='qno')list.sort(function(a,b){return String(a.sourceName||'').localeCompare(String(b.sourceName||''))||Number(a.qNo||0)-Number(b.qNo||0)});
+ else list.sort(function(a,b){return (a.createdAt||0)-(b.createdAt||0)});
+ var lim=parseInt(f.limit,10);
+ if(lim>0&&list.length>lim)list=list.slice(0,lim);
+ return list;
+}
+function cnTime(ts){if(!ts)return '';var d=new Date(ts),p=function(n){return n<10?'0'+n:''+n};return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+'T'+p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds())}
+function exportSheet(){
+ if(!UI.exportForm)UI.exportForm=defaultExportForm();
+ var f=UI.exportForm;
+ var mods=XC.map(function(x){return x.name});
+ (ST.mistakes||[]).forEach(function(m){if(m.module&&mods.indexOf(m.module)<0)mods.push(m.module)});
+ var subs=[];(ST.mistakes||[]).forEach(function(m){if(m.subModule&&subs.indexOf(m.subModule)<0)subs.push(m.subModule)});
+ var notes=[];(ST.notes||[]).forEach(function(n){if(n.term&&notes.indexOf(n.term)<0)notes.push(n.term)});notes.sort();
+ var cats=[];(ST.mistakes||[]).forEach(function(m){reasonsOf(m).forEach(function(r){if(r.category&&cats.indexOf(r.category)<0)cats.push(r.category)})});
+ if(!cats.length)cats=CATS.slice();
+ var srcs=[];(ST.mistakes||[]).forEach(function(m){var s=sourceOfMistake(m);if(s&&srcs.indexOf(s)<0)srcs.push(s)});srcs.sort();
+ var sel=function(id,label,opts,cur){
+  return '<div class="field"><label>'+label+'</label><select id="'+id+'" onchange="refreshExportPreview()">'+opts.map(function(o){var val=typeof o==='string'?o:o[0],txt=typeof o==='string'?o:o[1];return '<option '+(val===cur?'selected':'')+' value="'+esc(val)+'">'+esc(txt)+'</option>'}).join('')+'</select></div>';
+ };
+ var h='<h2>导出错题</h2><div class="note blue" style="margin-bottom:10px">按条件筛选后导出。Excel 按模块拆成多个 Sheet；PDF 刷题版只留题干和答题区（打印做题），复盘版带答案、解析和错因。数据只在本机生成。</div>';
+ h+='<div class="grid2">'+sel('ex-module','模块',['全部'].concat(mods),f.module)+sel('ex-sub','细分模块',['全部'].concat(subs),f.subModule)+'</div>';
+ h+='<div class="grid2">'+sel('ex-note','知识点',['全部'].concat(notes),f.note)+sel('ex-cat','错因',['全部'].concat(cats),f.cat)+'</div>';
+ h+='<div class="grid2">'+sel('ex-mastery','掌握状态',exportMasters(),f.mastery)+sel('ex-source','来源',['全部'].concat(srcs),f.source)+'</div>';
+ h+='<div class="grid2"><div class="field"><label>起始日期</label><input id="ex-from" type="date" value="'+esc(f.from)+'" onchange="refreshExportPreview()"></div><div class="field"><label>结束日期</label><input id="ex-to" type="date" value="'+esc(f.to)+'" onchange="refreshExportPreview()"></div></div>';
+ h+='<div class="grid2"><div class="field"><label>数量上限（留空=全部）</label><input id="ex-limit" type="number" min="1" placeholder="如 50" value="'+esc(f.limit)+'" onchange="refreshExportPreview()"></div>'+sel('ex-sort','排序',[['old','最早优先'],['new','最新优先'],['module','按模块'],['qno','按来源+题号']],f.sort)+'</div>';
+ h+='<div id="ex-preview"></div>';
+ h+='<div class="grid2" style="margin-top:10px"><button class="btn primary" data-act="export-excel">导出 Excel</button><button class="btn" data-act="export-pdf" data-v="practice">PDF 刷题版</button></div>';
+ h+='<button class="btn wide" data-act="export-pdf" data-v="review" style="margin-top:8px">PDF 复盘版（带答案解析错因）</button>';
+ h+='<button class="btn wide" data-act="sheet-close" style="margin-top:8px">关闭</button>';
+ showSheet(h);refreshExportPreview();
+}
+function readExportForm(){
+ var g=function(id){var e=document.getElementById(id);return e?e.value:''};
+ UI.exportForm={module:g('ex-module'),subModule:g('ex-sub'),note:g('ex-note'),cat:g('ex-cat'),mastery:g('ex-mastery'),source:g('ex-source'),from:g('ex-from'),to:g('ex-to'),limit:g('ex-limit'),sort:g('ex-sort')};
+ return UI.exportForm;
+}
+function refreshExportPreview(){
+ var f=readExportForm(),list=filteredExport(f),box=document.getElementById('ex-preview');if(!box)return;
+ var h='<div class="small" style="color:var(--teal);font-weight:600;margin:6px 0">命中 '+list.length+' 道错题'+(parseInt(f.limit,10)>0&&list.length>=parseInt(f.limit,10)?'（已按上限截取）':'')+'</div>';
+ if(!list.length)h+='<div class="tiny muted">没有符合条件的错题，换个条件试试。</div>';
+ else{
+  h+='<div class="tiny muted" style="margin-bottom:4px">预览前 '+Math.min(5,list.length)+' 题：</div>';
+  list.slice(0,5).forEach(function(m,i){
+   var rs=reasonsOf(m),r0=rs[0]||{};
+   h+='<div style="border-left:2px solid var(--teal);padding:4px 0 4px 8px;margin-bottom:5px;font-size:12px;line-height:1.5"><b>'+(i+1)+'. '+esc(m.module||'未分模块')+(m.subModule?' · '+esc(m.subModule):'')+(m.qNo?' 第'+esc(m.qNo)+'题':'')+'</b><div class="tiny muted">'+esc(sourceOfMistake(m))+(r0.reasonCode?' · '+esc(r0.reasonCode):'')+' · '+esc(masteryOf(m))+'</div><div class="tiny" style="color:var(--muted2)">'+esc(String(m.content||m.sourceDetail||'（图片题，见题目截图）').slice(0,44))+'</div></div>';
+  });
+ }
+ box.innerHTML=h;
+}
+function saveBlob(blob,name){var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(function(){URL.revokeObjectURL(a.href)},1000)}
+function exportExcelCSV(){
+ var f=readExportForm(),list=filteredExport(f);
+ if(!list.length){toast('没有符合条件的错题');return}
+ loadVendor('xlsx.full.min.js',function(){return !!(window.XLSX&&XLSX.utils)}).then(function(){
+  var wb=XLSX.utils.book_new(),groups={};
+  list.forEach(function(m){var k=(m.module||'未分模块').slice(0,28).replace(/[\\\/\?\*\[\]:]/g,'_');(groups[k]=groups[k]||[]).push(m)});
+  var head=['题号','模块','细分模块','来源','来源位置','题目内容','答案解析','错因分类','错因代码','错因细分','改正方法','具体做法','知识点','掌握状态','复习次数','录入日期'];
+  Object.keys(groups).forEach(function(k){
+   var rows=[head];
+   groups[k].forEach(function(m){
+    var rs=reasonsOf(m),r0=rs[0]||{};
+    rows.push([m.qNo||'',m.module||'',m.subModule||'',sourceOfMistake(m),m.sourceDetail||'',m.content||'',m.answer||'',shortCat(r0.category),r0.reasonCode||'',r0.reasonDetail||'',r0.fixMethod||'',r0.concrete||'',exportTerms(m).join('、'),masteryOf(m),num((m.srs||{}).reps)||0,cnTime(m.createdAt).slice(0,10)]);
+   });
+   var ws=XLSX.utils.aoa_to_sheet(rows);
+   ws['!cols']=[{wch:7},{wch:12},{wch:11},{wch:22},{wch:12},{wch:40},{wch:40},{wch:20},{wch:9},{wch:28},{wch:34},{wch:24},{wch:22},{wch:10},{wch:9},{wch:12}];
+   XLSX.utils.book_append_sheet(wb,ws,k);
+  });
+  XLSX.writeFile(wb,'错题导出-'+today()+'.xlsx');
+  toast('已导出 '+list.length+' 道 / '+Object.keys(groups).length+' 个 Sheet');
+ }).catch(function(e){toast('Excel 导出失败：'+e.message)});
+}
+function exportPDF(mode){
+ var f=readExportForm(),list=filteredExport(f);
+ if(!list.length){toast('没有符合条件的错题');return}
+ loadVendor('jspdf.umd.min.js',function(){return !!(window.jspdf&&window.jspdf.jsPDF)}).then(function(){
+  toast('正在生成 PDF，题多时稍候…');
+  return Promise.all(list.map(function(m){
+   return Promise.all([
+    m.imgId?idbGet(m.imgId).catch(function(){return null}):Promise.resolve(null),
+    (mode==='review'&&m.answerImgId)?idbGet(m.answerImgId).catch(function(){return null}):Promise.resolve(null)
+   ]).then(function(r){return{q:r[0],a:r[1]}});
+  })).then(function(imgs){buildMistakePDF(list,imgs,mode)});
+ }).catch(function(e){toast('PDF 导出失败：'+e.message)});
+}
+function loadImage(src){return new Promise(function(res){var im=new Image();im.onload=function(){res(im)};im.onerror=function(){res(null)};im.src=src})}
+function buildMistakePDF(list,imgs,mode){
+ var jsPDF=window.jspdf.jsPDF;
+ var doc=new jsPDF({unit:'mm',format:'a4',compress:true});
+ var PW=210,PH=297,ML=22,MR=12,MT=14,MB=14,CW=PW-ML-MR,CH=PH-MT-MB;
+ var PX=3.78; // px per mm ≈ 96dpi
+ var cw=Math.round(CW*PX),pad=Math.round(5*PX);
+ var title=mode==='practice'?'错题刷题版':'错题复盘版';
+ function wrap(ctx,text,maxW){
+  var out=[],para=String(text||'').replace(/\r/g,'').split('\n');
+  para.forEach(function(p){
+   var line='';
+   for(var i=0;i<p.length;i++){
+    var ch=p[i],test=line+ch;
+    if(ctx.measureText(test).width>maxW&&line){out.push(line);line=ch}
+    else line=test;
+   }
+   out.push(line);
+  });
+  return out;
+ }
+ function drawBlock(ctx,x,y,label,text,font,color,maxW,lh){
+  ctx.font=font;ctx.fillStyle=color;
+  if(label){ctx.fillText(label,x,y);y+=lh}
+  var lines=wrap(ctx,text,maxW);
+  lines.forEach(function(l){ctx.fillText(l,x,y);y+=lh});
+  return y;
+ }
+ function pageHeader(ctx,idx){
+  ctx.fillStyle='#0F6E56';ctx.font='bold '+Math.round(5*PX)+'px sans-serif';
+  ctx.fillText(title+' · '+today(),pad,Math.round(9*PX));
+  ctx.fillStyle='#888';ctx.font=Math.round(3.2*PX)+'px sans-serif';
+  ctx.fillText('第 '+idx+' 页',cw-pad-Math.round(16*PX),Math.round(9*PX));
+  ctx.strokeStyle='#DDE7E2';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(pad,Math.round(11*PX));ctx.lineTo(cw-pad,Math.round(11*PX));ctx.stroke();
+ }
+ var pageNo=1,cur=null,ctx=null,y=0;
+ function newPage(){
+  if(cur)flushPage(cur);
+  cur=document.createElement('canvas');cur.width=cw;cur.height=Math.round(CH*PX);
+  ctx=cur.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,cur.width,cur.height);
+  pageHeader(ctx,pageNo);y=Math.round(15*PX);
+ }
+ function flushPage(canvas){
+  doc.addImage(canvas.toDataURL('image/jpeg',0.9),'JPEG',ML,MT,CW,CH);
+ }
+ newPage();
+ function renderOne(m,i){
+  var imgs2=imgs[i]||{};
+  return Promise.all([imgs2.q?loadImage(imgs2.q):Promise.resolve(null),imgs2.a?loadImage(imgs2.a):Promise.resolve(null)]).then(function(r){drawOne(m,i,r)});
+ }
+ function drawOne(m,i,r){
+  var est=Math.round(70*PX); // 每块预留
+  if(y+est>cur.height-pad){pageNo++;newPage()}
+  var startY=y;
+  ctx.fillStyle='#0F6E56';ctx.font='bold '+Math.round(4*PX)+'px sans-serif';
+  ctx.fillText((i+1)+'. '+(m.module||'未分模块')+(m.subModule?' · '+m.subModule:'')+(m.qNo?'　第'+m.qNo+'题':''),pad,y);y+=Math.round(7*PX);
+  ctx.fillStyle='#888';ctx.font=Math.round(3*PX)+'px sans-serif';
+  ctx.fillText(sourceOfMistake(m)+(m.sourceDetail?' · '+m.sourceDetail:''),pad,y);y+=Math.round(6*PX);
+  if(r.q){
+   var maxW=cw-2*pad,sc=Math.min(1,maxW/r.q.width),ih=r.q.height*sc;
+   if(ih>Math.round(90*PX)){ih=Math.round(90*PX);sc=ih/r.q.height}
+   if(y+ih>cur.height-pad){pageNo++;newPage();y=Math.round(15*PX)}
+   ctx.drawImage(r.q,pad,y,r.q.width*sc,ih);y+=ih+Math.round(3*PX);
+  }
+  if(m.content){
+   ctx.font=Math.round(3.5*PX)+'px sans-serif';
+   var lines=wrap(ctx,m.content,cw-2*pad);
+   var need=lines.length*Math.round(5.4*PX);
+   if(y+need>cur.height-pad){pageNo++;newPage();y=Math.round(15*PX)}
+   y=drawBlock(ctx,pad,y,'',m.content,Math.round(3.5*PX)+'px sans-serif','#222',cw-2*pad,Math.round(5.4*PX));
+  }
+  y+=Math.round(2*PX);
+  if(mode==='practice'){
+   ctx.strokeStyle='#C8D5CF';ctx.lineWidth=1;
+   for(var g=0;g<4;g++){ctx.beginPath();ctx.moveTo(pad,y+g*Math.round(8*PX));ctx.lineTo(cw-pad,y+g*Math.round(8*PX));ctx.stroke()}
+   y+=Math.round(34*PX);
+  }else{
+   var r0=reasonsOf(m)[0]||{};
+   if(m.answer)y=drawBlock(ctx,pad,y,'答案：',m.answer,Math.round(3.4*PX)+'px sans-serif','#185FA5',cw-2*pad,Math.round(5.2*PX));
+   if(r.a){
+    var mw=cw-2*pad,sc2=Math.min(1,mw/r.a.width),ih2=r.a.height*sc2;
+    if(ih2>Math.round(75*PX)){ih2=Math.round(75*PX);sc2=ih2/r.a.height}
+    if(y+ih2>cur.height-pad){pageNo++;newPage();y=Math.round(15*PX)}
+    ctx.drawImage(r.a,pad,y,r.a.width*sc2,ih2);y+=ih2+Math.round(2*PX);
+   }
+   if(r0.category||r0.reasonCode)y=drawBlock(ctx,pad,y,'错因：',shortCat(r0.category)+(r0.reasonCode?' · '+r0.reasonCode:'')+(r0.reasonDetail?' · '+r0.reasonDetail:''),Math.round(3.2*PX)+'px sans-serif','#B5451B',cw-2*pad,Math.round(5*PX));
+   if(r0.fixMethod)y=drawBlock(ctx,pad,y,'改正：',r0.fixMethod,Math.round(3.2*PX)+'px sans-serif','#0F6E56',cw-2*pad,Math.round(5*PX));
+   var terms=exportTerms(m);
+   if(terms.length)y=drawBlock(ctx,pad,y,'知识点：',terms.join('、'),Math.round(3.1*PX)+'px sans-serif','#666',cw-2*pad,Math.round(4.8*PX));
+  }
+  ctx.strokeStyle='#EBF0ED';ctx.beginPath();ctx.moveTo(pad,y+Math.round(3*PX));ctx.lineTo(cw-pad,y+Math.round(3*PX));ctx.stroke();
+  y+=Math.round(9*PX);
+ }
+ var chain=Promise.resolve();
+ list.forEach(function(m,i){chain=chain.then(function(){return renderOne(m,i)})});
+ return chain.then(function(){flushPage(cur);doc.save(title+'-'+today()+'.pdf');toast('已导出 '+list.length+' 道 · '+pageNo+' 页')});
+}
 
 function savePaper(){
  var name=document.getElementById('f-name').value.trim(),date=document.getElementById('f-date').value,score=num(document.getElementById('f-score').value);
@@ -2393,6 +2612,9 @@ else if(a==='new-mistake'){UI.newImg='';mistakeForm(null)}
   if(wn){UI.noteFilter='词卡';UI.wordGroup='全部组';UI.noteJump=v;renderNotes()}
   else toast('词库里还没有「'+v+'」');
  }
+ else if(a==='export-sheet'){exportSheet()}
+ else if(a==='export-excel'){exportExcelCSV()}
+ else if(a==='export-pdf'){exportPDF(v)}
  else if(a==='word-import-sheet'){wordImportSheet()}
  else if(a==='word-import-builtin'){importBuiltinWords()}
  else if(a==='word-import-paste'){var wt=document.getElementById('word-import-text'),wo=document.getElementById('word-overwrite');applyWordImport(wt?wt.value:'',!!(wo&&wo.checked))}
