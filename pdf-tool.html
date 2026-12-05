@@ -256,22 +256,87 @@ function noteOptions(){return '<option value="">＋添加知识点…</option>'+
 function normTerm(t){return String(t==null?'':t).trim().replace(/[：:。.\s]+$/g,'').replace(/\s+/g,' ')}
 function findNote(t){var k=normTerm(t);if(!k)return null;for(var i=0;i<S.notes.length;i++){var x=S.notes[i],term=typeof x==='string'?x:x.term;if(normTerm(term)===k)return x}return null}
 function noteVal(v){return Array.isArray(v)?v.join('、'):(v==null?'':String(v))}
+/* 按模块给「关联知识点」不同的填写字段：言语=释义例句，数量=题型公式方法，资料=公式速算，判断=考点判定，常识/政治=考点记忆。t: text 单行 / area 多行 / list 顿号分隔 */
+var NOTE_SCHEMA={
+ '言语理解':[
+  {k:'meaning',l:'释义',t:'area',ph:'这个词 / 考点是什么意思'},
+  {k:'example',l:'例句',t:'area',ph:'保留原题语境最好'},
+  {k:'nuance',l:'侧重辨析',t:'area',ph:'和近义词的区别'},
+  {k:'collocations',l:'常见搭配',t:'list',ph:'顿号分隔'},
+  {k:'confusables',l:'易混词',t:'list',ph:'顿号分隔'},
+  {k:'tone',l:'感情色彩',t:'text',ph:'褒义 / 贬义 / 中性'},
+  {k:'context',l:'适用语境',t:'area',ph:'什么场景用'},
+  {k:'method',l:'答题方法',t:'area',ph:'逻辑填空看呼应/搭配；片段阅读抓行文脉络、主题句'}
+ ],
+ '数量':[
+  {k:'qtype',l:'题型',t:'text',ph:'如 工程问题 / 排列组合 / 概率'},
+  {k:'formula',l:'核心公式',t:'area',ph:'如 C(n,m)=n!/(m!×(n−m)!)'},
+  {k:'method',l:'解题思路',t:'area',ph:'第一步设总量，第二步求效率…'},
+  {k:'tips',l:'技巧结论',t:'area',ph:'奇偶性、整除特性、代入排除等'},
+  {k:'pitfall',l:'易错点',t:'area',ph:'如 4 天完成是时间不是效率'},
+  {k:'example',l:'典型例题',t:'area',ph:'题干要点 + 列式 + 答案'}
+ ],
+ '资料分析':[
+  {k:'formula',l:'核心公式',t:'area',ph:'如 增长率=(现期−基期)/基期'},
+  {k:'condition',l:'适用条件',t:'area',ph:'什么时候用这个公式'},
+  {k:'tips',l:'速算技巧',t:'area',ph:'截位直除、特征数字、化除为乘'},
+  {k:'pitfall',l:'易错点',t:'area',ph:'如 百分点 vs 百分比'},
+  {k:'example',l:'典型例题',t:'area',ph:'题干要点 + 列式 + 答案'}
+ ],
+ '判断推理':[
+  {k:'qtype',l:'考点',t:'text',ph:'如 图形推理 / 定义判断 / 逻辑判断'},
+  {k:'rule',l:'判定规则',t:'area',ph:'怎么认出这个考点、判定依据'},
+  {k:'method',l:'解题方法',t:'area',ph:'具体步骤 / 口诀'},
+  {k:'pitfall',l:'易错点',t:'area',ph:'容易踩的坑'},
+  {k:'example',l:'典型例题',t:'area',ph:'题干要点 + 推理过程 + 答案'}
+ ],
+ '常识':[
+  {k:'point',l:'考点内容',t:'area',ph:'这个知识点讲的是什么'},
+  {k:'memory',l:'记忆要点',t:'area',ph:'关键词 / 口诀 / 数字'},
+  {k:'confusables',l:'易混点',t:'list',ph:'顿号分隔'},
+  {k:'source',l:'出处 / 时间',t:'text',ph:'文件、会议或年份'}
+ ],
+ '政治理论':[
+  {k:'point',l:'考点内容',t:'area',ph:'核心表述是什么'},
+  {k:'memory',l:'记忆要点',t:'area',ph:'关键词 / 金句 / 口诀'},
+  {k:'source',l:'出处 / 文件',t:'text',ph:'如 二十大报告'},
+  {k:'confusables',l:'易混点',t:'list',ph:'顿号分隔'}
+ ],
+ '_default':[
+  {k:'meaning',l:'释义 / 摘要',t:'area',ph:'这个知识点是什么'},
+  {k:'example',l:'例句 / 例子',t:'area',ph:'原题语境最好'},
+  {k:'point',l:'关键要点',t:'area',ph:'分条写'},
+  {k:'pitfall',l:'易错点',t:'area',ph:'容易踩的坑'}
+ ]
+};
+var NOTE_EXTRA={k:'note',l:'自由补充',t:'area',ph:'其他想记的都写这里，不限长度'};
+function noteSchema(n){
+ var o=typeof n==='string'?{term:n}:n||{},mod=String(o.module||'');
+ if(NOTE_SCHEMA[mod])return NOTE_SCHEMA[mod];
+ var sub=String(o.subModule||'');
+ if(/逻辑填空|片段阅读|词语|成语|阅读/.test(sub))return NOTE_SCHEMA['言语理解'];
+ if(/图形推理|定义判断|类比推理|逻辑判断|一拖五/.test(sub))return NOTE_SCHEMA['判断推理'];
+ return NOTE_SCHEMA['_default'];
+}
 function noteDetailHTML(n){
  var o=typeof n==='string'?{term:n}:n;
- if(!o)return '<div class="muted" style="font-size:12px">资料库里还没有这条词条。点右上角「编辑」可直接在这里补释义 / 例句，保存后存进本机资料库。</div>';
- var rows=[];function row(lb,k){var v=noteVal(o[k]);if(v)rows.push('<div class="ndr"><span>'+esc(lb)+'</span><div>'+esc(v)+'</div></div>')}
- row('所属模块','module');row('释义','meaning');row('摘要','summary');row('例句','example');row('侧重辨析','nuance');row('常见搭配','collocations');row('适用语境','context');row('易混词','confusables');row('感情色彩','tone');row('分组','group');row('分类','category');row('考点日期','eventDate');row('周次','week');row('关键词','keywords');row('考频','frequency');row('详情','detail');
- if(!rows.length)return '<div class="muted" style="font-size:12px">这条知识点只有词条名。点右上角「编辑」可直接在这里补释义 / 例句。</div>';
+ if(!o)return '<div class="muted" style="font-size:12px">还没填内容。点右上角「✎ 填写」直接在这里补，保存后存进本机资料库，导框选包时一起带回手机。</div>';
+ var rows=[];
+ function row(lb,k){var v=noteVal(o[k]);if(v)rows.push('<div class="ndr"><span>'+esc(lb)+'</span><div>'+esc(v)+'</div></div>')}
+ row('所属模块','module');
+ noteSchema(o).concat([NOTE_EXTRA]).forEach(function(f){row(f.l,f.k)});
+ if(!rows.length)return '<div class="muted" style="font-size:12px">这条知识点只有词条名。点右上角「✎ 填写」补内容。</div>';
  return '<div class="notedetail">'+rows.join('')+'</div>';
 }
 function noteEditHTML(n,i){
  var o=(typeof n==='string'?{term:n}:n)||{};
- function f(lb,k,ta){var v=noteVal(o[k]);return '<div class="field" style="margin-top:5px"><label>'+esc(lb)+'</label>'+(ta?'<textarea class="ta" id="ne-'+k+'-'+i+'" style="min-height:40px">'+esc(v)+'</textarea>':'<input id="ne-'+k+'-'+i+'" value="'+esc(v)+'">')+'</div>'}
- return '<div class="notedetail">'
-  +f('词条名','term')+f('所属模块','module')
-  +f('释义 / 摘要','meaning',true)+f('例句','example',true)+f('侧重辨析','nuance',true)
-  +f('常见搭配（顿号分隔）','collocations',true)+f('易混词（顿号分隔）','confusables',true)+f('适用语境','context',true)
-  +'<div class="row" style="margin-top:8px"><button class="sm primary" onclick="saveNoteEdit('+i+')">保存修改</button><button class="sm" onclick="toggleNoteEdit('+i+')">取消</button><span class="small muted">改完会存到本机资料库，下次导出资料库带回手机</span></div></div>';
+ function f(lb,k,ph,ta){var v=noteVal(o[k]);return '<div class="field" style="margin-top:6px"><label>'+esc(lb)+'</label>'+(ta?'<textarea class="ta" id="ne-'+k+'-'+i+'" style="min-height:46px" placeholder="'+esc(ph||'')+'">'+esc(v)+'</textarea>':'<input id="ne-'+k+'-'+i+'" value="'+esc(v)+'" placeholder="'+esc(ph||'')+'">')+'</div>'}
+ var fields=noteSchema(o).concat([NOTE_EXTRA]);
+ var h='<div class="notedetail"><div class="grid2" style="gap:6px">'+f('词条名','term','')+f('所属模块','module','')+'</div>';
+ h+='<div class="small muted" style="margin:8px 0 2px">按「'+esc(o.module||'其他')+'」模块给出的填写项（换模块后保存会重新按新模块显示）</div>';
+ fields.forEach(function(fd){h+=f(fd.l,fd.k,fd.ph,fd.t!=='text')});
+ h+='<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px"><button class="sm primary" onclick="saveNoteEdit('+i+')">保存</button><button class="sm" onclick="toggleNoteEdit('+i+')">取消</button><span class="small muted">保存到本机，导框选包时一起带回手机</span></div></div>';
+ return h;
 }
 function toggleNoteEdit(i){
  var open=S.noteOpen&&S.noteOpen[i];if(!open)return;
@@ -284,7 +349,9 @@ function saveNoteEdit(i){
  if(typeof n==='string'){var at=S.notes.indexOf(open);if(at>=0)S.notes[at]=n={term:open}}
  function val(k){var el=$('ne-'+k+'-'+i);return el?String(el.value||'').trim():''}
  function arr(v){return v?v.split(/[、,，;；\n]+/).map(function(x){return String(x).trim()}).filter(Boolean):[]}
- var old=n.term;n.term=val('term')||old;n.module=val('module');n.meaning=val('meaning');n.example=val('example');n.nuance=val('nuance');n.collocations=arr(val('collocations'));n.confusables=arr(val('confusables'));n.context=val('context');
+ var old=n.term;n.term=val('term')||old;n.module=val('module');
+ ['qtype','meaning','summary','example','nuance','context','tone','method','formula','tips','pitfall','condition','rule','point','memory','source','note'].forEach(function(k){var v=val(k);if(v)n[k]=v;else delete n[k]});
+ ['collocations','confusables'].forEach(function(k){var v=arr(val(k));if(v.length)n[k]=v;else delete n[k]});
  var it=S.items[i];if(it&&it.noteTerms){var j=it.noteTerms.indexOf(old);if(j>=0)it.noteTerms[j]=n.term}
  S.noteOpen[i]=n.term;S.noteEdit[i]=false;persistLibrary();refreshItemDOM(i);renderLibraryUI();
 }
@@ -545,7 +612,13 @@ function dropBox(i,w,id){
 function answerOptions(empty){return '<option value="">'+esc(empty)+'</option>'+allBoxes('a').map(function(ab,i){return '<option value="'+ab.id+'">答案第 '+ab.page+' 页 · 第 '+(i+1)+' 块</option>'}).join('')}
 function addNoteTerm(i,t){
  t=normTerm(t);if(!t||!S.items[i])return;
- var hit=findNote(t);if(hit)t=normTerm(typeof hit==='string'?hit:hit.term);
+ var hit=findNote(t);
+ if(hit)t=normTerm(typeof hit==='string'?hit:hit.term);
+ else{
+  var it=S.items[i],mod=it&&it.module?it.module:'';
+  S.notes.push({term:t,module:mod});persistLibrary();renderLibraryUI();
+  S.noteEdit[i]=true;
+ }
  var a=S.items[i].noteTerms||(S.items[i].noteTerms=[]);
  S.noteOpen[i]=t;
  if(a.indexOf(t)>=0){refreshItemDOM(i);return}
@@ -558,10 +631,11 @@ function shotsHTML(it,i){
  var ns=it.noteTerms||[],open=S.noteOpen&&S.noteOpen[i];
  var nchips=ns.map(function(t,j){return '<span class="fchip kt'+(open===t?' on':'')+'" title="点开看释义 / 例句" onclick="toggleNoteDetail('+i+','+j+')">'+esc(t)+' <b title="移除知识点" onclick="event.stopPropagation();dropNote('+i+','+j+')">×</b></span>'}).join('');
  var editing=S.noteEdit&&S.noteEdit[i];
- var detail=open?('<div style="margin-top:7px"><div class="row" style="justify-content:space-between"><div class="small" style="color:#0F6E56;font-weight:600">'+esc(open)+'</div><button class="sm" onclick="toggleNoteEdit('+i+')">'+(editing?'✕ 收起编辑':'✎ 编辑')+'</button></div>'+(editing?noteEditHTML(findNote(open),i):noteDetailHTML(findNote(open)))+'</div>'):'';
- var know='<div class="knowbox" style="margin:8px 0"><div class="small" style="color:#0F6E56;font-weight:600;margin-bottom:5px">关联知识点 <span class="muted" style="font-weight:400">· 点词条看详情，可多选</span></div>'+
+ var detail=open?('<div style="margin-top:7px"><div class="row" style="justify-content:space-between"><div class="small" style="color:#0F6E56;font-weight:600">'+esc(open)+'</div><button class="sm" onclick="toggleNoteEdit('+i+')">'+(editing?'✕ 收起':'✎ 填写')+'</button></div>'+(editing?noteEditHTML(findNote(open),i):noteDetailHTML(findNote(open)))+'</div>'):'';
+ var know='<div class="knowbox" style="margin:8px 0"><div class="small" style="color:#0F6E56;font-weight:600;margin-bottom:5px">关联知识点 <span class="muted" style="font-weight:400">· 点词条看内容，可多选</span></div>'+
   '<div class="boxline" style="min-height:26px">'+(ns.length?nchips:'<span class="muted" style="font-size:12px">还没关联知识点</span>')+'</div>'+
-  '<div class="row" style="margin-top:6px"><input id="know-in-'+i+'" list="noteList" placeholder="输入词条名，自动匹配资料库" style="flex:1" onkeydown="if(event.key===\'Enter\'){event.preventDefault();addNoteInput('+i+')}"><button class="sm" onclick="addNoteInput('+i+')">＋ 添加</button></div>'+
+  '<div class="row" style="margin-top:6px"><input id="know-in-'+i+'" list="noteList" placeholder="输入词条：有就带出内容，没有就新建" style="flex:1" onkeydown="if(event.key===\'Enter\'){event.preventDefault();addNoteInput('+i+')}"><button class="sm" onclick="addNoteInput('+i+')">＋ 添加</button></div>'+
+  '<div class="small muted" style="margin-top:5px;line-height:1.5">不用先去手机导资料：输入词条回车即新建，点「✎ 填写」按本题模块（言语/数量/资料等）填公式、方法或释义；已有词条会带出内容。导框选包时一起带回手机。</div>'+
   (S.notes.length?'<div class="row" style="margin-top:6px"><select style="flex:1;padding:4px 7px" onchange="addNoteTerm('+i+',this.value);this.value=\'\'">'+noteOptions()+'</select></div>':'')+detail+'</div>';
  return '<div class="shots">'+boxChips('q',it,i)+boxChips('a',it,i)+'<div class="shotlabel">题目图</div><img class="bigthumb" src="'+(it.img||'')+'" alt="题目">'+(it.answerImg?'<div class="shotlabel">解析图（已拼接）</div><img class="bigthumb" src="'+it.answerImg+'" alt="解析">':'<div class="shotlabel muted">未连接解析图</div>')+know+'</div>';
 }
@@ -664,7 +738,7 @@ function renderItems(){
 }
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
 function clearBoxes(w){S[w+'Boxes']={};S[w+'Crops']={};setAppend(null);if(w==='q'){S.items=[];S.activeItem=0;renderItems()}else{S.items.forEach(function(it){it.aBoxes=[];it.answerId='';it.answerImg=''});renderItems()}setupBoxes(w);updateCount(w)}
-function exportPack(){S.items.forEach(function(it){syncPrimary(it)});var pack={app:'kaogong-workbench',version:1,createdAt:new Date().toISOString(),items:S.items};var blob=new Blob([JSON.stringify(pack)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='考公错题框选包.json';a.click();setTimeout(function(){URL.revokeObjectURL(a.href)},1000);alert('已导出 '+S.items.length+' 道错题，把 JSON 发到手机导入即可')}
+function exportPack(){S.items.forEach(function(it){syncPrimary(it)});var used={};S.items.forEach(function(it){(it.noteTerms||[]).forEach(function(t){used[normTerm(t)]=1})});var notes=S.notes.filter(function(n){return used[normTerm(typeof n==='string'?n:n.term)]}).map(function(n){return typeof n==='string'?{term:n}:n});var pack={app:'kaogong-workbench',version:2,createdAt:new Date().toISOString(),items:S.items,notes:notes};var blob=new Blob([JSON.stringify(pack)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='考公错题框选包.json';a.click();setTimeout(function(){URL.revokeObjectURL(a.href)},1000);alert('已导出 '+S.items.length+' 道错题、'+notes.length+' 个关联知识点，把 JSON 发到手机导入即可')}
 document.addEventListener('keydown',function(e){if(e.key==='Escape'&&$('ruleOverlay')&&$('ruleOverlay').style.display==='flex')closeRuleSheet()});
 function openRuleSheet(){renderRuleRows();$('ruleOverlay').style.display='flex'}
 function closeRuleSheet(){$('ruleOverlay').style.display='none'}
