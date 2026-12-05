@@ -31,7 +31,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .row{display:flex;gap:8px;align-items:center}
 .stage{position:relative;width:max-content;max-width:100%;margin:0 auto;line-height:0;background:#F1EFE8;border:1px solid #E8E8E2;border-radius:10px;overflow:visible;user-select:none;-webkit-user-select:none}
 .stage .pg{display:block;width:auto;height:auto;max-width:100%;max-height:100%;pointer-events:none;-webkit-user-drag:none;border-radius:9px}
-.stage .layer{position:absolute;left:0;top:0;width:100%;height:100%;cursor:crosshair;touch-action:none}
+.stage .layer{position:absolute;left:0;top:0;width:100%;height:100%;cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cpath d='M16 1v30M1 16h30' stroke='%23111' stroke-width='5'/%3E%3Cpath d='M16 1v30M1 16h30' stroke='%23fff' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='5' fill='none' stroke='%23E24B4A' stroke-width='2.5'/%3E%3C/svg%3E") 16 16,crosshair;touch-action:none}
 .stage .layer.appendon{outline:2px dashed #E59333;outline-offset:-4px}
 .box{position:absolute;border:2px solid #1D9E75;background:rgba(29,158,117,.07);border-radius:3px;line-height:1;pointer-events:auto;cursor:move}
 .box.cont{border-color:#378ADD;background:rgba(55,138,221,.08)}
@@ -74,6 +74,21 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .small{font-size:12px}.muted{color:#888780}
 @media(max-width:1150px){body{overflow:auto}.wrap{height:auto}.workbench{grid-template-columns:1fr 1fr}.workbench>.card>.stage{flex:none;display:block;overflow:visible}.stage .pg{max-height:calc(100vh - 275px)}.itemcard{grid-column:1/-1;max-height:70vh}#items{height:60vh}}
 @media(max-width:760px){.workbench{grid-template-columns:1fr}.grid4{grid-template-columns:1fr 1fr}}
+.zoomoverlay{position:fixed;inset:0;z-index:9999;background:#262624;display:flex;flex-direction:column}
+.zoombar{flex:0 0 auto;background:#fff;padding:8px 14px;display:flex;gap:8px;align-items:center;border-bottom:1px solid #E8E8E2;flex-wrap:wrap}
+.zoombar .sp{flex:1}
+.zoomviewport{flex:1;min-height:0;overflow:hidden;display:flex;align-items:center;justify-content:center;position:relative;touch-action:none;cursor:grab}
+.zoomviewport.grabbing{cursor:grabbing}
+.zoomviewport.selecting{cursor:default}
+.zoompan{position:relative;line-height:0;transform-origin:center center;will-change:transform}
+.zoompan .pg{display:block;width:auto;height:calc(100vh - 132px);max-width:none;max-height:none;border-radius:6px;box-shadow:0 8px 30px rgba(0,0,0,.35)}
+.zoompan .layer{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none}
+.zoompan .layer.zoomselect{pointer-events:auto}
+.zoompan .layer:not(.zoomselect) *{pointer-events:none}
+.zoompan .box{border-width:3px}
+.zoompan .box .rs{width:16px;height:16px;border-width:3px}
+.zoompan .box .num{font-size:15px;line-height:24px}
+.zoombadge{position:absolute;left:12px;bottom:12px;background:rgba(0,0,0,.6);color:#fff;padding:6px 10px;border-radius:8px;font-size:12px;line-height:1.5;pointer-events:none}
 </style>
 </head>
 <body>
@@ -95,8 +110,8 @@ button:disabled{opacity:.45;cursor:not-allowed}
 </div>
 
 <div class="workbench">
-<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px;"><b>题目 PDF</b><div class="row"><button onclick="pageStep('q',-1)">上一页</button><input id="qjump" type="number" min="1" value="1" title="输入页码回车跳转" style="width:62px" onchange="jumpPage('q',this.value)"><span id="qpage" class="small muted">/ — 页</span><button onclick="pageStep('q',1)">下一页</button></div></div><div class="stage"><img id="qimg" class="pg" alt="题目页"><div id="qlayer" class="layer"></div></div><div class="row" style="margin-top:8px;"><button onclick="clearBoxes('q')">清空题目框</button><span id="qcount" class="small muted">已框 0 块</span></div></div>
-<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px;"><b>答案 PDF</b><div class="row"><button onclick="pageStep('a',-1)">上一页</button><input id="ajump" type="number" min="1" value="1" title="输入页码回车跳转" style="width:62px" onchange="jumpPage('a',this.value)"><span id="apage" class="small muted">/ — 页</span><button onclick="pageStep('a',1)">下一页</button></div></div><div class="stage"><img id="aimg" class="pg" alt="答案页"><div id="alayer" class="layer"></div></div><div class="row" style="margin-top:8px;"><button onclick="clearBoxes('a')">清空答案框</button><span id="acount" class="small muted">已框 0 块</span></div></div>
+<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px;"><b>题目 PDF</b><div class="row"><button onclick="pageStep('q',-1)">上一页</button><input id="qjump" type="number" min="1" value="1" title="输入页码回车跳转" style="width:62px" onchange="jumpPage('q',this.value)"><span id="qpage" class="small muted">/ — 页</span><button onclick="pageStep('q',1)">下一页</button></div></div><div class="stage"><img id="qimg" class="pg" alt="题目页"><div id="qlayer" class="layer"></div></div><div class="row" style="margin-top:8px;"><button class="primary" onclick="openZoom('q')">⤢ 放大到满屏</button><button onclick="clearBoxes('q')">清空题目框</button><span id="qcount" class="small muted">已框 0 块</span></div></div>
+<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px;"><b>答案 PDF</b><div class="row"><button onclick="pageStep('a',-1)">上一页</button><input id="ajump" type="number" min="1" value="1" title="输入页码回车跳转" style="width:62px" onchange="jumpPage('a',this.value)"><span id="apage" class="small muted">/ — 页</span><button onclick="pageStep('a',1)">下一页</button></div></div><div class="stage"><img id="aimg" class="pg" alt="答案页"><div id="alayer" class="layer"></div></div><div class="row" style="margin-top:8px;"><button class="primary" onclick="openZoom('a')">⤢ 放大到满屏</button><button onclick="clearBoxes('a')">清空答案框</button><span id="acount" class="small muted">已框 0 块</span></div></div>
 <div class="card itemcard"><div class="row itemhead2" style="justify-content:space-between;"><b>错题条目</b><div class="row"><span id="itemCount" class="small muted">0 道</span><button id="genBtn" onclick="generateItems()">按当前框重建</button><button id="exportBtn" class="primary" onclick="exportPack()">导出框选包</button></div></div><div id="items"><div class="muted small">在题目 PDF 上拖拽框选，拖一道就出一道错题。跨页的题用条目里的「＋续框」补充。</div></div></div>
 </div>
 </div>
@@ -442,6 +457,81 @@ function clearBoxes(w){S[w+'Boxes']={};S[w+'Crops']={};setAppend(null);if(w==='q
 function exportPack(){S.items.forEach(function(it){syncPrimary(it)});var pack={app:'kaogong-workbench',version:1,createdAt:new Date().toISOString(),items:S.items};var blob=new Blob([JSON.stringify(pack)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='考公错题框选包.json';a.click();setTimeout(function(){URL.revokeObjectURL(a.href)},1000);alert('已导出 '+S.items.length+' 道错题，把 JSON 发到手机导入即可')}
 renderLibraryUI();
 window.S=S;
+var Z={w:null,stage:null,scale:1,dx:0,dy:0,panning:false,sx:0,sy:0,mode:'pan'};
+function zoomFit(){
+ if(!Z.w)return;var img=$(Z.w+'img');if(!img)return;
+ var h=window.innerHeight-$('zoomBar').getBoundingClientRect().height-20;
+ img.style.height=Math.max(240,h)+'px';img.style.maxHeight='none';img.style.width='auto';
+}
+function applyZoom(){
+ var pan=$('zoomPan');pan.style.transform='translate('+Z.dx+'px,'+Z.dy+'px) scale('+Z.scale+')';
+ $('zoomPct').textContent=Math.round(Z.scale*100)+'%';
+ $('zoomModeBtn').textContent=Z.mode==='pan'?'✋ 抓手 · 点切框选':'✎ 框选中 · 点切抓手';
+ ['q','a'].forEach(function(k){$(k+'layer').classList.toggle('zoomselect',Z.mode==='select')});
+ $('zoomViewport').classList.toggle('selecting',Z.mode==='select');
+}
+function updateZoomPage(){
+ if(!Z.w)return;$('zoomPage').textContent=$(Z.w+'page').textContent;$('zoomJump').value=$(Z.w+'jump').value;
+}
+function openZoom(w){
+ if(Z.w)closeZoom();
+ bindZoomEvents();
+ Z.w=w;Z.stage=$(w+'img').parentNode;
+ var pan=$('zoomPan');pan.appendChild($(w+'img'));pan.appendChild($(w+'layer'));
+ $('zoomOverlay').style.display='flex';
+ Z.scale=1;Z.dx=0;Z.dy=0;Z.mode='pan';zoomFit();applyZoom();updateZoomPage();
+ if(!S[w+'Doc'])$('zoomPage').textContent='请先上传 PDF';
+}
+function closeZoom(){
+ if(!Z.w)return;
+ var w=Z.w,img=$(w+'img'),layer=$(w+'layer');
+ img.style.height='';img.style.maxHeight='';img.style.width='';
+ Z.stage.appendChild(img);Z.stage.appendChild(layer);
+ $('zoomOverlay').style.display='none';Z.w=null;setupBoxes(w);
+}
+function zoomStep(d){if(!Z.w)return;pageStep(Z.w,d);setTimeout(updateZoomPage,350)}
+function zoomJumpTo(n){if(!Z.w)return;jumpPage(Z.w,n);setTimeout(updateZoomPage,350)}
+function zoomScale(d){Z.scale=Math.max(.5,Math.min(5,Math.round((Z.scale+d)*100)/100));applyZoom()}
+function zoomReset(){Z.scale=1;Z.dx=0;Z.dy=0;applyZoom()}
+function zoomToggleMode(){Z.mode=Z.mode==='pan'?'select':'pan';applyZoom()}
+function bindZoomEvents(){
+ var vp=$('zoomViewport');if(!vp||vp._bound)return;vp._bound=true;
+ vp.addEventListener('pointerdown',function(e){
+  if(!Z.w||Z.mode!=='pan')return;
+  Z.panning=true;Z.sx=e.clientX-Z.dx;Z.sy=e.clientY-Z.dy;vp.classList.add('grabbing');
+  try{vp.setPointerCapture(e.pointerId)}catch(err){}
+ });
+ vp.addEventListener('pointermove',function(e){
+  if(!Z.panning)return;Z.dx=e.clientX-Z.sx;Z.dy=e.clientY-Z.sy;applyZoom();
+ });
+ function stop(){Z.panning=false;vp.classList.remove('grabbing')}
+ vp.addEventListener('pointerup',stop);vp.addEventListener('pointercancel',stop);
+ vp.addEventListener('wheel',function(e){e.preventDefault();zoomScale(e.deltaY<0?.15:-.15)},{passive:false});
+}
+window.addEventListener('resize',function(){if(Z.w)zoomFit()});
+document.addEventListener('keydown',function(e){
+ if(!Z.w)return;
+ if(e.key==='Escape')closeZoom();
+ if(e.key===' '&&e.target.tagName!=='INPUT'){e.preventDefault();zoomToggleMode()}
+});
 </script>
+<div id="zoomOverlay" class="zoomoverlay" style="display:none">
+<div id="zoomBar" class="zoombar">
+ <b id="zoomTitle">放大框选</b>
+ <button onclick="zoomStep(-1)">上一页</button>
+ <input id="zoomJump" type="number" min="1" value="1" style="width:62px" onchange="zoomJumpTo(this.value)">
+ <span id="zoomPage" class="small muted">/ —</span>
+ <button onclick="zoomStep(1)">下一页</button>
+ <span class="sp"></span>
+ <button id="zoomModeBtn" onclick="zoomToggleMode()">✋ 抓手 · 点切框选</button>
+ <button onclick="zoomScale(-.2)">−</button><span id="zoomPct" class="small muted" style="min-width:38px;text-align:center">100%</span><button onclick="zoomScale(.2)">＋</button>
+ <button onclick="zoomReset()">复位</button>
+ <button class="primary" onclick="closeZoom()">退出放大</button>
+</div>
+<div id="zoomViewport" class="zoomviewport">
+ <div id="zoomPan" class="zoompan"></div>
+ <div class="zoombadge">滚轮缩放 · 抓手拖动平移 · 切到「框选」后拖拽画框；已有框可拖动、拖四角改大小</div>
+</div>
+</div>
 </body>
 </html>
