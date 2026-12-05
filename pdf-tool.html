@@ -157,7 +157,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
 <div class="workbench">
 <div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px;"><b>题目 PDF</b><div class="row"><button onclick="pageStep('q',-1)">上一页</button><input id="qjump" type="number" min="1" value="1" title="输入页码回车跳转" style="width:62px" onchange="jumpPage('q',this.value)"><span id="qpage" class="small muted">/ — 页</span><button onclick="pageStep('q',1)">下一页</button></div></div><div class="stage"><img id="qimg" class="pg" alt="题目页"><div id="qlayer" class="layer"></div></div><div class="row" style="margin-top:8px;"><button class="primary" onclick="openZoom('q')">⤢ 放大到满屏</button><button id="qfit" onclick="toggleFit('q')" title="切换页面显示方式">↔ 撑满宽度</button><button onclick="clearBoxes('q')">清空题目框</button><span id="qcount" class="small muted">已框 0 块</span></div></div>
 <div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px;"><b>答案 PDF</b><div class="row"><button onclick="pageStep('a',-1)">上一页</button><input id="ajump" type="number" min="1" value="1" title="输入页码回车跳转" style="width:62px" onchange="jumpPage('a',this.value)"><span id="apage" class="small muted">/ — 页</span><button onclick="pageStep('a',1)">下一页</button></div></div><div class="stage"><img id="aimg" class="pg" alt="答案页"><div id="alayer" class="layer"></div></div><div class="row" style="margin-top:8px;"><button class="primary" onclick="openZoom('a')">⤢ 放大到满屏</button><button id="afit" onclick="toggleFit('a')" title="切换页面显示方式">↔ 撑满宽度</button><button onclick="clearBoxes('a')">清空答案框</button><span id="acount" class="small muted">已框 0 块</span></div></div>
-<div class="card itemcard"><div class="row itemhead2" style="justify-content:space-between;"><b>错题条目</b><div class="row"><span id="itemCount" class="small muted">0 道</span><button id="genBtn" onclick="generateItems()">按当前框重建</button><button id="exportBtn" class="primary" onclick="exportPack()">导出框选包</button></div></div><div id="items"><div class="muted small">在题目 PDF 上拖拽框选，拖一道就出一道错题。跨页的题用条目里的「＋续框」补充。</div></div></div>
+<div class="card itemcard"><div class="row itemhead2" style="justify-content:space-between;"><b>错题条目</b><div class="row"><span id="itemCount" class="small muted">0 道</span><button id="genBtn" onclick="generateItems()">按当前框重建</button><button id="exportBtn" class="primary" onclick="exportPack()">导出框选包</button><button id="resetBtn" class="danger" onclick="resetForNextModule()" title="导出后可一键清空全部条目和框选，按顶部新设的模块/来源重新开始">清空重来</button></div></div><div id="items"><div class="muted small">在题目 PDF 上拖拽框选，拖一道就出一道错题。跨页的题用条目里的「＋续框」补充。</div></div></div>
 </div>
 </div>
 
@@ -200,7 +200,9 @@ var FORMULA_SNIPPETS={
  frac:'设总量 = （分母的最小公倍数）\n甲:乙 = 3:4 → 甲 = 3份，乙 = 4份，总量 = 7份',
  prob:'【题型】排列组合 · 概率\n【识别】只选人不排顺序 → 用 C\n【列式】总数 = C(n,m)；有利 = ...\n【计算】所求概率 = 有利/总数 = ...\n【答案】\n【易错】',
  eng:'【题型】工程问题\n【设总量】设总量 = ...（时间的最小公倍数）\n【效率】甲 = 总量/时间；乙 = ...\n【列式】合作 = 总量/(甲效+乙效) = ...\n【答案】\n【易错】',
- eq:'设未知数为 x\n列式：... = ...\n解得：x = ...\n答：...'
+ eq:'设未知数为 x\n列式：... = ...\n解得：x = ...\n答：...',
+ gpos:'【图推·定位（刘一恒口诀）】\n元素相同 → 位置（平移/旋转/翻转）\n元素相似 → 样式（加减同异/黑白运算/遍历）\n元素不同 → 属性（对称/曲直/开闭）\n属性无果 → 数量（点/线/面/角/素）\n出现黑白块 → 先数个数：相等看位置/相邻比较/图形关系，不等看数量/部分数/黑白运算\n【本题特征】\n【定位考点】\n【规律】\n【答案】',
+ grev:'【图推·考点框架（3+3）】\n位置：平移(方向/步数/轨迹)、旋转(角度/顺逆)、翻转、相邻比较、标记作用\n样式：黑白运算、加减同异(求同/求异/相加)、遍历\n属性：对称性(轴/中心/方向/数量)、曲直性、开闭性\n数量：面、笔画(奇点0或2一笔画)、点(交点/切点)、线(直/曲/平行)、元素(种类/个数/换算)、角(直角)\n图形间关系：相离/相交/包含/重合/公共边/距离\n其他：黑白块、汉字数字字母、复合、空间类\n【本题用的考点】\n【易错】'
 };
 function insertFormula(btn,kind){
  var ta=btn.closest('.field')?btn.closest('.field').querySelector('textarea[data-f="answer"]'):null;
@@ -211,7 +213,7 @@ function insertFormula(btn,kind){
  var pos=(before+sep+t+tail).length;try{ta.setSelectionRange(pos,pos)}catch(err){}
  ta.dispatchEvent(new Event('change',{bubbles:true}));
 }
-function formulaBarHTML(){return '<div class="fbar">'+[['c','C(n,m)'],['a','A(n,m)'],['frac','分数比例'],['prob','概率模板'],['eng','工程模板'],['eq','方程模板']].map(function(x){return '<button type="button" title="插入'+esc(x[1])+'" onclick="insertFormula(this,\''+x[0]+'\')">'+esc(x[1])+'</button>'}).join('')+'</div>'}
+function formulaBarHTML(){return '<div class="fbar">'+[['c','C(n,m)'],['a','A(n,m)'],['frac','分数比例'],['prob','概率模板'],['eng','工程模板'],['eq','方程模板'],['gpos','图推·定位'],['grev','图推·考点']].map(function(x){return '<button type="button" title="插入'+esc(x[1])+'" onclick="insertFormula(this,\''+x[0]+'\')">'+esc(x[1])+'</button>'}).join('')+'</div>'}
 function subModuleName(mod,sub){
  var v=String(sub==null?'':sub).trim();if(!v)return '';
  var m=XC.find(function(x){return x.name===mod}),s=m&&(m.subs||[]).find(function(x){return x.name===v||x.key===v});
@@ -738,6 +740,13 @@ function renderItems(){
 }
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
 function clearBoxes(w){S[w+'Boxes']={};S[w+'Crops']={};setAppend(null);if(w==='q'){S.items=[];S.activeItem=0;renderItems()}else{S.items.forEach(function(it){it.aBoxes=[];it.answerId='';it.answerImg=''});renderItems()}setupBoxes(w);updateCount(w)}
+function resetForNextModule(){
+ var n=S.items.length;
+ if(!confirm('确定清空重来？\n\n将删除右边全部 '+n+' 道错题条目，以及左/右两份 PDF 上的所有框选。\n顶部已设的模块 / 细分 / 来源 / 首页标注会保留，可直接按新模块重新框选。\n\n如果还没导出这一批，请先点「导出框选包」！'))return;
+ S.items=[];S.qBoxes={};S.aBoxes={};S.qCrops={};S.aCrops={};S.activeItem=0;S.noteOpen={};S.noteEdit={};S.append=null;
+ setAppend(null);renderItems();setupBoxes('q');setupBoxes('a');updateCount('q');updateCount('a');
+ var eb=$('exportBtn');if(eb)eb.disabled=false;
+}
 function exportPack(){S.items.forEach(function(it){syncPrimary(it)});var used={};S.items.forEach(function(it){(it.noteTerms||[]).forEach(function(t){used[normTerm(t)]=1})});var notes=S.notes.filter(function(n){return used[normTerm(typeof n==='string'?n:n.term)]}).map(function(n){return typeof n==='string'?{term:n}:n});var pack={app:'kaogong-workbench',version:2,createdAt:new Date().toISOString(),items:S.items,notes:notes};var blob=new Blob([JSON.stringify(pack)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='考公错题框选包.json';a.click();setTimeout(function(){URL.revokeObjectURL(a.href)},1000);alert('已导出 '+S.items.length+' 道错题、'+notes.length+' 个关联知识点，把 JSON 发到手机导入即可')}
 document.addEventListener('keydown',function(e){if(e.key==='Escape'&&$('ruleOverlay')&&$('ruleOverlay').style.display==='flex')closeRuleSheet()});
 function openRuleSheet(){renderRuleRows();$('ruleOverlay').style.display='flex'}
