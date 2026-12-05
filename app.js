@@ -39,6 +39,22 @@ var DICT=[
  ['4.4','心态慌乱，紧张导致发挥失常','模考全真模拟，适应限时压力；遇到难题深呼吸，先跳过'],
  ['4.5','蒙题侥幸（蒙对 / 蒙错，本身无解题思路）','蒙题题目标记，复盘时弄懂考点，后续不再靠蒙']
 ];
+var FORMULA_SNIPPETS={
+ c:'C(n,m) = n! / (m! × (n−m)!)\n例：C(5,2) = 10 · 从 5 个选 2 个，不看顺序',
+ a:'A(n,m) = n! / (n−m)!\n例：A(5,2) = 20 · 从 5 个选 2 个并排顺序',
+ frac:'设总量 = （分母的最小公倍数）\n甲:乙 = 3:4 → 甲 = 3份，乙 = 4份，总量 = 7份',
+ prob:'【题型】排列组合 · 概率\n【识别】只选人不排顺序 → 用 C\n【列式】总数 = C(n,m)；有利 = ...\n【计算】所求概率 = 有利/总数 = ...\n【答案】\n【易错】',
+ eng:'【题型】工程问题\n【设总量】设总量 = ...（时间的最小公倍数）\n【效率】甲 = 总量/时间；乙 = ...\n【列式】合作 = 总量/(甲效+乙效) = ...\n【答案】\n【易错】',
+ eq:'设未知数为 x\n列式：... = ...\n解得：x = ...\n答：...'
+};
+function insertFormulaToAnswer(kind){
+ var ta=document.getElementById('m-answer');if(!ta)return;
+ var t=FORMULA_SNIPPETS[kind]||'',s=ta.selectionStart==null?ta.value.length:ta.selectionStart,e=ta.selectionEnd==null?s:ta.selectionEnd;
+ var before=ta.value.slice(0,s),after=ta.value.slice(e),sep=before&&!/\n$/.test(before)?'\n':'',tail=after&&!/\n$/.test(t)?'\n':'';
+ ta.value=before+sep+t+tail+after;ta.focus();
+ var pos=(before+sep+t+tail).length;try{ta.setSelectionRange(pos,pos)}catch(err){}
+}
+function formulaBarHTML(){return '<div class="row" style="flex-wrap:wrap;gap:5px;margin-top:5px">'+[['c','C(n,m)'],['a','A(n,m)'],['frac','分数比例'],['prob','概率模板'],['eng','工程模板'],['eq','方程模板']].map(function(x){return '<button class="btn sm" type="button" data-finsert="'+x[0]+'" style="width:auto;flex:0 0 auto;margin-bottom:0">'+x[1]+'</button>'}).join('')+'</div>'}
 var SOURCES=['国考','广东省考','陕西省考','模拟卷','其他'];
 var SRC_TYPES=['教材 / 习题册','APP 刷题','网课讲义','自由来源'];
 var ROUND_GAP=[1,3,7,15,30],ROUND_NAME=['第一轮','第二轮','第三轮','第四轮','第五轮'];
@@ -1952,7 +1968,7 @@ function mistakeForm(m){
  h+='<div class="grid2"><div class="field"><label>模块</label><select id="m-module">'+mods.map(function(x){return '<option '+(m&&m.module===x?'selected':'')+'>'+x+'</option>'}).join('')+'</select></div><div class="field"><label>子模块</label><select id="m-sub"><option value="">无</option>'+subNames(exam==='xingce',m?m.module:mods[0]).map(function(x){return '<option '+(m&&m.subModule===x?'selected':'')+'>'+x+'</option>'}).join('')+'</select></div></div>';
  h+='<div class="grid2"><div class="field"><label>题号</label><input id="m-qno" value="'+esc(m?m.qNo:'')+'" placeholder="如 23"></div><div class="field"><label>录入日期</label><input type="date" id="m-date" value="'+(m?m.baseDate:today())+'"></div></div>';
  h+='<div class="field"><label>题目内容 / 关键词（闪卡正面）</label><textarea id="m-content" style="min-height:50px">'+esc(m?m.content:'')+'</textarea></div>';
- h+='<div class="field"><label>答案 / 解析（闪卡背面，默认折叠）</label><textarea id="m-answer" style="min-height:58px" placeholder="写这道题的正确思路或答案">'+esc(m?(m.answer!=null?m.answer:m.reasonDetail||''):'')+'</textarea></div>';
+ h+='<div class="field"><label>答案 / 解析（闪卡背面，默认折叠）</label><textarea id="m-answer" style="min-height:58px" placeholder="写这道题的正确思路或答案">'+esc(m?(m.answer!=null?m.answer:m.reasonDetail||''):'')+'</textarea>'+formulaBarHTML()+'</div>';
  h+='<div class="field"><label>题目图片（可选）</label><input type="file" id="m-img" accept="image/*"><div id="m-img-preview">'+(m&&m.imgId?'<img class="thumb" data-img="'+m.imgId+'" alt="题目">':'')+'</div></div>';
  UI.editReasons=reasonsOf(m).map(function(r){return{category:r.category||'',reasonCode:r.reasonCode||'',reasonDetail:r.reasonDetail||'',fixMethod:r.fixMethod||'',concrete:r.concrete||''}});
  if(!UI.editReasons.length)UI.editReasons=[{category:CATS[0],reasonCode:defaultReasonFor(CATS[0]),reasonDetail:'',fixMethod:defaultFixFor(CATS[0]),concrete:''}];
@@ -1978,6 +1994,7 @@ function mistakeForm(m){
   Array.prototype.forEach.call(box.querySelectorAll('[data-rm]'),function(btn){btn.addEventListener('click',function(){UI.editReasons.splice(parseInt(btn.getAttribute('data-rm'),10),1);if(!UI.editReasons.length)UI.editReasons.push({category:CATS[0],reasonCode:defaultReasonFor(CATS[0]),reasonDetail:'',fixMethod:defaultFixFor(CATS[0]),concrete:''});renderReasonCards()})});
  }
  showSheet(h);loadThumbs();renderReasonCards();
+ Array.prototype.forEach.call(document.querySelectorAll('#sheet [data-finsert]'),function(btn){btn.addEventListener('click',function(){insertFormulaToAnswer(btn.getAttribute('data-finsert'))})});
  document.getElementById('m-add-reason').addEventListener('click',function(){var used=UI.editReasons.map(function(r){return r.category}),c=CATS.find(function(x){return used.indexOf(x)<0})||CATS[0];UI.editReasons.push({category:c,reasonCode:defaultReasonFor(c),reasonDetail:'',fixMethod:defaultFixFor(c),concrete:''});renderReasonCards()});
  var typeSel=document.getElementById('m-type'),modSel=document.getElementById('m-module'),subSel=document.getElementById('m-sub');
  function refreshMods(){var names=moduleNames(document.getElementById('m-exam').value==='xingce');modSel.innerHTML=names.map(function(n){return '<option>'+n+'</option>'}).join('');refreshSubs()}
