@@ -1009,6 +1009,58 @@ function renderAdd(){
 function realPapers(){return ST.papers.filter(function(p){return !p.draft})}
 function draftPapers(){return ST.papers.filter(function(p){return !!p.draft})}
 function filteredPapers(){return realPapers().filter(function(p){return p.type===UI.anaType&&(UI.source==='全部'||p.source===UI.source)}).sort(function(a,b){return a.date<b.date?-1:1})}
+var INTERVIEW_LINE={
+ '国考':{score:140,full:200},'陕西省考':{score:220,full:300}
+};
+function interviewLine(p){
+ var src=String((p&&p.source)||(UI.source!=='全部'?UI.source:'')||'');
+ var k=src.indexOf('陕西')>=0||src.indexOf('省考')>=0?'陕西省考':(src.indexOf('国考')>=0?'国考':'');
+ return k?{key:k,score:INTERVIEW_LINE[k].score,full:INTERVIEW_LINE[k].full}:null;
+}
+function trendCard(list){
+ var last=list[list.length-1],line=interviewLine(last),target=ST.settings.target||70;
+ var h='<div class="card"><div class="head"><h2>历次成绩</h2><button class="btn sm" data-act="ana-compare-sheet">纵向对比</button></div>';
+ if(line){
+  var cur=last&&last.score,scale=last&&last.type==='shenlun'?150:100;
+  var goal=line.score*scale/line.full,gap=cur!=null?cur-goal:null;
+  h+='<div class="note blue" style="margin-bottom:8px">进面参考线：'+esc(line.key)+' '+line.score+'/'+line.full+'（折算到本卷 '+Math.round(goal)+' 分）'+(gap!=null?' · 最近一次'+(gap>=0?'高':'低')+' '+Math.abs(Math.round(gap))+' 分':'')+'</div>';
+ }
+ h+=trendSVG(list,target);
+ if(line)h+='<div class="tiny muted" style="margin-top:6px">橙色虚线是自定义目标 '+target+' 分；进面线按来源自动切换，改目标分数去「我的」。</div>';
+ h+='</div>';return h;
+}
+function weakTaskCard(){
+ if(UI.anaType!=='xingce')return '';
+ var acc={},cnt={};
+ filteredPapers().forEach(function(p){if(!p.modules)return;XC.forEach(function(m){var d=p.modules[m.key];if(!d||d.total==null||d.correct==null)return;acc[m.key]=(acc[m.key]||0)+d.correct;cnt[m.key]=(cnt[m.key]||0)+d.total})});
+ var weak=XC.map(function(m){return{name:m.name,key:m.key,rate:pct(acc[m.key],cnt[m.key]),n:cnt[m.key]||0}}).filter(function(x){return x.rate!=null&&x.n>=10&&x.rate<.6}).sort(function(a,b){return a.rate-b.rate});
+ if(!weak.length)return '<div class="card"><h2 style="margin-bottom:6px">薄弱补强</h2><div class="tiny muted">暂无严重薄弱模块（累计 ≥10 题且正确率 &lt;60%）。多记几套卷就能自动识别。</div></div>';
+ var h='<div class="card"><h2 style="margin-bottom:6px">薄弱补强</h2><div class="tiny muted" style="margin-bottom:8px">累计 ≥10 题且正确率 &lt;60%，一键加入今日任务。</div>';
+ weak.forEach(function(x){h+='<div class="row" style="padding:5px 0;border-top:.5px solid var(--line)"><span class="grow small">'+esc(x.name)+' · '+fmtPct(x.rate)+'（'+Math.round(x.rate*x.n)+'/'+x.n+'）</span><button class="btn sm primary" data-act="weak-add" data-v="'+esc(x.name)+'">加入任务</button></div>'});
+ h+='</div>';return h;
+}
+function compareSheet(){
+ var list=filteredPapers();
+ if(list.length<2){toast('至少两套卷才能对比');return}
+ var opt=function(p,sel){return '<option value="'+p.id+'" '+(sel?'selected':'')+'>'+esc(p.name)+' · '+cnDate(p.date)+'</option>'};
+ showSheet('<h2>纵向对比</h2><div class="note" style="margin-bottom:10px">选两次模考，对比各模块正确率和用时变化。</div><div class="field"><label>第一次</label><select id="cmp-a">'+list.map(function(p,i){return opt(p,i===0)}).join('')+'</select></div><div class="field"><label>第二次</label><select id="cmp-b">'+list.map(function(p,i){return opt(p,i===list.length-1)}).join('')+'</select></div><button class="btn primary wide" data-act="cmp-run">开始对比</button>');
+}
+function compareRun(){
+ var a=getPaper(document.getElementById('cmp-a').value),b=getPaper(document.getElementById('cmp-b').value);
+ if(!a||!b){toast('选两套卷');return}
+ hideSheet();
+ var isX=a.type==='xingce',mods=isX?XC:SL;
+ var h='<h2>两次模考对比</h2><div class="tiny muted" style="margin-bottom:10px">'+esc(a.name)+'（'+cnDate(a.date)+'）→ '+esc(b.name)+'（'+cnDate(b.date)+'）</div><div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr><th style="text-align:left;padding:5px">模块</th><th>正确率</th><th>变化</th><th>用时</th></tr></thead><tbody>';
+ mods.forEach(function(m){
+  var da=isX?(a.modules&&a.modules[m.key]):(a.shenlun&&a.shenlun[m.key]),db=isX?(b.modules&&b.modules[m.key]):(b.shenlun&&b.shenlun[m.key]);
+  da=da||{};db=db||{};
+  var ra=isX?pct(da.correct,da.total):pct(da.score,da.full),rb=isX?pct(db.correct,db.total):pct(db.score,db.full);
+  var chg=(ra!=null&&rb!=null)?Math.round((rb-ra)*100):null,dc=(da.time!=null&&db.time!=null)?+(db.time-da.time).toFixed(1):null;
+  h+='<tr><td style="padding:5px;border-top:.5px solid var(--line)">'+esc(m.name)+'</td><td style="text-align:center;border-top:.5px solid var(--line)">'+fmtPct(ra)+' → '+fmtPct(rb)+'</td><td style="text-align:center;border-top:.5px solid var(--line);color:'+(chg==null?'var(--muted)':chg>0?'#0F6E56':chg<0?'#E24B4A':'var(--muted)')+'">'+(chg==null?'—':(chg>0?'+':'')+chg+'pt')+'</td><td style="text-align:center;border-top:.5px solid var(--line)">'+(da.time!=null?da.time:'—')+' → '+(db.time!=null?db.time:'—')+(dc!=null?' ('+(dc>0?'+':'')+dc+')':'')+'</td></tr>';
+ });
+ h+='</tbody></table></div><button class="btn wide" data-act="sheet-close" style="margin-top:10px">关闭</button>';
+ showSheet(h);
+}
 function matrixCard(){
  var subs=[],reasons=[],cells={};
  ST.mistakes.forEach(function(m){var sb=m.subModule||m.module||'未分模块';if(subs.indexOf(sb)<0)subs.push(sb);allReasonCodes(m).forEach(function(rc){if(reasons.indexOf(rc)<0)reasons.push(rc);cells[sb+'|'+rc]=(cells[sb+'|'+rc]||0)+1})});
@@ -1030,6 +1082,7 @@ function renderAnalysis(){
  h+='<div class="seg" style="margin-bottom:10px"><button class="'+(UI.anaType==='xingce'?'on':'')+'" data-act="ana-type" data-v="xingce">行测</button><button class="'+(UI.anaType==='shenlun'?'on':'')+'" data-act="ana-type" data-v="shenlun">申论</button></div>';
  h+='<div class="chips"><button class="chip '+(UI.source==='全部'?'on':'')+'" data-act="ana-src" data-v="全部">全部</button>'+SOURCES.map(function(s){return '<button class="chip '+(UI.source===s?'on':'')+'" data-act="ana-src" data-v="'+s+'">'+s+'</button>'}).join('')+'</div>';
  h+=matrixCard();
+ h+=weakTaskCard();
  if(!list.length){document.getElementById('page-analysis').innerHTML=h+'<div class="card"><div class="empty">这个筛选下还没有套卷</div></div>';return}
  h+='<div class="card"><label>选择套卷</label><select id="sel-paper">'+list.map(function(x){return '<option value="'+x.id+'" '+(p&&x.id===p.id?'selected':'')+'>'+esc(x.name)+' · '+cnDate(x.date)+'</option>'}).join('')+'</select></div>';
  if(p.type==='xingce'){
@@ -1054,7 +1107,7 @@ function renderAnalysis(){
   h+='</div>';
  }
  if(ST.mistakes.length){var cnt={};ST.mistakes.forEach(function(x){cnt[x.category||'未分类']=(cnt[x.category||'未分类']||0)+1});h+='<div class="card"><h2 style="margin-bottom:9px">错因分布 · 全部错题</h2>'+Object.keys(cnt).map(function(k){return '<div class="row" style="margin-bottom:5px"><span class="grow small">'+esc(k.replace(/（.*/,''))+'</span><span class="pill gray">'+cnt[k]+' 题</span></div>'}).join('')+'</div>'}
- h+='<div class="card"><div class="head"><h2>历次成绩</h2><button class="btn sm" data-act="edit-paper" data-id="'+p.id+'">编辑本套</button></div>'+trendSVG(list,ST.settings.target)+'</div>';
+ h+=trendCard(list);
  document.getElementById('page-analysis').innerHTML=h;
 }
 
@@ -1605,6 +1658,9 @@ else if(a==='schemes-sheet'){schemesSheet()}
  else if(a==='matrix-cell'){matrixCellSheet(el.getAttribute('data-s'),el.getAttribute('data-r'))}
  else if(a==='ana-src'){UI.source=v;UI.anaPaper='';renderAnalysis()}
  else if(a==='toggle-sub-ana'){UI.subAna[v]=!UI.subAna[v];renderAnalysis()}
+ else if(a==='weak-add'){addTasks(['补强 · '+v+'：专项 30 题 + 错题归因'])}
+ else if(a==='ana-compare-sheet'){compareSheet()}
+ else if(a==='cmp-run'){compareRun()}
  else if(a==='mistake-filter'){UI.mistakeFilter=v;renderMistakes()}
  else if(a==='pack-import'){packImportSheet()}
  else if(a==='pdf-import-sheet'){pdfImportSheet()}
