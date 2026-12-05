@@ -5,73 +5,87 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>考公工作台 · 电脑端 PDF 框选</title>
 <style>
-*{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:#F7F7F3;color:#2C2C2A;font-size:14px}
-header{background:#fff;border-bottom:1px solid #E8E8E2;padding:14px 22px;display:flex;justify-content:space-between;align-items:center}
+*{box-sizing:border-box}html,body{height:100%}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:#F7F7F3;color:#2C2C2A;font-size:14px;overflow:hidden}
+header{background:#fff;border-bottom:1px solid #E8E8E2;padding:13px 22px;display:flex;justify-content:space-between;align-items:center;flex:0 0 auto}
 h1{font-size:17px;margin:0;font-weight:600}header .small{color:#888780;font-size:12px}
-.wrap{max-width:1860px;margin:0 auto;padding:14px 18px}
-.workbench{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,.82fr);gap:12px;align-items:start}
+.wrap{max-width:1860px;margin:0 auto;padding:12px 18px 14px;height:calc(100vh - 50px);display:flex;flex-direction:column;min-height:0}
+.topcard{flex:0 0 auto;margin-bottom:12px}
+.workbench{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,.82fr);gap:12px;align-items:stretch;flex:1;min-height:0}
 .grid4{display:grid;grid-template-columns:1.2fr 1.2fr .8fr .6fr;gap:10px}
-@media(max-width:1150px){.workbench{grid-template-columns:1fr 1fr}.workbench .itemcard{grid-column:1/-1}}
-@media(max-width:760px){.workbench{grid-template-columns:1fr}}
-.card{background:#fff;border:1px solid #E8E8E2;border-radius:12px;padding:16px;margin-bottom:14px}
+.card{background:#fff;border:1px solid #E8E8E2;border-radius:12px;padding:14px;margin-bottom:14px}
+.workbench>.card{margin:0;min-height:0;display:flex;flex-direction:column}
+.workbench>.card>.stage{flex:1;min-height:0;display:flex;justify-content:center;align-items:flex-start;overflow:hidden}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 .grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px}
-.field{margin-bottom:10px}.field label{display:block;font-size:12px;color:#5F5E5A;margin-bottom:4px}
+.field{margin-bottom:8px}.field label{display:block;font-size:12px;color:#5F5E5A;margin-bottom:4px}
 input,select,textarea,button{font-family:inherit;font-size:13px}
 input,select,textarea{width:100%;border:1px solid #D3D1C7;border-radius:8px;padding:7px 9px;background:#fff;color:#2C2C2A}
 textarea{resize:vertical;min-height:52px;line-height:1.5}
 button{border:1px solid #D3D1C7;border-radius:8px;background:#fff;padding:7px 12px;cursor:pointer}
 button.primary{background:#1D9E75;border-color:#1D9E75;color:#fff}
+button.warn{background:#A64E13;border-color:#A64E13;color:#fff}
 button.danger{background:#FCEBEB;border-color:#F09595;color:#A32D2D}
 button.sm{padding:4px 9px;font-size:12px}
 button:disabled{opacity:.45;cursor:not-allowed}
 .row{display:flex;gap:8px;align-items:center}
 .stage{position:relative;width:max-content;max-width:100%;margin:0 auto;line-height:0;background:#F1EFE8;border:1px solid #E8E8E2;border-radius:10px;overflow:visible;user-select:none;-webkit-user-select:none}
-.stage .pg{display:block;width:auto;height:auto;max-width:100%;max-height:calc(100vh - 205px);pointer-events:none;-webkit-user-drag:none;border-radius:9px}
+.stage .pg{display:block;width:auto;height:auto;max-width:100%;max-height:100%;pointer-events:none;-webkit-user-drag:none;border-radius:9px}
 .stage .layer{position:absolute;left:0;top:0;width:100%;height:100%;cursor:crosshair;touch-action:none}
+.stage .layer.appendon{outline:2px dashed #E59333;outline-offset:-4px}
 .box{position:absolute;border:2px solid #1D9E75;background:rgba(29,158,117,.07);border-radius:3px;line-height:1;pointer-events:auto;cursor:move}
+.box.cont{border-color:#378ADD;background:rgba(55,138,221,.08)}
 .box .rs{position:absolute;width:11px;height:11px;background:#fff;border:2px solid #1D9E75;border-radius:3px;pointer-events:auto}
+.box.cont .rs{border-color:#378ADD}
 .box .rs.nw{left:-6px;top:-6px;cursor:nwse-resize}
 .box .rs.ne{right:-6px;top:-6px;cursor:nesw-resize}
 .box .rs.sw{left:-6px;bottom:-6px;cursor:nesw-resize}
 .box .rs.se{right:-6px;bottom:-6px;cursor:nwse-resize}
 .box .num{position:absolute;left:-2px;top:-19px;background:#1D9E75;color:#fff;font-size:12px;line-height:18px;padding:0 6px;border-radius:4px 4px 4px 0;pointer-events:auto}
+.box.cont .num{background:#378ADD}
 .box .del{position:absolute;right:-9px;top:-9px;width:18px;height:18px;background:#E24B4A;color:#fff;border-radius:50%;font-size:13px;line-height:18px;text-align:center;cursor:pointer;pointer-events:auto}
 .dragbox{position:absolute;border:2px dashed #1D9E75;background:rgba(29,158,117,.12);pointer-events:none}
-.tip{font-size:12px;color:#5F5E5A;background:#E6F1FB;border-radius:8px;padding:9px 11px;margin-bottom:12px;line-height:1.6}
+.tip{font-size:12px;color:#5F5E5A;background:#E6F1FB;border-radius:8px;padding:7px 11px;margin-bottom:10px;line-height:1.5}
+.appendbar{display:flex;gap:10px;align-items:center;justify-content:space-between;background:#FFF1E4;border:1px solid #F0C49B;color:#8A4B16;border-radius:8px;padding:7px 11px;margin-top:10px;font-size:12px}
+.itemcard{display:flex;flex-direction:column;overflow:hidden}
+.itemcard .itemhead2{flex:0 0 auto;margin-bottom:8px}
+#items{min-height:0;overflow-y:auto;overflow-x:hidden;padding-right:4px}
 .item{border:1px solid #E8E8E2;border-radius:10px;padding:12px;margin-bottom:12px;background:#fff}
-.itemhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+.itemhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
 .itemhead b{font-size:14px}
-.itembody{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
-.shots{flex-direction:row;flex-wrap:wrap;gap:12px}
-.shots>div{flex:1;min-width:140px}
-.bigthumb{max-height:170px}
-.iform .grid3,.iform .grid2{grid-template-columns:1fr 1fr}
-@media(max-width:1500px){.iform .grid3{grid-template-columns:1fr}}
+.itembody{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.boxline{display:flex;gap:6px;align-items:center;flex-wrap:wrap;background:#F7F7F3;border-radius:8px;padding:6px 8px;line-height:1.4}
+.fchip{background:#fff;border:1px solid #D3D1C7;border-radius:12px;padding:2px 7px;font-size:12px;color:#444}
+.fchip b{cursor:pointer;color:#A32D2D;margin-left:3px;font-weight:600}
 .shots{display:flex;flex-direction:column;gap:4px}
 .shotlabel{font-size:12px;color:#5F5E5A;margin-top:4px}
-.bigthumb{width:100%;max-height:260px;object-fit:contain;background:#F1EFE8;border-radius:8px;border:1px solid #E8E8E2}
+.bigthumb{width:100%;max-height:230px;object-fit:contain;background:#F1EFE8;border-radius:8px;border:1px solid #E8E8E2}
+.iform .grid3,.iform .grid2{grid-template-columns:1fr 1fr}
+@media(max-width:1500px){.iform .grid3{grid-template-columns:1fr}}
 .ta{min-height:52px}
 .small{font-size:12px}.muted{color:#888780}
+@media(max-width:1150px){body{overflow:auto}.wrap{height:auto}.workbench{grid-template-columns:1fr 1fr}.workbench>.card>.stage{flex:none;display:block;overflow:visible}.stage .pg{max-height:calc(100vh - 275px)}.itemcard{grid-column:1/-1;max-height:70vh}#items{height:60vh}}
+@media(max-width:760px){.workbench{grid-template-columns:1fr}.grid4{grid-template-columns:1fr 1fr}}
 </style>
 </head>
 <body>
-<header><h1>考公工作台 · 电脑端 PDF 框选</h1><span class="small">拖一个矩形 = 一道错题，导出 JSON 发到手机导入即可</span></header>
+<header><h1>考公工作台 · 电脑端 PDF 框选</h1><span class="small">左边固定、右边滚动 · 跨页可续框拼接 · 导出 JSON 发手机导入</span></header>
 <div class="wrap">
-<div class="card">
-<div class="tip">上传 PDF → 拖矩形框一道题（框可拖动位置、拖四角改大小，红色 × 删除）→ 右边条目填错因 → 导出框选包发手机。答案 PDF 也拖框，条目里「连接对应答案框」即解析图。</div>
+<div class="card topcard">
+<div class="tip">上传 PDF → 在左栏拖矩形框一道题（可拖动、拖四角改大小、红 × 删除）→ 右边填错因 → 导出。跨页的题 / 解析：在条目里点「＋续框」，翻到下一页再拖一个框，多块会自动拼成一张图。</div>
 <div class="grid4">
 <div class="field"><label>题目 PDF</label><input type="file" id="qfile" accept="application/pdf"></div>
 <div class="field"><label>答案 PDF（可选）</label><input type="file" id="afile" accept="application/pdf"></div>
 <div class="field"><label>清晰度</label><select id="quality"><option value="1">标准</option><option value="2" selected>高清</option><option value="3">超清</option></select></div>
 <div class="field"><label>起始题号</label><input id="startNo" type="number" value="1"></div>
 </div>
+<div id="appendBar" class="appendbar" style="display:none"><span id="appendText"></span><span class="row"><button class="sm" onclick="appendNextPage()">翻到下一页</button><button class="sm" onclick="setAppend(null)">取消</button></span></div>
 </div>
 
 <div class="workbench">
-<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px;"><b>题目 PDF</b><div class="row"><button onclick="pageStep('q',-1)">上一页</button><input id="qjump" type="number" min="1" value="1" title="输入页码回车跳转" style="width:62px" onchange="jumpPage('q',this.value)"><span id="qpage" class="small muted">/ — 页</span><button onclick="pageStep('q',1)">下一页</button></div></div><div class="stage"><img id="qimg" class="pg" alt="题目页"><div id="qlayer" class="layer"></div></div><div class="row" style="margin-top:8px;"><button onclick="clearBoxes('q')">清空框选</button><span id="qcount" class="small muted">已框 0 块</span></div></div>
-<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px;"><b>答案 PDF</b><div class="row"><button onclick="pageStep('a',-1)">上一页</button><input id="ajump" type="number" min="1" value="1" title="输入页码回车跳转" style="width:62px" onchange="jumpPage('a',this.value)"><span id="apage" class="small muted">/ — 页</span><button onclick="pageStep('a',1)">下一页</button></div></div><div class="stage"><img id="aimg" class="pg" alt="答案页"><div id="alayer" class="layer"></div></div><div class="row" style="margin-top:8px;"><button onclick="clearBoxes('a')">清空框选</button><span id="acount" class="small muted">已框 0 块</span></div></div>
-<div class="card itemcard"><div class="row" style="justify-content:space-between;margin-bottom:10px;"><b>错题条目</b><div class="row"><span id="itemCount" class="small muted">0 道</span><button id="genBtn" onclick="generateItems()">按当前框重建</button><button id="exportBtn" class="primary" onclick="exportPack()">导出框选包</button></div></div><div id="items"><div class="muted small">在上方题目 PDF 上拖拽框选，拖一道就出一道错题。</div></div></div>
+<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px;"><b>题目 PDF</b><div class="row"><button onclick="pageStep('q',-1)">上一页</button><input id="qjump" type="number" min="1" value="1" title="输入页码回车跳转" style="width:62px" onchange="jumpPage('q',this.value)"><span id="qpage" class="small muted">/ — 页</span><button onclick="pageStep('q',1)">下一页</button></div></div><div class="stage"><img id="qimg" class="pg" alt="题目页"><div id="qlayer" class="layer"></div></div><div class="row" style="margin-top:8px;"><button onclick="clearBoxes('q')">清空题目框</button><span id="qcount" class="small muted">已框 0 块</span></div></div>
+<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px;"><b>答案 PDF</b><div class="row"><button onclick="pageStep('a',-1)">上一页</button><input id="ajump" type="number" min="1" value="1" title="输入页码回车跳转" style="width:62px" onchange="jumpPage('a',this.value)"><span id="apage" class="small muted">/ — 页</span><button onclick="pageStep('a',1)">下一页</button></div></div><div class="stage"><img id="aimg" class="pg" alt="答案页"><div id="alayer" class="layer"></div></div><div class="row" style="margin-top:8px;"><button onclick="clearBoxes('a')">清空答案框</button><span id="acount" class="small muted">已框 0 块</span></div></div>
+<div class="card itemcard"><div class="row itemhead2" style="justify-content:space-between;"><b>错题条目</b><div class="row"><span id="itemCount" class="small muted">0 道</span><button id="genBtn" onclick="generateItems()">按当前框重建</button><button id="exportBtn" class="primary" onclick="exportPack()">导出框选包</button></div></div><div id="items"><div class="muted small">在题目 PDF 上拖拽框选，拖一道就出一道错题。跨页的题用条目里的「＋续框」补充。</div></div></div>
 </div>
 </div>
 
@@ -109,11 +123,11 @@ var XC=[
  {key:'data',name:'资料分析',total:20,subs:[]}
 ];
 if(window.pdfjsLib)pdfjsLib.GlobalWorkerOptions.workerSrc='vendor/pdf.worker.min.js';
-var S={qDoc:null,aDoc:null,qPage:1,aPage:1,qBoxes:{},aBoxes:{},items:[],qCanvas:null,aCanvas:null,qCrops:{},aCrops:{},quality:2};
+var S={qDoc:null,aDoc:null,qPage:1,aPage:1,qBoxes:{},aBoxes:{},items:[],qCanvas:null,aCanvas:null,qCrops:{},aCrops:{},quality:2,append:null};
 var $=function(id){return document.getElementById(id)};
 document.getElementById('quality').onchange=function(){S.quality=parseInt(this.value,10)||2;if(S.qDoc)renderPage('q',S.qPage);if(S.aDoc)renderPage('a',S.aPage)};
 ['q','a'].forEach(function(w){
- $(w+'file').addEventListener('change',function(e){var f=e.target.files[0];if(!f)return;f.arrayBuffer().then(function(ab){return pdfjsLib.getDocument({data:ab}).promise}).then(function(doc){S[w+'Doc']=doc;S[w+'Boxes']={};$(w+'jump').max=String(doc.numPages);renderPage(w,1)}).catch(function(err){alert('PDF 读取失败：'+err.message)})});
+ $(w+'file').addEventListener('change',function(e){var f=e.target.files[0];if(!f)return;f.arrayBuffer().then(function(ab){return pdfjsLib.getDocument({data:ab}).promise}).then(function(doc){S[w+'Doc']=doc;S[w+'Boxes']={};S[w+'Crops']={};$(w+'jump').max=String(doc.numPages);renderPage(w,1)}).catch(function(err){alert('PDF 读取失败：'+err.message)})});
 });
 function renderCanvas(w,page){var doc=S[w+'Doc'];if(!doc)return Promise.resolve(null);return doc.getPage(page).then(function(p){var v0=p.getViewport({scale:1}),scale=Math.min(4,(760*S.quality)/v0.width),vp=p.getViewport({scale:scale}),c=document.createElement('canvas');c.width=Math.round(vp.width);c.height=Math.round(vp.height);var task=p.render({canvasContext:c.getContext('2d'),viewport:vp});return (task&&task.promise?task.promise:Promise.resolve(task)).then(function(){return c})})}
 function renderPage(w,n){var doc=S[w+'Doc'];if(!doc)return;n=Math.max(1,Math.min(doc.numPages,n));S[w+'Page']=n;$(w+'page').textContent='/ '+doc.numPages+' 页';$(w+'jump').value=String(n);renderCanvas(w,n).then(function(c){if(!c)return;S[w+'Canvas']=c;var img=$(w+'img');img.onload=function(){setupBoxes(w)};img.src=c.toDataURL('image/jpeg',.92)})}
@@ -121,17 +135,67 @@ function pageStep(w,d){if(!S[w+'Doc'])return;renderPage(w,S[w+'Page']+d)}
 function jumpPage(w,n){n=parseInt(n,10);if(!n||!S[w+'Doc'])return;renderPage(w,n)}
 function cropBox(w,b){return (b.page===S[w+'Page']&&S[w+'Canvas']?Promise.resolve(S[w+'Canvas']):renderCanvas(w,b.page)).then(function(c){if(!c)return '';var sx=Math.round(b.x*c.width),sy=Math.round(b.y*c.height),sw=Math.max(1,Math.round(b.w*c.width)),sh=Math.max(1,Math.round(b.h*c.height)),out=document.createElement('canvas');out.width=sw;out.height=sh;out.getContext('2d').drawImage(c,sx,sy,sw,sh,0,0,sw,sh);return out.toDataURL('image/jpeg',.88)})}
 function allBoxes(w){var out=[];Object.keys(S[w+'Boxes']).map(Number).sort(function(a,b){return a-b}).forEach(function(pg){(S[w+'Boxes'][pg]||[]).forEach(function(b){out.push(Object.assign({},b,{page:pg}))})});out.sort(function(a,b){return a.page-b.page||a.y-b.y||a.x-b.x});return out}
+function findBox(w,id){var bs=S[w+'Boxes'];for(var pg in bs){var f=(bs[pg]||[]).find(function(b){return b.id===id});if(f)return f}return null}
+function itemIds(w,it){var key=w==='q'?'qBoxes':'aBoxes',pk=w==='q'?'qId':'answerId';return (it[key]||(it[pk]?[it[pk]]:[])).slice()}
+function boxGroup(w,id){for(var i=0;i<S.items.length;i++){var ids=itemIds(w,S.items[i]);if(ids.indexOf(id)>=0)return {i:i,ids:ids}}return null}
 function updateCount(w){$(w+'count').textContent='已框 '+allBoxes(w).length+' 块'}
+function setAppend(w,idx){
+ S.append=(w==null||idx==null)?null:{w:w,item:idx};
+ ['q','a'].forEach(function(k){$(k+'layer').classList.toggle('appendon',!!S.append&&S.append.w===k)});
+ var bar=$('appendBar');
+ if(!S.append){bar.style.display='none';return}
+ var it=S.items[idx]||{};
+ bar.style.display='flex';
+ $('appendText').textContent='正在给第 '+(it.qNo||idx+1)+' 题追加'+(w==='q'?'题目':'解析')+'框 · 在'+(w==='q'?'左':'中')+'栏拖一个新框（可先翻页）';
+}
+function startAppend(w,i){if(!S.items[i])return;setAppend(w,i)}
+function appendNextPage(){if(!S.append)return;pageStep(S.append.w,1)}
+function detachBox(w,id){
+ S.items.forEach(function(it){
+  var key=w==='q'?'qBoxes':'aBoxes',pk=w==='q'?'qId':'answerId',ids=itemIds(w,it),j=ids.indexOf(id);
+  if(j<0)return;ids.splice(j,1);it[key]=ids;it[pk]=ids[0]||'';
+  if(w==='q'){var f=ids.length?findBox('q',ids[0]):null;if(f)it.page=f.page}
+ });
+}
+function loadImg(src){return new Promise(function(res,rej){var im=new Image();im.onload=function(){res(im)};im.onerror=function(){rej(new Error('图片解码失败'))};im.src=src})}
+function stitchImages(w,ids){
+ if(!ids||!ids.length)return Promise.resolve('');
+ return Promise.all(ids.map(function(id){var b=findBox(w,id);return b?cropBox(w,b):Promise.resolve('')})).then(function(ds){
+  var list=ds.filter(Boolean);if(!list.length)return '';
+  return Promise.all(list.map(loadImg)).then(function(imgs){
+   if(imgs.length===1)return imgs[0].src;
+   var W=Math.max.apply(null,imgs.map(function(im){return im.width})),gap=6;
+   var hs=imgs.map(function(im){return Math.round(im.height*(W/im.width))});
+   var H=hs.reduce(function(a,b){return a+b},0)+gap*(hs.length-1);
+   var c=document.createElement('canvas');c.width=W;c.height=H;
+   var ctx=c.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,W,H);
+   var y=0;imgs.forEach(function(im,j){ctx.drawImage(im,0,y,W,hs[j]);y+=hs[j]+gap});
+   ctx.fillStyle='#E8E8E2';y=0;hs.forEach(function(h,j){y+=h;if(j<hs.length-1){ctx.fillRect(0,y,W,gap);y+=gap}});
+   return c.toDataURL('image/jpeg',.9);
+  })
+ })
+}
+function rebuildImages(w){
+ return Promise.all(S.items.map(function(it){
+  return stitchImages(w,itemIds(w,it)).then(function(d){if(w==='q')it.img=d;else it.answerImg=d})
+ }))
+}
 function setupBoxes(w){
  var layer=$(w+'layer'),boxes=S[w+'Boxes'][S[w+'Page']]||(S[w+'Boxes'][S[w+'Page']]=[]),list=allBoxes(w);
  layer.innerHTML='';
  function rel(e){var r=layer.getBoundingClientRect();return{x:Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),y:Math.max(0,Math.min(1,(e.clientY-r.top)/r.height))}}
  boxes.forEach(function(b){
-  var d=document.createElement('div');d.className='box';d.style.left=(b.x*100)+'%';d.style.top=(b.y*100)+'%';d.style.width=(b.w*100)+'%';d.style.height=(b.h*100)+'%';
-  var num=document.createElement('span');num.className='num';num.textContent=String(list.findIndex(function(x){return x.id===b.id})+1);
+  var g=boxGroup(w,b.id),seq=g?g.ids.indexOf(b.id):0;
+  var d=document.createElement('div');d.className='box'+(seq>0?' cont':'');d.style.left=(b.x*100)+'%';d.style.top=(b.y*100)+'%';d.style.width=(b.w*100)+'%';d.style.height=(b.h*100)+'%';
+  var num=document.createElement('span');num.className='num';num.textContent=String(g?g.i+1:list.findIndex(function(x){return x.id===b.id})+1)+(seq>0?'+':'');
   var del=document.createElement('span');del.className='del';del.textContent='×';del.title='删除此框';
   del.onpointerdown=function(e){e.stopPropagation()};
-  del.onclick=function(e){e.stopPropagation();var arr=S[w+'Boxes'][S[w+'Page']],j=arr.indexOf(b);if(j>=0)arr.splice(j,1);S.items=S.items.filter(function(it){return it.qId!==b.id&&it.answerId!==b.id});delete S.qCrops[b.id];delete S.aCrops[b.id];S.items.forEach(function(it){if(it.answerId===b.id)it.answerImg=''});setupBoxes(w);renderItems();updateCount(w)};
+  del.onclick=function(e){
+   e.stopPropagation();var arr=S[w+'Boxes'][S[w+'Page']],j=arr.indexOf(b);if(j>=0)arr.splice(j,1);
+   detachBox(w,b.id);delete S.qCrops[b.id];delete S.aCrops[b.id];
+   setupBoxes(w);updateCount(w);
+   Promise.all([rebuildImages('q'),rebuildImages('a')]).then(renderItems);
+  };
   ['nw','ne','sw','se'].forEach(function(k){var h=document.createElement('span');h.className='rs '+k;h.setAttribute('data-k',k);h.title='拖此角调整大小';d.appendChild(h)});
   d.onpointerdown=function(e){
    if(e.target.classList.contains('del'))return;
@@ -163,46 +227,85 @@ function setupBoxes(w){
   if(x2-x1<0.015||y2-y1<0.015)return;
   var b={id:'b'+Date.now()+Math.random().toString(36).slice(2,6),page:S[w+'Page'],x:x1,y:y1,w:x2-x1,h:y2-y1};
   boxes.push(b);setupBoxes(w);updateCount(w);
+  var app=S.append&&S.append.w===w?S.append:null;
+  if(app&&S.items[app.item]){
+   var it=S.items[app.item],key=w==='q'?'qBoxes':'aBoxes',pk=w==='q'?'qId':'answerId',ids=itemIds(w,it);
+   ids.push(b.id);it[key]=ids;it[pk]=ids[0];
+   if(w==='q'){var f=findBox('q',ids[0]);if(f)it.page=f.page}
+   setAppend(null);
+   cropBox(w,b).then(function(d){(w==='q'?S.qCrops:S.aCrops)[b.id]=d;return rebuildImages(w)}).then(function(){setupBoxes(w);renderItems()});
+   return;
+  }
+  setAppend(null);
   cropBox(w,b).then(function(d){
    if(w==='q'){S.qCrops[b.id]=d;var as=allBoxes('a'),ab=as[S.items.length]||null,no=(parseInt($('startNo').value,10)||1)+S.items.length;S.items.push(makeItem(b,ab,no));renderItems();$('exportBtn').disabled=false}
-   else{S.aCrops[b.id]=d;renderItems()}
+   else{
+    S.aCrops[b.id]=d;
+    var target=null;
+    for(var k=0;k<S.items.length;k++){var cand=S.items[k];if(!cand.noAutoAnswer&&!itemIds('a',cand).length){target=cand;break}}
+    if(target){target.aBoxes=[b.id];target.answerId=b.id}
+    rebuildImages('a').then(function(){renderItems();setupBoxes('a')});
+   }
+   setupBoxes(w);
   });
  };
  updateCount(w);
 }
-function refreshCrop(w,b){cropBox(w,b).then(function(d){
- if(w==='q'){S.qCrops[b.id]=d;S.items.forEach(function(it){if(it.qId===b.id)it.img=d})}
- else{S.aCrops[b.id]=d;S.items.forEach(function(it){if(it.answerId===b.id)it.answerImg=d})}
- renderItems();
-})}
+function refreshCrop(w,b){cropBox(w,b).then(function(d){(w==='q'?S.qCrops:S.aCrops)[b.id]=d;return rebuildImages(w)}).then(function(){setupBoxes(w);renderItems()})}
 function reasonOpts(category,current){var ci=Math.max(0,CATS.indexOf(category)),pre=String(ci+1);return DICT.filter(function(x){return x[0][0]===pre}).map(function(x){return '<option value="'+x[0]+'" '+(x[0]===current?'selected':'')+'>'+esc(x[0]+' '+x[1])+'</option>'}).join('')}
 function defaultFix(category){var ci=Math.max(0,CATS.indexOf(category)),pre=String(ci+1),d=DICT.find(function(x){return x[0]===pre+'.1'});return d?d[2]:''}
 function defaultReason(category){var ci=Math.max(0,CATS.indexOf(category)),pre=String(ci+1),d=DICT.find(function(x){return x[0][0]===pre});return d?d[0]:''}
-function makeItem(qb,ab,no){var cat=CATS[0],code=defaultReason(cat);return{qNo:String(no),module:XC[0].name,sourceType:'PDF 导入',sourceName:'',sourceDetail:'',content:'',answer:'',category:cat,reasonCode:code,reasonDetail:'',fixMethod:defaultFix(cat),concrete:'',qId:qb.id,answerId:ab?ab.id:'',img:S.qCrops[qb.id]||'',answerImg:ab?(S.aCrops[ab.id]||''):'',page:qb.page}}
-function generateItems(){var qs=allBoxes('q'),as=allBoxes('a');if(!qs.length){alert('请先在题目 PDF 上拖拽框选');return}$('genBtn').disabled=true;$('genBtn').textContent='生成中…';var start=parseInt($('startNo').value,10)||1;var jobs=qs.map(function(qb){return cropBox('q',qb).then(function(d){S.qCrops[qb.id]=d})}).concat(as.map(function(ab){return cropBox('a',ab).then(function(d){S.aCrops[ab.id]=d})}));Promise.all(jobs).then(function(){S.items=qs.map(function(qb,i){var ab=as[i]||null;return makeItem(qb,ab,start+i)});renderItems();$('exportBtn').disabled=false;$('genBtn').disabled=false;$('genBtn').textContent='按当前框重建'})}
-function removeItem(i){S.items.splice(i,1);renderItems()}
+function makeItem(qb,ab,no){var cat=CATS[0],code=defaultReason(cat);return{qNo:String(no),module:XC[0].name,sourceType:'PDF 导入',sourceName:'',sourceDetail:'',content:'',answer:'',category:cat,reasonCode:code,reasonDetail:'',fixMethod:defaultFix(cat),concrete:'',qId:qb.id,qBoxes:[qb.id],answerId:ab?ab.id:'',aBoxes:ab?[ab.id]:[],img:S.qCrops[qb.id]||'',answerImg:ab?(S.aCrops[ab.id]||''):'',page:qb.page}}
+function generateItems(){var qs=allBoxes('q'),as=allBoxes('a');if(!qs.length){alert('请先在题目 PDF 上拖拽框选');return}$('genBtn').disabled=true;$('genBtn').textContent='生成中…';var old=S.items;var start=parseInt($('startNo').value,10)||1;var jobs=qs.map(function(qb){return cropBox('q',qb).then(function(d){S.qCrops[qb.id]=d})}).concat(as.map(function(ab){return cropBox('a',ab).then(function(d){S.aCrops[ab.id]=d})}));Promise.all(jobs).then(function(){
+ S.items=qs.map(function(qb,i){
+  var keep=old.find(function(it){return itemIds('q',it).indexOf(qb.id)>=0});
+  if(keep){keep.qBoxes=itemIds('q',keep);keep.aBoxes=itemIds('a',keep);keep.qId=keep.qBoxes[0];keep.answerId=keep.aBoxes[0]||'';return keep}
+  return makeItem(qb,as[i]||null,start+i);
+ });
+ return Promise.all([rebuildImages('q'),rebuildImages('a')]);
+}).then(function(){renderItems();setupBoxes('q');setupBoxes('a');$('exportBtn').disabled=false;$('genBtn').disabled=false;$('genBtn').textContent='按当前框重建'})}
+function removeItem(i){S.items.splice(i,1);setAppend(null);renderItems();setupBoxes('q');setupBoxes('a')}
+function dropBox(i,w,id){
+ var it=S.items[i];if(!it)return;
+ var key=w==='q'?'qBoxes':'aBoxes',pk=w==='q'?'qId':'answerId',ids=itemIds(w,it).filter(function(x){return x!==id});
+ it[key]=ids;it[pk]=ids[0]||'';delete (w==='q'?S.qCrops:S.aCrops)[id];
+ var bs=S[w+'Boxes'];Object.keys(bs).forEach(function(pg){bs[pg]=bs[pg].filter(function(b){return b.id!==id})});
+ setupBoxes(w);updateCount(w);rebuildImages(w).then(renderItems);
+}
+function boxChips(w,it,i){
+ var ids=itemIds(w,it),label=w==='q'?'题目框':'解析框';
+ var chips=ids.map(function(id,j){var b=findBox(w,id);return '<span class="fchip">'+(b?'第 '+b.page+' 页':'已删')+(j>0?' · 续':'')+' <b title="移除此框" onclick="dropBox('+i+",'"+w+"','"+id+"')\">×</b></span>"}).join('');
+ return '<div class="boxline"><span class="small muted">'+label+'：</span>'+chips+'<button class="sm" onclick="startAppend(\''+w+'\','+i+')">＋'+(w==='q'?'题目':'解析')+'续框</button>'+(ids.length>1?'<span class="small muted">自动拼成一张图</span>':'')+'</div>';
+}
 function renderItems(){
  $('itemCount').textContent=S.items.length+' 道';
- if(!S.items.length){$('items').innerHTML='<div class="muted small">在上方题目 PDF 上拖拽框选，拖一道就出一道错题。</div>';return}
+ if(!S.items.length){$('items').innerHTML='<div class="muted small">在题目 PDF 上拖拽框选，拖一道就出一道错题。跨页的题用条目里的「＋续框」补充。</div>';return}
  var answerOpts=allBoxes('a').map(function(ab,i){return '<option value="'+ab.id+'">答案第 '+ab.page+' 页 · 第 '+(i+1)+' 块</option>'}).join('');
  $('items').innerHTML=S.items.map(function(it,i){
   var head='<div class="itemhead"><b>第 '+esc(it.qNo)+' 题 · PDF 第 '+it.page+' 页</b><button class="danger sm" onclick="removeItem('+i+')">删除该题</button></div>';
-  var shots='<div class="shots"><div class="shotlabel">题目图</div><img class="bigthumb" src="'+(it.img||'')+'" alt="题目">'+(it.answerImg?'<div class="shotlabel">解析图</div><img class="bigthumb" src="'+it.answerImg+'" alt="解析">':'<div class="shotlabel muted">未连接解析图</div>')+'</div>';
+  var shots='<div class="shots">'+boxChips('q',it,i)+boxChips('a',it,i)+'<div class="shotlabel">题目图</div><img class="bigthumb" src="'+(it.img||'')+'" alt="题目">'+(it.answerImg?'<div class="shotlabel">解析图（已拼接）</div><img class="bigthumb" src="'+it.answerImg+'" alt="解析">':'<div class="shotlabel muted">未连接解析图</div>')+'</div>';
   var f='<div class="iform">'
    +'<div class="grid3"><div class="field"><label>题号</label><input data-i="'+i+'" data-f="qNo" value="'+esc(it.qNo)+'"></div><div class="field"><label>模块</label><select data-i="'+i+'" data-f="module">'+XC.map(function(m){return '<option '+(m.name===it.module?'selected':'')+'>'+m.name+'</option>'}).join('')+'</select></div><div class="field"><label>来源名称</label><input data-i="'+i+'" data-f="sourceName" value="'+esc(it.sourceName)+'" placeholder="书名 / 讲义"></div></div>'
    +'<div class="grid3"><div class="field"><label>来源位置</label><input data-i="'+i+'" data-f="sourceDetail" value="'+esc(it.sourceDetail)+'" placeholder="页码 / 题号"></div><div class="field"><label>题目内容 / 关键词（闪卡正面）</label><textarea class="ta" data-i="'+i+'" data-f="content">'+esc(it.content)+'</textarea></div><div class="field"><label>答案 / 解析（闪卡背面）</label><textarea class="ta" data-i="'+i+'" data-f="answer">'+esc(it.answer)+'</textarea></div></div>'
-   +'<div class="field"><label>连接对应答案框（解析图）</label><select data-i="'+i+'" data-f="answerId"><option value="">不配解析图</option>'+answerOpts+'</select></div>'
+   +'<div class="field"><label>连接对应答案框（换绑会重置已有解析续框）</label><select data-i="'+i+'" data-f="answerId"><option value="">不配解析图</option>'+answerOpts+'</select></div>'
    +'<div class="grid3"><div class="field"><label>一级错因</label><select data-i="'+i+'" data-f="category">'+CATS.map(function(c,j){return '<option value="'+j+'" '+(c===it.category?'selected':'')+'>'+esc(c)+'</option>'}).join('')+'</select></div><div class="field"><label>细分原因</label><select data-i="'+i+'" data-f="reasonCode">'+reasonOpts(it.category,it.reasonCode)+'</select></div><div class="field"><label>具体原因</label><textarea class="ta" data-i="'+i+'" data-f="reasonDetail">'+esc(it.reasonDetail)+'</textarea></div></div>'
    +'<div class="grid2"><div class="field"><label>改正方法（自动带出，可改）</label><textarea class="ta" data-i="'+i+'" data-f="fixMethod">'+esc(it.fixMethod)+'</textarea></div><div class="field"><label>具体实操</label><textarea class="ta" data-i="'+i+'" data-f="concrete">'+esc(it.concrete)+'</textarea></div></div>'
    +'</div>';
   return '<div class="item">'+head+'<div class="itembody">'+shots+f+'</div></div>';
  }).join('');
- Array.prototype.forEach.call(document.querySelectorAll('#items [data-f]'),function(el){el.onchange=function(){var i=parseInt(el.getAttribute('data-i'),10),f=el.getAttribute('data-f');if(f==='category'){var cn=el.selectedOptions[0].text;S.items[i].category=cn;S.items[i].reasonCode=defaultReason(cn);S.items[i].fixMethod=defaultFix(cn);renderItems()}else{S.items[i][f]=el.value;if(f==='answerId'){S.items[i].answerImg=S.aCrops[el.value]||'';renderItems()}else if(f==='reasonCode'){var d=DICT.find(function(x){return x[0]===el.value});if(d){S.items[i].fixMethod=d[2];renderItems()}}}}});
+ Array.prototype.forEach.call(document.querySelectorAll('#items [data-f]'),function(el){el.onchange=function(){
+  var i=parseInt(el.getAttribute('data-i'),10),f=el.getAttribute('data-f'),it=S.items[i];if(!it)return;
+  if(f==='category'){var cn=el.selectedOptions[0].text;it.category=cn;it.reasonCode=defaultReason(cn);it.fixMethod=defaultFix(cn);renderItems();return}
+  if(f==='answerId'){it.answerId=el.value;it.aBoxes=el.value?[el.value]:[];it.noAutoAnswer=!el.value;rebuildImages('a').then(function(){renderItems();setupBoxes('a')});return}
+  if(f==='reasonCode'){var d=DICT.find(function(x){return x[0]===el.value});if(d){it.reasonCode=el.value;it.fixMethod=d[2];renderItems()}else it.reasonCode=el.value;return}
+  it[f]=el.value;
+ }});
  Array.prototype.forEach.call(document.querySelectorAll('#items select[data-f="answerId"]'),function(el){el.value=S.items[parseInt(el.getAttribute('data-i'),10)].answerId||''})
 }
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
-function clearBoxes(w){S[w+'Boxes']={};if(w==='q'){S.items=[];S.qCrops={};renderItems()}setupBoxes(w);$(w+'count').textContent='已框 0 块'}
+function clearBoxes(w){S[w+'Boxes']={};S[w+'Crops']={};setAppend(null);if(w==='q'){S.items=[];renderItems()}else{S.items.forEach(function(it){it.aBoxes=[];it.answerId='';it.answerImg=''});renderItems()}setupBoxes(w);updateCount(w)}
 function exportPack(){var pack={app:'kaogong-workbench',version:1,createdAt:new Date().toISOString(),items:S.items};var blob=new Blob([JSON.stringify(pack)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='考公错题框选包.json';a.click();setTimeout(function(){URL.revokeObjectURL(a.href)},1000);alert('已导出 '+S.items.length+' 道错题，把 JSON 发到手机导入即可')}
+window.S=S;
 </script>
 </body>
 </html>
