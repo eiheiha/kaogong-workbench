@@ -93,9 +93,14 @@ function load(){
 function normalize(){ST.tiers=ST.tiers||JSON.parse(JSON.stringify(TIER_DEF));ST.mistakes=ST.mistakes||[];ST.notes=ST.notes||[];ST.tasks=ST.tasks||[];ST.habits=ST.habits||[];ST.countdowns=ST.countdowns||[];ST.resources=ST.resources||[];ST.materials=ST.materials||[];ST.courses=ST.courses||[];ST.schedule=ST.schedule||defaultSchedule();ST.prefs=ST.prefs||defaultPrefs();ST.dayPlan=ST.dayPlan||{};ST.scheduleSchemes=ST.scheduleSchemes||[];ST.milestones=ST.milestones||[];ST.taskDone=ST.taskDone||{};
  if(!ST.scheduleSchemes.length)ST.scheduleSchemes.push({id:uid(),name:'默认方案',days:[],fixed:JSON.parse(JSON.stringify(ST.schedule.fixed||defaultSchedule().fixed))});
  ST.milestones.forEach(function(ms){ms.dailyLog=ms.dailyLog||{};if(ms.deadline&&ms.deadline<today()){ms.deadline=addDays(today(),7);var left=Math.max(0,(ms.total||0)-(ms.done||0));ms.daily=Math.max(1,Math.ceil(left/7))}});
- ST.mistakes.forEach(function(m){m.answerImgId=m.answerImgId||'';m.review5=m.review5||{}});ST.settings=ST.settings||{target:70,dailyLimit:5,noteLimit:3};if(ST.settings.dailyLimit==null)ST.settings.dailyLimit=5;if(ST.settings.noteLimit==null)ST.settings.noteLimit=3;ST.notes.forEach(function(n){if(!n.srs)n.srs={due:n.due||today(),interval:0,reps:0,lapses:0};if(!n.srs.due)n.srs.due=n.due||today();n.links=n.links||[];n.rounds=n.rounds||[]});ST.tier=ST.tier||'70';ST.mistakes.forEach(function(m){if(!m.srs)m.srs={due:m.due||m.baseDate||today(),interval:0,reps:0,lapses:0};if(!m.srs.due)m.srs.due=m.due||m.baseDate||today();if(m.answer==null)m.answer=m.reasonDetail||'';m.rounds=m.rounds||[]});
+ ST.mistakes.forEach(function(m){m.answerImgId=m.answerImgId||'';m.review5=m.review5||{}});ST.settings=ST.settings||{target:70,dailyLimit:5,noteLimit:3};if(ST.settings.dailyLimit==null)ST.settings.dailyLimit=5;if(ST.settings.noteLimit==null)ST.settings.noteLimit=3;ST.notes.forEach(function(n){if(!n.srs)n.srs={due:n.due||today(),interval:0,reps:0,lapses:0};if(!n.srs.due)n.srs.due=n.due||today();n.links=n.links||[];n.rounds=n.rounds||[]});ST.tier=ST.tier||'70';ST.mistakes.forEach(function(m){if(!m.srs)m.srs={due:m.due||m.baseDate||today(),interval:0,reps:0,lapses:0};if(!m.srs.due)m.srs.due=m.due||m.baseDate||today();if(m.answer==null)m.answer=m.reasonDetail||'';m.rounds=m.rounds||[];if(!Array.isArray(m.reasons))m.reasons=(m.category||m.reasonCode||m.reasonDetail||m.fixMethod||m.concrete)?[{category:m.category||'',reasonCode:m.reasonCode||'',reasonDetail:m.reasonDetail||'',fixMethod:m.fixMethod||'',concrete:m.concrete||''}]:[]});
  if(!ST.seededMaterial){var names=['引言（P001）','第一章 基期（P003）','第二章 现期（P037）','第三章 增长量（P072）','第四章 一般增长率（P110）','第五章 间隔增长率、年均增长率（P149）','第六章 乘积增长率、混合增长率（P185）','第七章 比重（P222）','第八章 平均数（P274）','第九章 倍数（P315）','第十章 切入点与易错点（P355）'];ST.materials.push({id:uid(),name:'资料分析专项',topics:names.map(function(x){return {id:uid(),name:x,status:'未开始'}}),lastNote:'',createdAt:Date.now()});ST.seededMaterial=true}
 }
+function reasonsOf(m){if(!m)return[];if(Array.isArray(m.reasons)&&m.reasons.length)return m.reasons;if(m.category||m.reasonCode||m.reasonDetail||m.fixMethod||m.concrete)return[{category:m.category||'',reasonCode:m.reasonCode||'',reasonDetail:m.reasonDetail||'',fixMethod:m.fixMethod||'',concrete:m.concrete||''}];return[]}
+function reasonOptsFor(category,current){var ci=Math.max(0,CATS.indexOf(category||'')),pre=String(ci+1);return DICT.filter(function(x){return x[0][0]===pre}).map(function(x){return '<option value="'+x[0]+'" '+(x[0]===current?'selected':'')+'>'+x[0]+' '+esc(x[1])+'</option>'}).join('')}
+function defaultReasonFor(category){var ci=Math.max(0,CATS.indexOf(category||CATS[0])),pre=String(ci+1),d=DICT.find(function(x){return x[0][0]===pre});return d?d[0]:''}
+function defaultFixFor(category){var ci=Math.max(0,CATS.indexOf(category||CATS[0])),pre=String(ci+1),d=DICT.find(function(x){return x[0]===pre+'.1'});return d?d[2]:''}
+function allReasonCodes(m){var rs=reasonsOf(m),out=[];rs.forEach(function(r){var c=r.reasonCode||'未分类';if(out.indexOf(c)<0)out.push(c)});return out.length?out:['未分类']}
 function getPaper(id){return ST.papers.find(function(p){return p.id===id})||null}
 function getMistake(id){return ST.mistakes.find(function(m){return m.id===id})||null}
 function toast(msg){var t=document.getElementById('toast');t.textContent=msg;t.className='toast on';clearTimeout(t._t);t._t=setTimeout(function(){t.className='toast'},1900)}
@@ -477,13 +482,13 @@ function renderAdd(){
 function filteredPapers(){return ST.papers.filter(function(p){return p.type===UI.anaType&&(UI.source==='全部'||p.source===UI.source)}).sort(function(a,b){return a.date<b.date?-1:1})}
 function matrixCard(){
  var subs=[],reasons=[],cells={};
- ST.mistakes.forEach(function(m){var sb=m.subModule||m.module||'未分模块',rc=m.reasonCode||'未分类';if(subs.indexOf(sb)<0)subs.push(sb);if(reasons.indexOf(rc)<0)reasons.push(rc);cells[sb+'|'+rc]=(cells[sb+'|'+rc]||0)+1});
+ ST.mistakes.forEach(function(m){var sb=m.subModule||m.module||'未分模块';if(subs.indexOf(sb)<0)subs.push(sb);allReasonCodes(m).forEach(function(rc){if(reasons.indexOf(rc)<0)reasons.push(rc);cells[sb+'|'+rc]=(cells[sb+'|'+rc]||0)+1})});
  if(!ST.mistakes.length)return '';
  var h='<div class="card"><h2 style="margin-bottom:9px;">考点 × 错因矩阵</h2><div class="tiny muted" style="margin-bottom:8px;">用子模块当考点；颜色越深，这类组合错得越多。点格子看题。</div><div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:11px;table-layout:fixed;"><thead><tr><th style="text-align:left;padding:5px;color:var(--muted);">考点</th>'+reasons.map(function(r){return '<th style="padding:5px;color:var(--muted);">'+esc(r)+'</th>'}).join('')+'</tr></thead><tbody>'+subs.map(function(sb){return '<tr><td style="padding:5px;border-top:.5px solid var(--line);word-break:break-all;">'+esc(sb)+'</td>'+reasons.map(function(rc){var n=cells[sb+'|'+rc]||0,bg=n>=3?'#FCEBEB':n===2?'#FAEEDA':n===1?'#E1F5EE':'#F7F7F3';return '<td style="padding:5px;border-top:.5px solid var(--line);text-align:center;background:'+bg+';"><button class="toggle" data-act="matrix-cell" data-s="'+esc(sb)+'" data-r="'+esc(rc)+'">'+(n||'·')+'</button></td>'}).join('')+'</tr>'}).join('')+'</tbody></table></div></div>';
  return h;
 }
 function matrixCellSheet(sub,reason){
- var list=ST.mistakes.filter(function(m){return (m.subModule||m.module||'未分模块')===sub&&(m.reasonCode||'未分类')===reason});
+ var list=ST.mistakes.filter(function(m){return (m.subModule||m.module||'未分模块')===sub&&allReasonCodes(m).indexOf(reason)>=0});
  var h='<h2>'+esc(sub)+' · '+esc(reason)+'</h2><div class="tiny muted" style="margin-bottom:10px;">共 '+list.length+' 题</div>';
  list.forEach(function(m){h+='<button class="qa" data-act="open-mind" data-id="'+m.id+'"><span class="grow">'+esc(m.module||'')+(m.qNo?' 第'+esc(m.qNo)+'题':'')+'<span class="tiny muted" style="display:block;">'+esc((m.content||'').slice(0,40))+'</span></span></button>'});
  showSheet(h);
@@ -592,17 +597,28 @@ function packImportSheet(){
   r.onload=function(){var pack;try{pack=JSON.parse(r.result)}catch(err){toast('文件解析失败');return}
    var items=pack&&pack.items;if(!items||!items.length){toast('框选包里没有条目');return}
    toast('正在导入 '+items.length+' 道题…');
-   Promise.all(items.map(function(it){
-    var id=uid(),img=it.img||'',aimg=it.answerImg||'';
-    var m={id:id,examType:'xingce',sourceType:it.sourceType||'PDF 导入',sourceName:it.sourceName||'',sourceDetail:it.sourceDetail||'',module:it.module||'言语理解',subModule:'',qNo:it.qNo||'',content:it.content||'',answer:it.answer||'',category:it.category||'',reasonCode:it.reasonCode||'',reasonDetail:it.reasonDetail||'',fixMethod:it.fixMethod||'',concrete:it.concrete||'',baseDate:today(),due:today(),srs:{due:today(),interval:0,reps:0,lapses:0},rounds:[],imgId:img?'img-'+id:'',answerImgId:aimg?'ans-'+id:'',review5:{},createdAt:Date.now()};
-    var p1=img?idbPut(m.imgId,img):Promise.resolve(),p2=aimg?idbPut(m.answerImgId,aimg):Promise.resolve();
-    return Promise.all([p1,p2]).then(function(){ST.mistakes.push(m)}).catch(function(){ST.mistakes.push(m)});
-   })).then(function(){save();hideSheet();toast('已导入 '+items.length+' 道错题');go('mistakes')});
+   applyPack(items);
   };
   r.readAsText(f);
  });
  inp.click();
 }
+function applyPack(items){Promise.all(items.map(function(it){
+    var id=uid(),img=it.img||'',aimg=it.answerImg||'';
+    var rs=(Array.isArray(it.reasons)&&it.reasons.length?it.reasons:[{category:it.category||'',reasonCode:it.reasonCode||'',reasonDetail:it.reasonDetail||'',fixMethod:it.fixMethod||'',concrete:it.concrete||''}]).map(function(r){return{category:r.category||'',reasonCode:r.reasonCode||'',reasonDetail:r.reasonDetail||'',fixMethod:r.fixMethod||'',concrete:r.concrete||''}}),rp=rs[0]||{};
+    var paper=(ST.papers||[]).find(function(p){return p&&p.name&&p.name===(it.sourceName||'')});
+    var m={id:id,examType:'xingce',sourceType:it.sourceType||'PDF 导入',sourceName:it.sourceName||'',sourceDetail:it.sourceDetail||'',module:it.module||'言语理解',subModule:'',qNo:it.qNo||'',content:it.content||'',answer:it.answer||'',category:rp.category||'',reasonCode:rp.reasonCode||'',reasonDetail:rp.reasonDetail||'',fixMethod:rp.fixMethod||'',concrete:rp.concrete||'',reasons:rs,paperId:paper?paper.id:'',baseDate:paper?paper.date:today(),due:today(),srs:{due:today(),interval:0,reps:0,lapses:0},rounds:[],imgId:img?'img-'+id:'',answerImgId:aimg?'ans-'+id:'',review5:{},createdAt:Date.now()};
+    var p1=img?idbPut(m.imgId,img):Promise.resolve(),p2=aimg?idbPut(m.answerImgId,aimg):Promise.resolve();
+    return Promise.all([p1,p2]).catch(function(){}).then(function(){ST.mistakes.push(m);return m}).then(function(mm){
+     (it.noteTerms||[]).forEach(function(t){
+      if(!t)return;
+      var n=(ST.notes||[]).find(function(x){return x&&x.term===t});
+      if(!n){n={id:uid(),term:t,meaning:'',example:'',module:mm.module||'言语理解',links:[],srs:{due:today(),interval:0,reps:0,lapses:0},rounds:[],createdAt:Date.now()};ST.notes.push(n)}
+      n.links=n.links||[];
+      if(!n.links.some(function(l){return l&&l.type==='mistake'&&l.id===mm.id}))n.links.push({type:'mistake',id:mm.id});
+     });
+    });
+   })).then(function(){save();hideSheet();toast('已导入 '+items.length+' 道错题');go('mistakes')});}
 function renderMistakes(){
  var h='<div class="head"><h1>错题本</h1><div><button class="btn sm" data-act="ms-new" data-type="mistake">里程碑</button> <button class="btn sm" data-act="pack-import">导入框选包</button> <button class="btn sm" data-act="pdf-import-sheet">PDF 框选</button> <button class="btn primary sm" data-act="new-mistake">+ 记一道</button></div></div>';
  h+='<div class="chips"><button class="chip '+(UI.mistakeFilter==='全部'?'on':'')+'" data-act="mistake-filter" data-v="全部">全部来源</button>'+SRC_TYPES.map(function(s){return '<button class="chip '+(UI.mistakeFilter===s?'on':'')+'" data-act="mistake-filter" data-v="'+s+'">'+s+'</button>'}).join('')+'</div>';
@@ -614,6 +630,7 @@ function renderMistakes(){
    var d=DICT.find(function(x){return x[0]===m.reasonCode}),isDue=!!(m.srs&&m.srs.due&&m.srs.due<=today());
    h+='<div class="mistake" style="border:.5px solid var(--line);border-radius:12px;background:#fff;padding:11px 12px;margin-bottom:8px;"><div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;"><div style="flex:1;min-width:0"><div style="font-size:13px;font-weight:600;cursor:pointer" data-act="view-mistake" data-id="'+m.id+'">'+esc(m.module||'未分模块')+(m.subModule?' · '+esc(m.subModule):'')+(m.qNo?'　第'+esc(m.qNo)+'题':'')+'</div><div class="tiny muted" style="margin-top:3px">'+esc(m.sourceType||'')+' · '+esc(m.sourceName||'')+(m.sourceDetail?' · '+esc(m.sourceDetail):'')+'</div></div>'+(m.imgId?'<img class="thumb" data-img="'+m.imgId+'" data-act="view-mistake" data-id="'+m.id+'" style="cursor:pointer" alt="错题">':'')+'</div>';
    h+='<div class="small" style="margin-top:7px;color:var(--muted2)">'+esc((m.category||'').replace(/（.*/,''))+(m.reasonCode?' · '+m.reasonCode+' '+esc(d?d[1]:''):'')+'</div>';
+   if(reasonsOf(m).length>1)h+='<div class="tiny muted" style="margin-top:3px">另有 '+(reasonsOf(m).length-1)+' 项错因，点开查看</div>';
    if(m.fixMethod)h+='<div style="background:var(--tealbg);color:var(--teal);border-radius:9px;padding:7px 9px;font-size:12px;margin-top:7px;line-height:1.5">改正：'+esc(m.fixMethod)+'</div>';
    h+='<div style="display:flex;gap:6px;margin-top:9px;flex-wrap:wrap"><button class="btn sm primary" data-act="view-mistake" data-id="'+m.id+'">看题 · 解析</button><button class="btn sm" data-act="review5-sheet" data-id="'+m.id+'">五步复盘</button><button class="btn sm" data-act="open-mind" data-id="'+m.id+'">复盘历史'+(isDue?' · 今日到期':'')+'</button><button class="btn sm" data-act="edit-mistake" data-id="'+m.id+'">编辑</button><button class="btn sm danger" data-act="del-mistake" data-id="'+m.id+'">删</button></div></div>'
   });
@@ -635,7 +652,7 @@ function renderMe(){
  h+='<div class="card"><h2 style="margin-bottom:9px">数据管理</h2><div class="note blue" style="margin-bottom:10px">数据只存在这台手机的浏览器里。换手机或清理浏览器前，先导出备份（含错题图片）。</div><button class="qa" data-act="export"><span class="ico" style="background:var(--bluebg);color:var(--blue)">出</span><span>导出备份 JSON</span></button><button class="qa" data-act="import"><span class="ico" style="background:var(--purplebg);color:var(--purple)">入</span><span>导入备份</span></button><input type="file" id="import-file" accept="application/json" style="display:none"><button class="btn danger wide" data-act="clear-all">清空全部数据</button></div>';
  h+='<div class="card"><h2 style="margin-bottom:8px;">像 APP 一样全屏</h2><div class="note blue">用手机 Chrome 打开这个地址 → 右上角菜单 → 「添加到主屏幕」或「安装应用」，然后从桌面图标打开，就没有浏览器工具栏了。WorkBuddy 内置浏览器里点安装可能不生效。</div></div>';
 
-h+='<div class="card"><h2 style="margin-bottom:8px;">电脑端 PDF 框选工具</h2><div class="note blue" style="margin-bottom:10px">电脑上打开下面的地址，上传题目 PDF 和答案 PDF，用鼠标拖框选题目 → 导出框选包 JSON → 回到「错题本 → 导入框选包」传到手机。手机屏幕小，批量录题用电脑更省力。</div><div class="row"><input id="tool-url" readonly value="https://eiheiha.github.io/kaogong-workbench/pdf-tool.html" style="flex:1;font-size:12px" onclick="this.select()"><button class="btn primary" data-act="copy-tool-url">复制</button></div></div>';
+h+='<div class="card"><h2 style="margin-bottom:8px;">电脑端 PDF 框选工具</h2><div class="note blue" style="margin-bottom:10px">电脑上打开下面的地址，上传题目 PDF 和答案 PDF，用鼠标拖框选题目 → 导出框选包 JSON → 回到「错题本 → 导入框选包」传到手机。手机屏幕小，批量录题用电脑更省力。</div><div class="row"><input id="tool-url" readonly value="https://eiheiha.github.io/kaogong-workbench/pdf-tool.html" style="flex:1;font-size:12px" onclick="this.select()"><button class="btn primary" data-act="copy-tool-url">复制</button></div><button class="btn sm" data-act="export-library" style="margin-top:10px;">导出套卷 + 知识点给电脑</button><div class="tiny muted" style="margin-top:6px;">导出的 JSON 在电脑工具页顶部导入，来源名称就能下拉选已有套卷，错题也能关联已有知识点。</div></div>';
 
  h+='<div class="small muted" style="text-align:center;padding:8px 0 20px">考公工作台 · 本地离线版 v12</div>';
  document.getElementById('page-me').innerHTML=h;
@@ -677,6 +694,7 @@ function tierSheet(){
  showSheet(h);
 }
 function exportData(){idbAll().then(function(imgs){var out=JSON.parse(JSON.stringify(ST));out._images=imgs;var blob=new Blob([JSON.stringify(out,null,2)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='考公工作台备份-'+today()+'.json';a.click();setTimeout(function(){URL.revokeObjectURL(a.href)},1000);toast('已导出备份')}).catch(function(){toast('导出图片失败')})}
+function exportLibrary(){var sources=[];(ST.papers||[]).forEach(function(p){if(p&&p.name&&sources.indexOf(p.name)<0)sources.push(p.name)});(ST.mistakes||[]).forEach(function(m){var s=m&&m.sourceName;if(s&&sources.indexOf(s)<0)sources.push(s)});var notes=(ST.notes||[]).map(function(n){return{term:n.term||'',module:n.module||''}}).filter(function(n){return n.term});var out={app:'kaogong-workbench',type:'library',version:1,createdAt:new Date().toISOString(),sources:sources,papers:(ST.papers||[]).map(function(p){return{id:p.id,name:p.name,date:p.date,source:p.source}}),notes:notes};var blob=new Blob([JSON.stringify(out)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='考公资料给电脑-'+today()+'.json';a.click();setTimeout(function(){URL.revokeObjectURL(a.href)},1000);toast('已导出 '+sources.length+' 个套卷/来源、'+notes.length+' 个知识点')}
 
 function savePaper(){
  var name=document.getElementById('f-name').value.trim(),date=document.getElementById('f-date').value,score=num(document.getElementById('f-score').value);
@@ -716,26 +734,41 @@ function mistakeForm(m){
  h+='<div class="field"><label>题目内容 / 关键词（闪卡正面）</label><textarea id="m-content" style="min-height:50px">'+esc(m?m.content:'')+'</textarea></div>';
  h+='<div class="field"><label>答案 / 解析（闪卡背面，默认折叠）</label><textarea id="m-answer" style="min-height:58px" placeholder="写这道题的正确思路或答案">'+esc(m?(m.answer!=null?m.answer:m.reasonDetail||''):'')+'</textarea></div>';
  h+='<div class="field"><label>题目图片（可选）</label><input type="file" id="m-img" accept="image/*"><div id="m-img-preview">'+(m&&m.imgId?'<img class="thumb" data-img="'+m.imgId+'" alt="题目">':'')+'</div></div>';
- h+='<div class="field"><label>一级错因</label><select id="m-cat">'+CATS.map(function(x,i){return '<option value="'+i+'" '+(m&&m.category===x?'selected':'')+'>'+esc(x)+'</option>'}).join('')+'</select></div>';
- var ci=m?Math.max(0,CATS.indexOf(m.category)):0,pre=String(ci+1);
- h+='<div class="field"><label>细分原因</label><select id="m-reason">'+DICT.filter(function(x){return x[0][0]===pre}).map(function(x){return '<option value="'+x[0]+'" '+(m&&m.reasonCode===x[0]?'selected':'')+'>'+x[0]+' '+esc(x[1])+'</option>'}).join('')+'</select></div>';
- h+='<div class="field"><label>具体原因</label><textarea id="m-detail" style="min-height:50px">'+esc(m?m.reasonDetail:'')+'</textarea></div>';
- h+='<div class="field"><label>改正方法（自动带出，可改）</label><textarea id="m-fix" style="min-height:58px">'+esc(m?m.fixMethod:DICT.find(function(x){return x[0]===pre+'.1'})[2])+'</textarea></div>';
- h+='<div class="field"><label>具体实操</label><textarea id="m-do" style="min-height:50px">'+esc(m?m.concrete:'')+'</textarea></div>';
+ UI.editReasons=reasonsOf(m).map(function(r){return{category:r.category||'',reasonCode:r.reasonCode||'',reasonDetail:r.reasonDetail||'',fixMethod:r.fixMethod||'',concrete:r.concrete||''}});
+ if(!UI.editReasons.length)UI.editReasons=[{category:CATS[0],reasonCode:defaultReasonFor(CATS[0]),reasonDetail:'',fixMethod:defaultFixFor(CATS[0]),concrete:''}];
+ h+='<div class="field"><label>错因分析（可添加多个）</label><div id="m-reasons"></div><button class="btn sm" type="button" id="m-add-reason" style="margin-top:5px">＋增加错因</button></div>';
  h+='<button class="btn primary wide" data-act="save-mistake" data-id="'+(m?m.id:'')+'">保存错题</button>';
- showSheet(h);loadThumbs();
+ function renderReasonCards(){
+  var box=document.getElementById('m-reasons');if(!box)return;
+  box.innerHTML=UI.editReasons.map(function(r,ri){
+   return '<div class="card tight" style="padding:9px 10px;margin-bottom:8px">'
+    +'<div class="row" style="justify-content:space-between;margin-bottom:5px"><b class="small">错因 '+(ri+1)+'</b>'+(UI.editReasons.length>1?'<button class="btn sm danger" type="button" data-rm="'+ri+'">删除</button>':'')+'</div>'
+    +'<div class="field"><label>一级错因</label><select data-ri="'+ri+'" data-rf="category">'+CATS.map(function(c,j){return '<option value="'+j+'" '+(c===r.category?'selected':'')+'>'+esc(c)+'</option>'}).join('')+'</select></div>'
+    +'<div class="field"><label>细分原因</label><select data-ri="'+ri+'" data-rf="reasonCode">'+reasonOptsFor(r.category,r.reasonCode)+'</select></div>'
+    +'<div class="field"><label>具体原因</label><textarea data-ri="'+ri+'" data-rf="reasonDetail" style="min-height:46px">'+esc(r.reasonDetail)+'</textarea></div>'
+    +'<div class="field"><label>改正方法（自动带出，可改）</label><textarea data-ri="'+ri+'" data-rf="fixMethod" style="min-height:50px">'+esc(r.fixMethod)+'</textarea></div>'
+    +'<div class="field"><label>具体实操</label><textarea data-ri="'+ri+'" data-rf="concrete" style="min-height:46px">'+esc(r.concrete)+'</textarea></div></div>';
+  }).join('');
+  Array.prototype.forEach.call(box.querySelectorAll('[data-rf]'),function(node){node.addEventListener('change',function(){
+   var ri=parseInt(node.getAttribute('data-ri'),10),rf=node.getAttribute('data-rf'),r=UI.editReasons[ri];if(!r)return;
+   if(rf==='category'){var c=CATS[parseInt(node.value,10)]||CATS[0];r.category=c;r.reasonCode=defaultReasonFor(c);r.fixMethod=defaultFixFor(c);renderReasonCards();return}
+   if(rf==='reasonCode'){r.reasonCode=node.value;var d=DICT.find(function(x){return x[0]===node.value});if(d)r.fixMethod=d[2];renderReasonCards();return}
+   r[rf]=node.value;
+  })});
+  Array.prototype.forEach.call(box.querySelectorAll('[data-rm]'),function(btn){btn.addEventListener('click',function(){UI.editReasons.splice(parseInt(btn.getAttribute('data-rm'),10),1);if(!UI.editReasons.length)UI.editReasons.push({category:CATS[0],reasonCode:defaultReasonFor(CATS[0]),reasonDetail:'',fixMethod:defaultFixFor(CATS[0]),concrete:''});renderReasonCards()})});
+ }
+ showSheet(h);loadThumbs();renderReasonCards();
+ document.getElementById('m-add-reason').addEventListener('click',function(){var used=UI.editReasons.map(function(r){return r.category}),c=CATS.find(function(x){return used.indexOf(x)<0})||CATS[0];UI.editReasons.push({category:c,reasonCode:defaultReasonFor(c),reasonDetail:'',fixMethod:defaultFixFor(c),concrete:''});renderReasonCards()});
  var typeSel=document.getElementById('m-type'),modSel=document.getElementById('m-module'),subSel=document.getElementById('m-sub');
  function refreshMods(){var names=moduleNames(document.getElementById('m-exam').value==='xingce');modSel.innerHTML=names.map(function(n){return '<option>'+n+'</option>'}).join('');refreshSubs()}
  function refreshSubs(){var isX=modSel.value==='政治理论'||modSel.value==='常识'||modSel.value==='言语理解'||modSel.value==='数量'||modSel.value==='判断推理'||modSel.value==='资料分析';var names=subNames(isX,modSel.value);subSel.innerHTML='<option value="">无</option>'+names.map(function(n){return '<option>'+n+'</option>'}).join('')}
  document.getElementById('m-exam').addEventListener('change',refreshMods);typeSel.addEventListener('change',refreshMods);modSel.addEventListener('change',refreshSubs);
- var cat=document.getElementById('m-cat'),reas=document.getElementById('m-reason');
- cat.addEventListener('change',function(){var p=String(parseInt(cat.value,10)+1),arr=DICT.filter(function(x){return x[0][0]===p});reas.innerHTML=arr.map(function(x){return '<option value="'+x[0]+'">'+x[0]+' '+esc(x[1])+'</option>'}).join('');document.getElementById('m-fix').value=arr[0][2]});
- reas.addEventListener('change',function(){var d=DICT.find(function(x){return x[0]===reas.value});if(d)document.getElementById('m-fix').value=d[2]});
  document.getElementById('m-img').addEventListener('change',function(e){var f=e.target.files[0],box=document.getElementById('m-img-preview');if(!f)return;compressImage(f).then(function(d){function show(){box.innerHTML='<img class="thumb" src="'+d+'" alt="题目"><button class="toggle" data-act="crop-image">裁剪图片</button>';box._data=d;box.querySelector('[data-act="crop-image"]').addEventListener('click',function(){inlineCrop(box._data,box,function(d2){UI.newImg=d2;d=d2;show()})})}show()}).catch(function(){toast('图片读取失败')})});
 }
 function saveMistake(id){
  var base=document.getElementById('m-date').value||today(),old=id?getMistake(id):null;
- var m={id:id||uid(),examType:document.getElementById('m-exam').value,sourceType:document.getElementById('m-type').value,sourceName:document.getElementById('m-src').value.trim(),sourceDetail:document.getElementById('m-pos').value.trim(),module:document.getElementById('m-module').value,subModule:document.getElementById('m-sub').value,qNo:document.getElementById('m-qno').value.trim(),content:document.getElementById('m-content').value.trim(),answer:document.getElementById('m-answer').value.trim(),category:CATS[parseInt(document.getElementById('m-cat').value,10)],reasonCode:document.getElementById('m-reason').value,reasonDetail:document.getElementById('m-detail').value.trim(),fixMethod:document.getElementById('m-fix').value.trim(),concrete:document.getElementById('m-do').value.trim(),baseDate:base,due:old&&old.baseDate===base?(old.srs&&old.srs.due||old.due||today()):today(),srs:old&&old.baseDate===base?old.srs:{due:today(),interval:0,reps:0,lapses:0},rounds:old&&old.baseDate===base?old.rounds:[],imgId:old?old.imgId:'',answerImgId:old?old.answerImgId:'',review5:old?old.review5:{},createdAt:old?old.createdAt:Date.now()};
+ var saveReasons=(UI.editReasons||[]).filter(function(r){return r.category||r.reasonCode||r.reasonDetail||r.fixMethod||r.concrete}).map(function(r){return{category:r.category||'',reasonCode:r.reasonCode||'',reasonDetail:r.reasonDetail||'',fixMethod:r.fixMethod||'',concrete:r.concrete||''}}),rp=saveReasons[0]||{};
+ var m={id:id||uid(),examType:document.getElementById('m-exam').value,sourceType:document.getElementById('m-type').value,sourceName:document.getElementById('m-src').value.trim(),sourceDetail:document.getElementById('m-pos').value.trim(),module:document.getElementById('m-module').value,subModule:document.getElementById('m-sub').value,qNo:document.getElementById('m-qno').value.trim(),content:document.getElementById('m-content').value.trim(),answer:document.getElementById('m-answer').value.trim(),category:rp.category||'',reasonCode:rp.reasonCode||'',reasonDetail:rp.reasonDetail||'',fixMethod:rp.fixMethod||'',concrete:rp.concrete||'',reasons:saveReasons,baseDate:base,due:old&&old.baseDate===base?(old.srs&&old.srs.due||old.due||today()):today(),srs:old&&old.baseDate===base?old.srs:{due:today(),interval:0,reps:0,lapses:0},rounds:old&&old.baseDate===base?old.rounds:[],imgId:old?old.imgId:'',answerImgId:old?old.answerImgId:'',review5:old?old.review5:{},createdAt:old?old.createdAt:Date.now()};
  if(UI.newImg&&String(UI.newImg).indexOf('data:')===0){m.imgId='img-'+m.id;idbPut(m.imgId,UI.newImg).catch(function(){})}
  if(old){var i=ST.mistakes.findIndex(function(x){return x.id===id});ST.mistakes[i]=m}else ST.mistakes.push(m);
  UI.newImg='';save();hideSheet();toast('已保存错题');renderMistakes();
@@ -758,13 +791,18 @@ function mistakeDetail(id){
   if(asrc)h+='<img src="'+asrc+'" style="width:100%;max-height:340px;object-fit:contain;border-radius:10px;background:#F1EFE8;margin-top:8px" alt="解析图">';
   else if(m.answerImgId)h+='<div class="tiny muted" style="margin-top:7px;">解析图没能加载。</div>';
   h+='</div>';
-  if(m.category||m.reasonCode||m.reasonDetail||m.fixMethod||m.concrete){
-   h+='<div class="card tight"><h3 style="margin-bottom:7px;">错因分析</h3>';
-   if(m.category)h+='<div class="small" style="margin-top:5px">一级错因：'+esc(m.category)+'</div>';
-   if(m.reasonCode)h+='<div class="small" style="margin-top:4px">细分原因：'+esc(m.reasonCode)+(d?' '+esc(d[1]):'')+'</div>';
-   if(m.reasonDetail)h+='<div class="small" style="margin-top:4px">具体原因：'+esc(m.reasonDetail)+'</div>';
-   if(m.fixMethod)h+='<div class="note teal" style="margin-top:8px">改正方法：'+esc(m.fixMethod)+'</div>';
-   if(m.concrete)h+='<div class="small" style="margin-top:6px">具体实操：'+esc(m.concrete)+'</div>';
+  var mrs=reasonsOf(m);
+  if(mrs.length){
+   h+='<div class="card tight"><h3 style="margin-bottom:7px;">错因分析'+(mrs.length>1?'（'+mrs.length+' 项）':'')+'</h3>';
+   mrs.forEach(function(r,k){
+    var rd=DICT.find(function(x){return x[0]===r.reasonCode});
+    if(mrs.length>1)h+='<div class="small" style="margin-top:8px;font-weight:600;color:var(--teal)">错因 '+(k+1)+'</div>';
+    if(r.category)h+='<div class="small" style="margin-top:5px">一级错因：'+esc(r.category)+'</div>';
+    if(r.reasonCode)h+='<div class="small" style="margin-top:4px">细分原因：'+esc(r.reasonCode)+(rd?' '+esc(rd[1]):'')+'</div>';
+    if(r.reasonDetail)h+='<div class="small" style="margin-top:4px">具体原因：'+esc(r.reasonDetail)+'</div>';
+    if(r.fixMethod)h+='<div class="note teal" style="margin-top:8px">改正方法：'+esc(r.fixMethod)+'</div>';
+    if(r.concrete)h+='<div class="small" style="margin-top:6px">具体实操：'+esc(r.concrete)+'</div>';
+   });
    h+='</div>';
   }
   h+='<div class="grid2" style="margin-top:10px;gap:8px"><button class="btn primary" data-act="open-flash" data-id="'+m.id+'">去复盘这道题</button><button class="btn" data-act="edit-mistake" data-id="'+m.id+'">编辑</button></div>';
@@ -1036,6 +1074,7 @@ else if(a==='new-mistake'){UI.newImg='';mistakeForm(null)}
  else if(a==='open-link'){var ln=ST.notes.find(function(x){return x.id===id}).links[parseInt(el.getAttribute('data-i'),10)];if(ln.type==='mistake'){hideSheet();go('mistakes');setTimeout(function(){mindSheet(ln.id)},50)}else{hideSheet();go('work');setTimeout(function(){manageCourse(ln.id)},50)}}
  else if(a==='save-target'){var n2=num(document.getElementById('set-target').value);if(n2!=null){ST.settings.target=n2;save();toast('目标已保存')}}
  else if(a==='copy-tool-url'){var ti=document.getElementById('tool-url');if(ti){try{ti.select();document.execCommand('copy');toast('地址已复制')}catch(e){toast('请长按地址手动复制')}}}
+ else if(a==='export-library'){exportLibrary()}
  else if(a==='save-limit'){var lm=num(document.getElementById('set-limit').value);if(lm&&lm>0){ST.settings.dailyLimit=Math.round(lm);save();toast('上限已保存');renderMe()}}
  else if(a==='save-note-limit'){var nl=num(document.getElementById('set-note-limit').value);if(nl&&nl>0){ST.settings.noteLimit=Math.round(nl);save();toast('知识点上限已保存');renderMe()}}
  else if(a==='tier-sheet'){tierSheet()}
