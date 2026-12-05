@@ -30,6 +30,8 @@ button.primary{background:#1D9E75;border-color:#1D9E75;color:#fff}
 button.warn{background:#A64E13;border-color:#A64E13;color:#fff}
 button.danger{background:#FCEBEB;border-color:#F09595;color:#A32D2D}
 button.sm{padding:4px 9px;font-size:12px}
+.fbar{display:flex;flex-wrap:wrap;gap:5px;margin-top:5px}
+.fbar button{padding:3px 7px;font-size:11px;border-radius:6px;background:#F4FBF8;border-color:#9DD9C4;color:#0F6E56}
 button:disabled{opacity:.45;cursor:not-allowed}
 .row{display:flex;gap:8px;align-items:center}
 .stage{position:relative;width:100%;margin:0;line-height:0;background:#F1EFE8;border:1px solid #E8E8E2;border-radius:10px;overflow:visible;user-select:none;-webkit-user-select:none}
@@ -192,6 +194,24 @@ var XC=[
  {key:'judge',name:'判断推理',total:35,subs:[{key:'graphic',name:'图形推理',total:10},{key:'definition',name:'定义判断',total:10},{key:'analogy',name:'类比推理',total:5},{key:'logicj',name:'逻辑判断',total:5},{key:'group',name:'一拖五',total:5}]},
  {key:'data',name:'资料分析',total:20,subs:[]}
 ];
+var FORMULA_SNIPPETS={
+ c:'C(n,m) = n! / (m! × (n−m)!)\n例：C(5,2) = 10 · 从 5 个选 2 个，不看顺序',
+ a:'A(n,m) = n! / (n−m)!\n例：A(5,2) = 20 · 从 5 个选 2 个并排顺序',
+ frac:'设总量 = （分母的最小公倍数）\n甲:乙 = 3:4 → 甲 = 3份，乙 = 4份，总量 = 7份',
+ prob:'【题型】排列组合 · 概率\n【识别】只选人不排顺序 → 用 C\n【列式】总数 = C(n,m)；有利 = ...\n【计算】所求概率 = 有利/总数 = ...\n【答案】\n【易错】',
+ eng:'【题型】工程问题\n【设总量】设总量 = ...（时间的最小公倍数）\n【效率】甲 = 总量/时间；乙 = ...\n【列式】合作 = 总量/(甲效+乙效) = ...\n【答案】\n【易错】',
+ eq:'设未知数为 x\n列式：... = ...\n解得：x = ...\n答：...'
+};
+function insertFormula(btn,kind){
+ var ta=btn.closest('.field')?btn.closest('.field').querySelector('textarea[data-f="answer"]'):null;
+ if(!ta)return;
+ var t=FORMULA_SNIPPETS[kind]||'',s=ta.selectionStart==null?ta.value.length:ta.selectionStart,e=ta.selectionEnd==null?s:ta.selectionEnd;
+ var before=ta.value.slice(0,s),after=ta.value.slice(e),sep=before&&!/\n$/.test(before)?'\n':'',tail=after&&!/\n$/.test(t)?'\n':'';
+ ta.value=before+sep+t+tail+after;ta.focus();
+ var pos=(before+sep+t+tail).length;try{ta.setSelectionRange(pos,pos)}catch(err){}
+ ta.dispatchEvent(new Event('change',{bubbles:true}));
+}
+function formulaBarHTML(){return '<div class="fbar">'+[['c','C(n,m)'],['a','A(n,m)'],['frac','分数比例'],['prob','概率模板'],['eng','工程模板'],['eq','方程模板']].map(function(x){return '<button type="button" title="插入'+esc(x[1])+'" onclick="insertFormula(this,\''+x[0]+'\')">'+esc(x[1])+'</button>'}).join('')+'</div>'}
 function subModuleName(mod,sub){
  var v=String(sub==null?'':sub).trim();if(!v)return '';
  var m=XC.find(function(x){return x.name===mod}),s=m&&(m.subs||[]).find(function(x){return x.name===v||x.key===v});
@@ -612,7 +632,7 @@ function renderItems(){
   var f='<div class="iform">'
    +'<div class="grid3"><div class="field"><label>题号</label><input data-i="'+i+'" data-f="qNo" value="'+esc(it.qNo)+'"></div><div class="field"><label>模块</label><select data-i="'+i+'" data-f="module">'+XC.map(function(m){return '<option '+(m.name===it.module?'selected':'')+'>'+m.name+'</option>'}).join('')+'</select></div><div class="field"><label>细分模块（可直接输入，可触发规则）</label><input list="subModuleList" data-i="'+i+'" data-f="subModule" value="'+esc(it.subModule||'')+'" placeholder="如 图形推理 / 法律常识"></div></div>'
    +'<div class="field"><label>来源名称（自动记忆，可下拉选套卷）</label><input list="sourceList" data-i="'+i+'" data-f="sourceName" value="'+esc(it.sourceName)+'" title="'+esc(it.sourceName)+'" placeholder="书名 / 套卷 / 讲义"></div>'
-   +'<div class="grid3"><div class="field"><label>来源位置（自动读页码，可改）</label><input data-i="'+i+'" data-f="sourceDetail" value="'+esc(it.sourceDetail)+'" placeholder="页码 / 题号"></div><div class="field"><label>题目内容 / 关键词（闪卡正面）</label><textarea class="ta" data-i="'+i+'" data-f="content">'+esc(it.content)+'</textarea></div><div class="field"><label>答案 / 解析（闪卡背面）</label><textarea class="ta" data-i="'+i+'" data-f="answer">'+esc(it.answer)+'</textarea></div></div>'
+   +'<div class="grid3"><div class="field"><label>来源位置（自动读页码，可改）</label><input data-i="'+i+'" data-f="sourceDetail" value="'+esc(it.sourceDetail)+'" placeholder="页码 / 题号"></div><div class="field"><label>题目内容 / 关键词（闪卡正面）</label><textarea class="ta" data-i="'+i+'" data-f="content">'+esc(it.content)+'</textarea></div><div class="field"><label>答案 / 解析（闪卡背面）</label><textarea class="ta" data-i="'+i+'" data-f="answer">'+esc(it.answer)+'</textarea>'+formulaBarHTML()+'</div></div>'
    +'<div class="grid2"><div class="field"><label>主解析框（换绑会清空已有解析续框）</label><select data-i="'+i+'" data-f="answerId">'+answerOptions('不配解析图')+'</select></div><div class="field"><label>追加解析框（可逐次添加多个）</label><select data-i="'+i+'" data-f="addAnswerId">'+answerOptions('选择要追加的解析框…')+'</select></div></div>'
    +reasonsHTML(it,i)
    +'</div>';
