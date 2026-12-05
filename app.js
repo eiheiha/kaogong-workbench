@@ -724,7 +724,7 @@ function playTone(kind){
 }
 function examAudioUrl(type){
  if(type==='shenlun')return 'exam-audio-shenlun-'+shenlunVariant();
- return 'exam-audio-xingce-'+xingceVariant();
+ return 'exam-audio-xingce';
 }
 function playExamAudio(loop){
  var e=UI.exam;if(!e)return;var t=e.type,prof=audioProfile(t);
