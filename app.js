@@ -213,7 +213,7 @@ function showSheet(html){var s=document.getElementById('sheet');s.innerHTML=html
 function hideSheet(){if(UI.timer&&UI.timer.interval){clearInterval(UI.timer.interval);UI.timer.interval=null}document.getElementById('sheet').classList.remove('on');document.getElementById('mask').classList.remove('on')}
 
 /* ===== 全屏看大图：长条截图默认按宽度铺满，可双指/按钮缩放 ===== */
-var IV={z:1,mode:'width',d1:0,z1:0,lastTap:0};
+var IV={z:1,mode:'width',rot:0,d1:0,z1:0,lastTap:0,full:false};
 function ivLayout(){
  var v=document.getElementById('imgv');if(!v||!v.classList.contains('on'))return;
  var im=document.getElementById('ivimg'),st=document.getElementById('ivstage'),wr=document.getElementById('ivwrap');
@@ -222,19 +222,62 @@ function ivLayout(){
  var aw=Math.max(80,st.clientWidth-10),ah=Math.max(80,st.clientHeight-10);
  var base=IV.mode==='width'?aw:Math.min(nw,aw,ah*nw/nh);
  var bw=base,bh=base*nh/nw;
- im.style.width=bw+'px';im.style.height=bh+'px';im.style.transform='scale('+IV.z+')';
- wr.style.width=Math.round(bw*IV.z)+'px';wr.style.height=Math.round(bh*IV.z)+'px';
+ im.style.width=bw+'px';im.style.height=bh+'px';
+ if(IV.rot){
+  im.style.position='absolute';im.style.left='50%';im.style.top='50%';im.style.marginLeft=(-bw/2)+'px';im.style.marginTop=(-bh/2)+'px';
+  im.style.transformOrigin='center center';im.style.transform='rotate(90deg) scale('+IV.z+')';
+  wr.style.width=Math.round(bh*IV.z)+'px';wr.style.height=Math.round(bw*IV.z)+'px';
+ }else{
+  im.style.position='relative';im.style.left='';im.style.top='';im.style.marginLeft='';im.style.marginTop='';
+  im.style.transformOrigin='top left';im.style.transform='scale('+IV.z+')';
+  wr.style.width=Math.round(bw*IV.z)+'px';wr.style.height=Math.round(bh*IV.z)+'px';
+ }
  var mw=document.getElementById('iv-mw'),ms=document.getElementById('iv-ms');
  if(mw)mw.classList.toggle('on',IV.mode==='width');if(ms)ms.classList.toggle('on',IV.mode==='screen');
 }
 function openImgViewer(src,mode){
- if(!src)return;IV.z=1;IV.mode=mode||'width';
+ if(!src)return;IV.z=1;IV.mode=mode||'width';IV.rot=0;
  var im=document.getElementById('ivimg');im.onload=ivLayout;im.src=src;
  var v=document.getElementById('imgv');v.classList.add('on');
- var st=document.getElementById('ivstage');st.scrollTop=0;st.scrollLeft=0;ivLayout();
+ var st=document.getElementById('ivstage');st.scrollTop=0;st.scrollLeft=0;
+ var rb=document.getElementById('iv-rot');if(rb)rb.textContent='↻ 横屏';
+ ivLayout();
 }
-function closeImgViewer(){var v=document.getElementById('imgv');if(v)v.classList.remove('on');var im=document.getElementById('ivimg');if(im)im.removeAttribute('src')}
+function closeImgViewer(){
+ var v=document.getElementById('imgv');if(v)v.classList.remove('on');
+ var im=document.getElementById('ivimg');if(im)im.removeAttribute('src');
+ IV.rot=0;
+ try{if(document.fullscreenElement&&document.exitFullscreen)document.exitFullscreen()}catch(e){}
+ try{if(screen.orientation&&screen.orientation.unlock)screen.orientation.unlock()}catch(e){}
+}
 function ivSetMode(m){IV.mode=m;IV.z=1;var st=document.getElementById('ivstage');st.scrollTop=0;st.scrollLeft=0;ivLayout()}
+/* 点「横屏」：先试全屏 + 屏幕方向锁；手机/浏览器不支持时把图片本身转 90° */
+function ivRotateImage(){
+ IV.rot=IV.rot?0:90;
+ var rb=document.getElementById('iv-rot');if(rb)rb.textContent=IV.rot?'↺ 转回':'↻ 横屏';
+ var st=document.getElementById('ivstage');st.scrollTop=0;st.scrollLeft=0;ivLayout();
+ toast(IV.rot?'图片已旋转 90°，上下拖动看全文':'已转回正向');
+}
+function ivLandscape(){
+ if(IV.rot){ivRotateImage();return}
+ var v=document.getElementById('imgv');
+ function fallback(){ivRotateImage()}
+ function afterFull(){
+  try{
+   if(screen.orientation&&screen.orientation.lock){
+    var pr=screen.orientation.lock('landscape');
+    if(pr&&pr.then)pr.then(function(){toast('已横屏，点「铺满宽」字更大')}).catch(fallback);
+    else fallback();
+   }else fallback();
+  }catch(e){fallback()}
+ }
+ try{
+  var req=v.requestFullscreen||v.webkitRequestFullscreen;
+  if(!req){fallback();return}
+  var pr2=req.call(v);IV.full=true;
+  if(pr2&&pr2.then)pr2.then(afterFull).catch(fallback);else afterFull();
+ }catch(e){fallback()}
+}
 function ivSetZoom(z){IV.z=Math.max(.5,Math.min(5,z));var st=document.getElementById('ivstage'),cx=st.scrollLeft+st.clientWidth/2,cy=st.scrollTop+st.clientHeight/2;ivLayout();st.scrollLeft=Math.max(0,cx-st.clientWidth/2);st.scrollTop=Math.max(0,cy-st.clientHeight/2)}
 function initImgViewer(){
  var st=document.getElementById('ivstage');if(!st)return;
@@ -1295,7 +1338,7 @@ function examDelAudio(t){
   confirmBox('删除本机这段录音？可释放约 '+Math.round(meta.size/1048576)+'MB 空间。',function(){
    idbDelAudio(key).then(function(){
     ST.examCfg=ST.examCfg||{};
-    if(ST.examCfg.audioNames)delete ST.examCfg.audioNames[t];
+    if(ST.examCfg.audioNames){delete ST.examCfg.audioNames[t];delete ST.examCfg.audioNames[key]}
     save();renderExam();toast('已删除本机录音');
    });
   });
@@ -1305,7 +1348,8 @@ function refreshExamAudioRow(t){
  var row=document.getElementById('ex-audio-row');if(!row)return;
  function paint(meta,err){
   var r=document.getElementById('ex-audio-row');if(!r)return;
-  var name=(ST.examCfg&&ST.examCfg.audioNames&&ST.examCfg.audioNames[t])||(meta&&meta.name)||'未导入录音';
+  var nk=examAudioUrl(t),custom=(ST.examCfg&&ST.examCfg.audioNames&&ST.examCfg.audioNames[nk])||'';
+  var name=!meta?'未导入录音':String(custom||(meta&&meta.name)||'未命名录音').replace(/\.[^.]+$/,'');
   var label=meta?'<span class="pill teal">已存本机 '+Math.round(meta.size/1048576)+'MB</span>':'<span class="pill gray">未导入</span>';
   r.innerHTML='<div class="row"><span class="grow small">'+esc(name)+'</span>'+label+'</div>'+
    '<div class="row" style="margin-top:6px"><label class="btn sm" style="cursor:pointer">'+(meta?'更换录音':'导入录音')+'<input type="file" accept="audio/*" id="ex-audio" style="display:none" data-ex-type="'+t+'"></label>'+
@@ -1349,7 +1393,8 @@ function renderExam(){
   h+='<div class="card"><div class="field"><label>考试版本</label><div class="seg"><button class="'+(v==='guokao'?'on':'')+'" data-act="exam-variant" data-v="guokao">国考</button><button class="'+(v==='shaanxi'?'on':'')+'" data-act="exam-variant" data-v="shaanxi">'+(t==='xingce'?'陕西省考':'省考申论')+'</button></div></div>';
   if(t==='xingce')h+='<div class="tiny muted" style="margin-bottom:8px">当前题量：'+XC.map(function(m){return m.name.slice(0,2)+' '+m.total}).join(' / ')+' · 合计 '+XC.reduce(function(s,m){return s+m.total},0)+' 题</div>';
   h+='<div class="field"><label>考试时长（分钟）</label><input id="ex-mins" type="number" value="'+mins+'"></div><div class="row"><button class="btn sm" data-act="exam-save-mins">保存时长</button><span class="tiny muted">切换版本会恢复该版本默认时长，录音也分开存</span></div></div>';
-  h+='<div class="card"><h2 style="margin-bottom:8px;">考场录音</h2><div class="tiny muted" style="margin-bottom:10px;">录音文件选一次存进本机，之后一直在，不用每次导入。文件不上传，只有这台设备能读。</div>';
+  var vlabel=t==='xingce'?(v==='guokao'?'国考行测':'陕西省考行测'):(v==='guokao'?'国考申论':'省考申论');
+  h+='<div class="card"><h2 style="margin-bottom:8px;">考场录音 <span class="tiny muted" style="font-weight:400">当前：'+vlabel+'</span></h2><div class="tiny muted" style="margin-bottom:10px;">录音文件选一次存进本机，之后一直在，不用每次导入。切换考试版本会切到该版本自己的录音。文件不上传，只有这台设备能读。</div>';
   h+='<div class="exam-audio" id="ex-audio-row" style="display:block"><span class="grow tiny muted">正在读取本机录音…</span></div>';
   h+='<div class="note blue" style="margin-top:10px;">录音节点：0:00–'+fmtClock(prof.pre[0][0]*1000)+' 考前准备；'+prof.pre.map(function(p){return fmtClock(p[0]*1000)+' '+p[1]}).join('；')+'；'+prof.start+' 开始答题，'+prof.end+' 播报考试结束（后面是收尾广播）。开考自动跳到 '+prof.start+'，计时从 0 开始共 '+prof.examMin+' 分钟。</div>';
   h+='<button class="btn wide primary" data-act="exam-go" style="margin-top:10px">开考 · 开始计时</button></div>';
@@ -2624,6 +2669,7 @@ document.addEventListener('click',function(e){
  if(a==='iv-close'){closeImgViewer();return}
  else if(a==='iv-mode'){ivSetMode(v);return}
  else if(a==='iv-zoom'){ivSetZoom(IV.z*(v==='in'?1.3:1/1.3));return}
+ else if(a==='iv-rotate'){ivLandscape();return}
  else if(a==='toggle-task'){toggleDone(today(),el.getAttribute('data-k'));renderWork()}
  else if(a==='part-sheet'){
   var pk=el.getAttribute('data-k'),plabel=el.getAttribute('data-label')||'这项任务',pp=partOf(today(),pk);
@@ -2887,7 +2933,7 @@ document.addEventListener('change',function(e){
   idbPutAudio(examAudioUrl(tp),af,function(done,total){toast('正在保存录音 '+Math.round(done/total*100)+'%…')})
   .then(function(meta){
    ST.examCfg=ST.examCfg||{};ST.examCfg.audioNames=ST.examCfg.audioNames||{};
-   ST.examCfg.audioNames[tp]=af.name.replace(/\.[^.]+$/,'');
+   ST.examCfg.audioNames[examAudioUrl(tp)]=af.name.replace(/\.[^.]+$/,'');
    save();renderExam();toast('录音已存本机，'+Math.round(meta.size/1048576)+'MB，以后不用再导');
   }).catch(function(err){toast('录音保存失败：'+((err&&err.message)||'存储空间不足'))});
   e.target.value=''
