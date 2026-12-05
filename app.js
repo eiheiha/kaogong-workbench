@@ -211,6 +211,39 @@ function copyPrompt(v,txt){
 function toast(msg){var t=document.getElementById('toast');t.textContent=msg;t.className='toast on';clearTimeout(t._t);t._t=setTimeout(function(){t.className='toast'},1900)}
 function showSheet(html){var s=document.getElementById('sheet');s.innerHTML=html;s.classList.add('on');document.getElementById('mask').classList.add('on')}
 function hideSheet(){if(UI.timer&&UI.timer.interval){clearInterval(UI.timer.interval);UI.timer.interval=null}document.getElementById('sheet').classList.remove('on');document.getElementById('mask').classList.remove('on')}
+
+/* ===== 全屏看大图：长条截图默认按宽度铺满，可双指/按钮缩放 ===== */
+var IV={z:1,mode:'width',d1:0,z1:0,lastTap:0};
+function ivLayout(){
+ var v=document.getElementById('imgv');if(!v||!v.classList.contains('on'))return;
+ var im=document.getElementById('ivimg'),st=document.getElementById('ivstage'),wr=document.getElementById('ivwrap');
+ if(!im||!st||!wr)return;
+ var nw=im.naturalWidth||im.width||1,nh=im.naturalHeight||im.height||1;
+ var aw=Math.max(80,st.clientWidth-10),ah=Math.max(80,st.clientHeight-10);
+ var base=IV.mode==='width'?aw:Math.min(nw,aw,ah*nw/nh);
+ var bw=base,bh=base*nh/nw;
+ im.style.width=bw+'px';im.style.height=bh+'px';im.style.transform='scale('+IV.z+')';
+ wr.style.width=Math.round(bw*IV.z)+'px';wr.style.height=Math.round(bh*IV.z)+'px';
+ var mw=document.getElementById('iv-mw'),ms=document.getElementById('iv-ms');
+ if(mw)mw.classList.toggle('on',IV.mode==='width');if(ms)ms.classList.toggle('on',IV.mode==='screen');
+}
+function openImgViewer(src,mode){
+ if(!src)return;IV.z=1;IV.mode=mode||'width';
+ var im=document.getElementById('ivimg');im.onload=ivLayout;im.src=src;
+ var v=document.getElementById('imgv');v.classList.add('on');
+ var st=document.getElementById('ivstage');st.scrollTop=0;st.scrollLeft=0;ivLayout();
+}
+function closeImgViewer(){var v=document.getElementById('imgv');if(v)v.classList.remove('on');var im=document.getElementById('ivimg');if(im)im.removeAttribute('src')}
+function ivSetMode(m){IV.mode=m;IV.z=1;var st=document.getElementById('ivstage');st.scrollTop=0;st.scrollLeft=0;ivLayout()}
+function ivSetZoom(z){IV.z=Math.max(.5,Math.min(5,z));var st=document.getElementById('ivstage'),cx=st.scrollLeft+st.clientWidth/2,cy=st.scrollTop+st.clientHeight/2;ivLayout();st.scrollLeft=Math.max(0,cx-st.clientWidth/2);st.scrollTop=Math.max(0,cy-st.clientHeight/2)}
+function initImgViewer(){
+ var st=document.getElementById('ivstage');if(!st)return;
+ st.addEventListener('touchstart',function(e){if(e.touches.length===2){var a=e.touches[0],b=e.touches[1];IV.d1=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);IV.z1=IV.z}},{passive:true});
+ st.addEventListener('touchmove',function(e){if(e.touches.length===2&&IV.d1>0){var a=e.touches[0],b=e.touches[1],d=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);ivSetZoom(IV.z1*d/IV.d1);e.preventDefault()}},{passive:false});
+ st.addEventListener('touchend',function(e){if(e.touches.length<2)IV.d1=0},{passive:true});
+ st.addEventListener('click',function(e){if(e.target.id!=='ivimg')return;var t=Date.now();if(t-IV.lastTap<320){ivSetZoom(IV.z>1.2?1:2.5);IV.lastTap=0}else IV.lastTap=t});
+ window.addEventListener('resize',ivLayout);window.addEventListener('orientationchange',function(){setTimeout(ivLayout,250)});
+}
 function confirmBox(msg,cb){showSheet('<h2>请确认</h2><div class="note" style="margin-bottom:14px">'+esc(msg)+'</div><button class="btn danger wide" data-act="confirm-yes">确认</button><button class="btn wide" data-act="sheet-close">取消</button>');document.getElementById('sheet')._cb=cb}
 function go(tab){UI.tab=tab;document.querySelectorAll('.page').forEach(function(el){el.classList.remove('on')});document.getElementById('page-'+tab).classList.add('on');renderNav();render();try{window.scrollTo(0,0)}catch(e){}
  if(tab==='work'&&!UI.recitePrompted){UI.recitePrompted=true;var pn=ST.milestones.reduce(function(a,ms){return a+reciteQueue(ms).need},0);if(pn)setTimeout(function(){showSheet('<h2>今天还有 '+pn+' 项背诵</h2><div class="note" style="margin-bottom:12px;">已按「到期 + 薄弱优先」挑好具体错题和知识点，点进去就能背。</div><button class="btn primary wide" data-act="go-recite">开始背诵</button><button class="btn wide" data-act="sheet-close">稍后再说</button>')},120)}}
@@ -1002,12 +1035,12 @@ function renderRecite(){
  h+='<div class="card"><div class="row" style="margin-bottom:8px"><span class="pill '+(cur.type==='mistake'?'blue':'teal')+'">'+(cur.type==='mistake'?'错题':'知识点')+'</span><span class="tiny muted">'+esc(cur.sub)+'</span></div>';
  h+='<div style="font-size:14px;font-weight:600;margin-bottom:8px">'+esc(cur.title)+'</div>';
  if(m&&m.content)h+='<div style="font-size:13px;line-height:1.6;margin-bottom:8px">'+esc(m.content)+'</div>';
- if(m&&m.imgId)h+='<img id="recite-img" style="width:100%;max-height:260px;object-fit:contain;border-radius:10px;background:#F1EFE8;display:none" alt="题目">';
+ if(m&&m.imgId)h+='<img id="recite-img" class="zoomimg" style="width:100%;max-height:260px;object-fit:contain;border-radius:10px;background:#F1EFE8;display:none;cursor:zoom-in" alt="题目（点开看大图）">';
  if(n&&n.example)h+='<div class="tiny muted" style="margin-bottom:8px">'+esc(n.example)+'</div>';
  h+='<div id="recite-answer" style="display:'+(UI.reciteShow?'block':'none')+';background:var(--bg);border-radius:11px;padding:11px;margin-top:6px">';
  if(m)h+='<div class="small">'+(m.answer?esc(m.answer):'（这题没填文字答案）')+'</div>';
  if(n)h+='<div class="small">'+esc(n.meaning||'（没填含义）')+'</div>';
- if(m&&m.answerImgId)h+='<img id="recite-ansimg" style="width:100%;max-height:260px;object-fit:contain;border-radius:10px;background:#F1EFE8;margin-top:8px;display:none" alt="解析">';
+ if(m&&m.answerImgId)h+='<img id="recite-ansimg" class="zoomimg" style="width:100%;max-height:260px;object-fit:contain;border-radius:10px;background:#F1EFE8;margin-top:8px;display:none;cursor:zoom-in" alt="解析（点开看大图）">';
  h+='</div>';
  h+=UI.reciteShow?'<div class="grid2" style="margin-top:10px"><button class="btn danger" data-act="recite-rate" data-v="no">不会</button><button class="btn primary" data-act="recite-rate" data-v="yes">会了</button></div>':'<button class="btn primary wide" data-act="recite-show" style="margin-top:10px">显示答案</button>';
  h+='<div class="tiny muted" style="margin-top:8px">第 '+((UI.reciteIdx||0)+1)+' / '+q.list.length+' 项 · 还能背 '+q.left+' 项</div></div>';
@@ -1730,7 +1763,8 @@ function renderMe(){
  h+='<div class="card"><div class="head"><h2>每日知识点上限</h2><span class="small muted">和错题的 5 道分开</span></div><div class="row"><input id="set-note-limit" type="number" value="'+esc(ST.settings.noteLimit||3)+'" style="flex:1"><button class="btn primary" data-act="save-note-limit">保存</button></div></div>';
  h+='<div class="card"><div class="head"><h2>目标分数</h2><span class="small muted">成绩趋势参考线</span></div><div class="row"><input id="set-target" type="number" step="0.1" value="'+esc(ST.settings.target)+'" style="flex:1"><button class="btn primary" data-act="save-target">保存</button></div></div>';
  h+='<div class="card"><div class="head" style="margin-bottom:6px"><h2>70 / 75 / 80 分档标准</h2><button class="btn sm" data-act="tier-sheet">编辑</button></div><div class="tiny muted">记卷时选档自动预填计划正确数、用时和正确率。政治+常识合计 15 分钟。</div>'+['70','75','80'].map(function(k){var t=ST.tiers[k]||{};return '<div class="row"><span class="pill gray">'+k+' 档</span><span class="grow tiny muted">'+XC.map(function(m){return m.name.slice(0,2)+' '+(t[m.key]?t[m.key].c:'—')+'/'+m.total}).join('　')+'</span></div>'}).join('')+'</div>';
- h+='<div class="card"><h2 style="margin-bottom:9px">数据管理</h2><div class="note blue" style="margin-bottom:10px">数据只存在这台手机的浏览器里。换手机或清理浏览器前，先导出备份（含错题图片）。</div><button class="qa" data-act="export"><span class="ico" style="background:var(--bluebg);color:var(--blue)">出</span><span>导出备份 JSON</span></button><button class="qa" data-act="import"><span class="ico" style="background:var(--purplebg);color:var(--purple)">入</span><span>导入备份</span></button><input type="file" id="import-file" accept="application/json" style="display:none"><button class="btn danger wide" data-act="clear-all">清空全部数据</button></div>';
+ var lb=localStorage.getItem('kg-last-backup')||'';
+h+='<div class="card"><h2 style="margin-bottom:9px">数据管理 / 云备份</h2><div class="note blue" style="margin-bottom:10px">数据只存在这台手机的浏览器里。换手机或清理浏览器前，先备份。备份文件含错题图片和考场录音，可传到夸克网盘（只存你自己的网盘，不上传公开仓库）。</div><button class="qa" data-act="backup-sheet"><span class="ico" style="background:var(--tealbg);color:var(--teal)">云</span><span>备份到夸克网盘</span></button><div class="tiny muted" style="margin:-4px 0 9px 41px;">'+(lb?'上次备份 '+esc(lb.slice(0,16).replace('T',' ')):'还没备份过，建议现在做一次')+'</div><button class="qa" data-act="export"><span class="ico" style="background:var(--bluebg);color:var(--blue)">出</span><span>直接导出备份 JSON</span></button><button class="qa" data-act="import"><span class="ico" style="background:var(--purplebg);color:var(--purple)">入</span><span>从备份文件恢复</span></button><input type="file" id="import-file" accept="application/json" style="display:none"><button class="btn danger wide" data-act="clear-all">清空全部数据</button></div>';
  h+='<div class="card"><h2 style="margin-bottom:8px;">像 APP 一样全屏</h2><div class="note blue">用手机 Chrome 打开这个地址 → 右上角菜单 → 「添加到主屏幕」或「安装应用」，然后从桌面图标打开，就没有浏览器工具栏了。WorkBuddy 内置浏览器里点安装可能不生效。</div></div>';
 
 h+='<div class="card"><h2 style="margin-bottom:8px;">电脑端 PDF 框选工具</h2><div class="note blue" style="margin-bottom:10px">电脑上打开下面的地址，上传题目 PDF 和答案 PDF，用鼠标拖框选题目 → 导出框选包 JSON → 回到「错题本 → 导入框选包」传到手机。手机屏幕小，批量录题用电脑更省力。</div><div class="row"><input id="tool-url" readonly value="https://eiheiha.github.io/kaogong-workbench/pdf-tool.html" style="flex:1;font-size:12px" onclick="this.select()"><button class="btn primary" data-act="copy-tool-url">复制</button></div><button class="btn sm" data-act="export-library" style="margin-top:10px;">导出套卷 + 知识点给电脑</button><div class="tiny muted" style="margin-top:6px;">导出的 JSON 在电脑工具页顶部导入，来源名称就能下拉选已有套卷，错题也能关联已有知识点。</div></div>';
@@ -1776,7 +1810,40 @@ function tierSheet(){
  h+='<button class="btn primary wide" data-act="save-tiers" style="margin-top:14px">保存分档标准</button>';
  showSheet(h);
 }
-function exportData(){idbAll().then(function(imgs){var out=JSON.parse(JSON.stringify(ST));out._images=imgs;var blob=new Blob([JSON.stringify(out,null,2)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='考公工作台备份-'+today()+'.json';a.click();setTimeout(function(){URL.revokeObjectURL(a.href)},1000);toast('已导出备份')}).catch(function(){toast('导出图片失败')})}
+function blobToDataURL(bl){return new Promise(function(res){var r=new FileReader();r.onload=function(){res(r.result)};r.onerror=function(){res('')};r.readAsDataURL(bl)})}
+function buildBackupFile(){
+ return idbAll().then(function(all){
+  var imgs={},jobs=[];
+  Object.keys(all||{}).forEach(function(k){
+   var val=all[k];
+   if(val instanceof Blob)jobs.push(blobToDataURL(val).then(function(d){imgs[k]=d}));
+   else imgs[k]=val;
+  });
+  return Promise.all(jobs).then(function(){
+   var out=JSON.parse(JSON.stringify(ST));
+   out.app='kaogong-workbench';out.backupVersion=2;out.exportedAt=new Date().toISOString();out._images=imgs;
+   return {blob:new Blob([JSON.stringify(out)],{type:'application/json'}),name:'考公工作台备份-'+today()+'.json',images:Object.keys(imgs).length,stats:{mistakes:(ST.mistakes||[]).length,notes:(ST.notes||[]).length,papers:(ST.papers||[]).length}};
+  });
+ })
+}
+function markBackup(){try{localStorage.setItem('kg-last-backup',new Date().toISOString())}catch(e){}}
+function exportData(){toast('正在整理备份…');buildBackupFile().then(function(b){saveBlob(b.blob,b.name);markBackup();toast('已导出完整备份（含图片和录音）')}).catch(function(e){toast('导出备份失败：'+((e&&e.message)||'存储读取失败'))})}
+function backupSheet(){
+ toast('正在整理备份…');
+ buildBackupFile().then(function(b){
+  UI.backupFile=b;
+  var can=false;
+  try{var f=new File([b.blob],b.name,{type:'application/json'});can=!!(navigator.share&&navigator.canShare&&navigator.canShare({files:[f]}))}catch(e){}
+  var last=localStorage.getItem('kg-last-backup')||'';
+  var h='<h2>备份到夸克网盘</h2><div class="note blue" style="margin-bottom:10px">夸克网盘没有开放自动同步接口，App 不能后台直传。这里把错题、知识点、图片、录音打成一个备份文件，点「分享到夸克网盘」上传；换手机后从夸克下载这个文件，在下面「导入备份」选它即可。</div>';
+  h+='<div class="card tight"><div class="row"><span>错题</span><b>'+b.stats.mistakes+' 道</b></div><div class="row"><span>知识点</span><b>'+b.stats.notes+' 条</b></div><div class="row"><span>套卷</span><b>'+b.stats.papers+' 套</b></div><div class="row"><span>图片 / 录音块</span><b>'+b.images+' 个</b></div><div class="row"><span>文件大小</span><b>'+(b.blob.size/1048576).toFixed(2)+' MB</b></div><div class="tiny muted" style="margin-top:6px">'+(last?'上次备份：'+esc(last.slice(0,16).replace('T',' ')):'还没有备份过，建议现在做一次')+'</div></div>';
+  h+='<button class="btn primary wide" data-act="backup-download" style="margin-top:10px">下载备份文件</button>';
+  if(can)h+='<button class="btn wide" data-act="backup-share">分享到夸克网盘</button>';
+  else h+='<div class="tiny muted" style="margin:6px 0 10px">当前浏览器不支持直接分享文件，请用「下载备份文件」后手动上传到夸克网盘。</div>';
+  h+='<button class="btn wide" data-act="backup-import">从备份文件恢复</button><button class="btn wide" data-act="sheet-close">关闭</button>';
+  showSheet(h);
+ }).catch(function(e){toast('整理备份失败：'+((e&&e.message)||'存储读取失败'))})
+}
 function cleanSourceName(s){var v=String(s||'').trim().replace(/\s+/g,' ');if(!v||v.length>40)return '';if(v.length>24&&/[，。；？！、：]/.test(v))return '';if(/^\d/.test(v)&&/[一二三四五六七八九十]、/.test(v))return '';return v}
 function exportLibrary(){var sources=[];function add(s){var v=cleanSourceName(s);if(v&&sources.indexOf(v)<0)sources.push(v)}
  (ST.papers||[]).forEach(function(p){add(p&&p.name)});(ST.mistakes||[]).forEach(function(m){add(m&&m.sourceName)});
@@ -2091,7 +2158,7 @@ function mistakeDetail(id){
   var h='<h2>错题详情 <span class="tiny muted" style="font-weight:400">'+esc(m.module||'')+(m.subModule?' · '+esc(m.subModule):'')+(m.qNo?' · 第'+esc(m.qNo)+'题':'')+'</span></h2>';
   h+='<div class="tiny muted" style="margin-bottom:8px">'+esc(m.sourceType||'')+' · '+esc(m.sourceName||'')+(m.sourceDetail?' · '+esc(m.sourceDetail):'')+'</div>';
   h+='<div class="card tight"><h3 style="margin-bottom:7px;">题目</h3>';
-  if(qsrc)h+='<img src="'+qsrc+'" style="width:100%;max-height:340px;object-fit:contain;border-radius:10px;background:#F1EFE8" alt="题目图片">';
+  if(qsrc)h+='<img class="zoomimg" src="'+qsrc+'" style="width:100%;max-height:340px;object-fit:contain;border-radius:10px;background:#F1EFE8;cursor:zoom-in" alt="题目图片（点开看大图）">';
   else if(m.imgId)h+='<div class="note" style="margin-bottom:8px;">题目图片没能加载，可能没备份过来。</div>';
   if(m.content)h+='<div style="font-size:13px;line-height:1.65;margin-top:8px;">'+esc(m.content)+'</div>';
   if(!m.content&&!qsrc)h+='<div class="small muted">（这题没有题目图片，也没填文字）</div>';
@@ -2099,7 +2166,7 @@ function mistakeDetail(id){
   h+='<div class="card tight"><h3 style="margin-bottom:7px;">答案 / 解析</h3>';
   if(m.answer)h+='<div style="font-size:13px;line-height:1.65;">'+esc(m.answer)+'</div>';
   else h+='<div class="small muted">（没填文字答案）</div>';
-  if(asrc)h+='<img src="'+asrc+'" style="width:100%;max-height:340px;object-fit:contain;border-radius:10px;background:#F1EFE8;margin-top:8px" alt="解析图">';
+  if(asrc)h+='<img class="zoomimg" src="'+asrc+'" style="width:100%;max-height:340px;object-fit:contain;border-radius:10px;background:#F1EFE8;margin-top:8px;cursor:zoom-in" alt="解析图（点开看大图）">';
   else if(m.answerImgId)h+='<div class="tiny muted" style="margin-top:7px;">解析图没能加载。</div>';
   h+='</div>';
   var mrs=reasonsOf(m);
@@ -2130,13 +2197,13 @@ function flashSheet(id,keepReveal){
  function build(src){
   var h='<h2>今日复盘 <span class="tiny muted" style="font-weight:400;">'+(UI.flashIdx+1)+' / '+q.length+'</span></h2>';
   h+='<div class="card tight"><div class="row" style="margin-bottom:8px;"><span class="pill blue">'+esc(m.module||'错题')+(m.subModule?' · '+esc(m.subModule):'')+'</span><span class="tiny muted">'+(m.qNo?'第'+esc(m.qNo)+'题':'')+'</span></div>';
-  if(src)h+='<img src="'+src+'" style="width:100%;max-height:190px;object-fit:contain;border-radius:10px;background:#F1EFE8;" alt="题目图片">';
+  if(src)h+='<img class="zoomimg" src="'+src+'" style="width:100%;max-height:190px;object-fit:contain;border-radius:10px;background:#F1EFE8;cursor:zoom-in" alt="题目图片（点开看大图）">';
   else if(m.imgId)h+='<div class="note" style="margin-bottom:8px;">题目图片没能加载，可能没备份过来。</div><button class="btn wide" data-act="reupload-mistake-img" data-id="'+m.id+'">重新上传题目图片</button>';
   h+='<div style="font-size:13px;line-height:1.6;margin-top:8px;">'+esc(m.content||(src?'（看图片回忆）':'（这题没填文字内容，看图片回忆）'))+'</div><div class="tiny muted" style="margin-top:6px;">'+esc(m.sourceType||'')+' · '+esc(m.sourceName||'')+(m.sourceDetail?' · '+esc(m.sourceDetail):'')+'</div></div>';
   if(!UI.flashRevealed){
    h+='<div class="note" style="margin-bottom:10px;">先自己想一遍，再展开答案。</div><button class="btn primary wide" data-act="flash-reveal" data-id="'+m.id+'">显示答案</button>';
   }else{
-   h+='<div class="card tight"><div class="row" style="margin-bottom:6px;"><h3>答案 / 解析</h3><span class="toggle" data-act="flash-hide" data-id="'+m.id+'">收起</span></div><div style="font-size:13px;line-height:1.6;">'+esc(m.answer||'（没填答案）')+'</div>'+(m.answerImgId?'<img id="flash-answer-img" style="width:100%;max-height:180px;object-fit:contain;border-radius:10px;background:#F1EFE8;margin-top:8px;" alt="解析图">':'')+(m.fixMethod?'<div class="note teal" style="margin-top:8px;">改正：'+esc(m.fixMethod)+'</div>':'')+'</div>';
+   h+='<div class="card tight"><div class="row" style="margin-bottom:6px;"><h3>答案 / 解析</h3><span class="toggle" data-act="flash-hide" data-id="'+m.id+'">收起</span></div><div style="font-size:13px;line-height:1.6;">'+esc(m.answer||'（没填答案）')+'</div>'+(m.answerImgId?'<img id="flash-answer-img" class="zoomimg" style="width:100%;max-height:180px;object-fit:contain;border-radius:10px;background:#F1EFE8;margin-top:8px;cursor:zoom-in" alt="解析图（点开看大图）">':'')+(m.fixMethod?'<div class="note teal" style="margin-top:8px;">改正：'+esc(m.fixMethod)+'</div>':'')+'</div>';
    if((m.srs&&m.srs.lapses||0)>=2)h+='<button class="btn wide" data-act="review5-sheet" data-id="'+m.id+'" style="margin-bottom:10px;">这道题反复错，走五步复盘</button>';
   h+='<div style="font-size:13px;font-weight:600;margin:12px 0 8px;">你记得怎么样？<span class="tiny muted" style="font-weight:400;">上次间隔 '+iv+' 天</span></div>';
    var opts=[['again','再次',1,'#FCEBEB','#A32D2D'],['hard','困难',Math.max(1,Math.round(iv*1.2)||1),'#FAEEDA','#854F0B'],['good','良好',Math.max(2,Math.round(iv*2.5)||2),'#E1F5EE','#0F6E56'],['easy','简单',Math.max(3,Math.round(iv*3.25)||3),'#E6F1FB','#185FA5']];
@@ -2551,9 +2618,13 @@ function manageCourse(id){
 
 document.addEventListener('click',function(e){
  var nav=e.target.closest('#nav button');if(nav){go(nav.getAttribute('data-tab'));return}
+ var zim=e.target.closest('img.zoomimg');if(zim&&zim.src){openImgViewer(zim.src);return}
  var el=e.target.closest('[data-act]');if(!el)return;
  var a=el.getAttribute('data-act'),id=el.getAttribute('data-id'),v=el.getAttribute('data-v');
- if(a==='toggle-task'){toggleDone(today(),el.getAttribute('data-k'));renderWork()}
+ if(a==='iv-close'){closeImgViewer();return}
+ else if(a==='iv-mode'){ivSetMode(v);return}
+ else if(a==='iv-zoom'){ivSetZoom(IV.z*(v==='in'?1.3:1/1.3));return}
+ else if(a==='toggle-task'){toggleDone(today(),el.getAttribute('data-k'));renderWork()}
  else if(a==='part-sheet'){
   var pk=el.getAttribute('data-k'),plabel=el.getAttribute('data-label')||'这项任务',pp=partOf(today(),pk);
   showSheet('<h2>部分完成</h2><div class="note" style="margin-bottom:10px">'+esc(plabel)+'<br>当前 '+(pp||0)+'%。填完成比例后按折算计入今日完成率。</div><div class="days">'+[25,50,75,100].map(function(x){return '<button class="daychip '+(pp===x?'on':'')+'" data-act="part-set" data-k="'+esc(pk)+'" data-v="'+x+'">'+x+'%</button>'}).join('')+'</div><div class="field" style="margin-top:10px"><label>自定义比例（0–100）</label><input id="part-val" type="number" min="0" max="100" value="'+(pp||0)+'"></div><button class="btn primary wide" data-act="part-custom" data-k="'+esc(pk)+'">保存比例</button><button class="btn wide" data-act="part-clear" data-k="'+esc(pk)+'">清空完成状态</button>');
@@ -2797,15 +2868,19 @@ else if(a==='new-mistake'){UI.newImg='';mistakeForm(null)}
  else if(a==='save-note-limit'){var nl=num(document.getElementById('set-note-limit').value);if(nl&&nl>0){ST.settings.noteLimit=Math.round(nl);save();toast('知识点上限已保存');renderMe()}}
  else if(a==='tier-sheet'){tierSheet()}
  else if(a==='save-tiers'){['70','75','80'].forEach(function(k){ST.tiers[k]=ST.tiers[k]||{};XC.forEach(function(m){var c=document.querySelector('[data-tier="'+k+'"][data-m="'+m.key+'"][data-k="c"]'),t=document.querySelector('[data-tier="'+k+'"][data-m="'+m.key+'"][data-k="t"]');ST.tiers[k][m.key]={c:num(c&&c.value),t:num(t&&t.value)}})});save();hideSheet();toast('分档标准已保存');renderMe()}
- else if(a==='export'){exportData()}
- else if(a==='import'){document.getElementById('import-file').click()}
+else if(a==='export'){exportData()}
+else if(a==='backup-sheet'){backupSheet()}
+else if(a==='backup-download'){var bf=UI.backupFile;if(bf){saveBlob(bf.blob,bf.name);markBackup();toast('备份已下载，记得上传到夸克网盘');renderMe()}}
+else if(a==='backup-share'){var sf=UI.backupFile;if(!sf)return;var fl=new File([sf.blob],sf.name,{type:'application/json'});navigator.share({files:[fl],title:'考公工作台备份',text:'换手机时用它恢复数据'}).then(function(){markBackup();toast('已调起分享，选夸克网盘上传')}).catch(function(err){if(!err||err.name!=='AbortError')toast('分享失败，可先下载再手动上传')})}
+else if(a==='backup-import'){document.getElementById('import-file').click()}
+else if(a==='import'){document.getElementById('import-file').click()}
  else if(a==='clear-all'){confirmBox('清空所有数据？建议先导出备份，此操作不可撤销。',function(){ST=blankData();ST.papers=[seedPaper()];save();hideSheet();go('work')})}
  else if(a==='sheet-close'){hideSheet()}
  else if(a==='confirm-yes'){var cb=document.getElementById('sheet')._cb;hideSheet();if(cb)cb()}
 });
 document.addEventListener('change',function(e){
  if(e.target.id==='sel-paper'){UI.anaPaper=e.target.value;renderAnalysis()}
- if(e.target.id==='import-file'){var f=e.target.files[0];if(!f)return;var rd=new FileReader();rd.onload=function(){try{var o=JSON.parse(rd.result);if(!o.papers)throw new Error('bad');var imgs=o._images||{};delete o._images;ST=o;normalize();save();Object.keys(imgs).forEach(function(k){idbPut(k,imgs[k]).catch(function(){})});toast('导入成功');go('work')}catch(err){toast('文件格式不对')}};rd.readAsText(f);e.target.value=''}
+ if(e.target.id==='import-file'){var f=e.target.files[0];if(!f)return;var rd=new FileReader();rd.onload=function(){try{var o=JSON.parse(rd.result);if(!o.papers)throw new Error('bad');var imgs=o._images||{};delete o._images;ST=o;normalize();save();Object.keys(imgs).forEach(function(k){idbPut(k,imgs[k]).catch(function(){})});try{localStorage.setItem('kg-last-backup',o.exportedAt||new Date().toISOString())}catch(e){};toast('导入成功（含图片和录音）');go('work')}catch(err){toast('文件格式不对')}};rd.readAsText(f);e.target.value=''}
  if(e.target.id==='ex-audio'){
   var af=e.target.files[0],tp=e.target.getAttribute('data-ex-type')||'xingce';if(!af)return;
   toast('正在保存录音 0%…');
@@ -2819,5 +2894,5 @@ document.addEventListener('change',function(e){
  }
 });
 document.getElementById('mask').addEventListener('click',hideSheet);
-load();applyVariantTotals();rolloverTasks();renderNav();render();
+load();applyVariantTotals();rolloverTasks();renderNav();render();initImgViewer();
 if('serviceWorker' in navigator&&location.protocol!=='file:')window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js').catch(function(){})});

@@ -100,7 +100,16 @@ label{display:block;font-size:12px;color:var(--muted2);margin-bottom:5px}.field{
 .exam-mod .nm{font-size:13px;font-weight:600;display:flex;justify-content:space-between;align-items:center;gap:6px}.exam-mod .tm{font-size:22px;font-weight:600;font-variant-numeric:tabular-nums;margin:3px 0 7px}
 .exam-mod .btn{padding:6px 9px;font-size:12px;border-radius:9px}.exam-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
 .exam-audio{display:flex;align-items:center;gap:8px;padding:9px 11px;border-radius:11px;background:var(--bg);margin-bottom:7px;font-size:12px}.exam-audio .grow{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-@media (min-width:1024px){.nav{left:50%;transform:translateX(-50%);max-width:480px}.sheet{left:50%;transform:translateX(-50%);max-width:480px}}
+.imgv{position:fixed;inset:0;background:#141414;z-index:70;display:none;flex-direction:column}.imgv.on{display:flex}
+.imgvbar{flex:none;display:flex;align-items:center;gap:7px;padding:calc(6px + env(safe-area-inset-top)) 10px 8px;color:#fff;font-size:13px}
+.imgvbar button{background:#2b2b2b;color:#fff;border:1px solid #4a4a4a;border-radius:9px;padding:6px 10px;font-size:13px;font-family:inherit;cursor:pointer;white-space:nowrap}
+.imgvbar button.on{background:#fff;color:#141414;border-color:#fff}
+.imgvbar .sp{flex:1}
+.imgvstage{flex:1;min-height:0;overflow:auto;-webkit-overflow-scrolling:touch;display:flex;align-items:flex-start;justify-content:flex-start;padding:4px}
+.imgvwrap{position:relative;flex:none;margin:0 auto}
+.imgvwrap img{display:block;transform-origin:top left;max-width:none}
+.imgvtip{padding:0 12px calc(8px + env(safe-area-inset-bottom));color:#aaa;font-size:11px;text-align:center}
+@media (min-width:1024px){.nav{left:50%;transform:translateX(-50%);max-width:480px}.sheet{left:50%;transform:translateX(-50%);max-width:480px}.imgvbar,.imgvstage,.imgvtip{max-width:560px;width:100%;margin-left:auto;margin-right:auto}}
 </style>
 </head>
 <body>
@@ -118,6 +127,11 @@ label{display:block;font-size:12px;color:var(--muted2);margin-bottom:5px}.field{
 <div class="toast" id="toast"></div>
 <div class="mask" id="mask"></div>
 <div class="sheet" id="sheet"></div>
+<div class="imgv" id="imgv">
+ <div class="imgvbar"><button data-act="iv-close">✕ 关闭</button><button data-act="iv-mode" data-v="width" id="iv-mw" class="on">铺满宽</button><button data-act="iv-mode" data-v="screen" id="iv-ms">适应屏</button><span class="sp"></span><button data-act="iv-zoom" data-v="out">−</button><button data-act="iv-zoom" data-v="in">＋</button></div>
+ <div class="imgvstage" id="ivstage"><div class="imgvwrap" id="ivwrap"><img id="ivimg" alt="大图"></div></div>
+ <div class="imgvtip">单指拖动查看 · 双击或双指缩放 · 横屏后点「铺满宽」字更大</div>
+</div>
 <script src="vendor/pdf.min.js"></script>
 <script src="idioms.js"></script>
 <script src="affairs.js"></script>
