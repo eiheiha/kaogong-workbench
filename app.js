@@ -393,17 +393,37 @@ var PROMPT_COURSES=[
  '我的网课课表 / 进度：',
  '（在这里粘贴）'
 ].join('\n');
+/* 方案适用周几转中文：1-7 = 周一..周日；不选=每天 */
+function schemeDaysText(sc){var ds=(sc&&sc.days||[]).slice().sort(function(a,b){return a-b});if(!ds.length)return '每天';var nm=['一','二','三','四','五','六','日'];return '每周'+ds.map(function(v){return nm[v-1]||('周'+v)}).join('、')}
+/* 把全部固定时段方案展开成提示词文本：逐套列出方案名/周几/启用状态/时段，不再只看默认方案 */
+function planFixedPromptLines(lines){
+ var schemes=(ST.scheduleSchemes||[]);
+ if(!schemes.length){
+  var fx=(ST.schedule&&ST.schedule.fixed)||defaultSchedule().fixed;
+  lines.push('【默认固定时段 · 每天】');
+  if(fx.length)fx.forEach(function(f){lines.push('- '+(f.label||'固定事项')+' '+f.start+'-'+f.end+(f.study?' [可打卡学习时段]':''))});
+  else lines.push('- （未设置固定时段）');
+  return;
+ }
+ schemes.forEach(function(sc,i){
+  var on=sc.enabled!==false;
+  lines.push('【方案'+(i+1)+'：'+(sc.name||'未命名')+' · '+schemeDaysText(sc)+' · '+(on?'已启用':'未启用（只保存，排计划时可忽略）')+'】');
+  var fx=sc.fixed||[];
+  if(!fx.length)lines.push('- （这套没有固定时段）');
+  else fx.forEach(function(f){lines.push('- '+(f.label||'固定事项')+' '+f.start+'-'+f.end+(f.study?' [可打卡学习时段]':''))});
+ });
+ lines.push('说明：排某一天时先看那天是周几，只避开那天生效的方案（已启用 + 周几匹配）里的固定时段；多套叠加时以列表靠上的方案为准。没勾选周几的方案=每天生效。');
+}
 function buildPlanPrompt(){
  var t=today(),target=(ST.studyPlan&&ST.studyPlan.target)||addDays(t,60);
  var lines=[];
  lines.push('你是一位公考备考规划师。请根据下面我的真实情况，制定从 '+t+' 到 '+target+' 的每日备考计划。');
- lines.push('要求：①尊重我列出的固定时段（那些时间不排学习）；②结合我的网课进度、资料库专题、错题、知识点、背诵清单来排，而不是写通用套话；③内容具体到"做哪一讲/哪一章/哪类题/复盘哪道题"，不要"等/…"这类省略；④一周7天内容要错开、有专项侧重，不要7天重复；⑤输出 JSON。');
+ lines.push('要求：①尊重我列出的固定时段（那些时间不排学习），并且严格按每个方案标注的生效周几来避让——比如某方案只在每周六、周日生效，那工作日就照常排、只有周末才避开它；②结合我的网课进度、资料库专题、错题、知识点、背诵清单来排，而不是写通用套话；③内容具体到"做哪一讲/哪一章/哪类题/复盘哪道题"，不要"等/…"这类省略；④一周7天内容要错开、有专项侧重，不要7天重复；⑤输出 JSON。');
  lines.push('JSON 格式（只输出 JSON，不要解释）：');
  lines.push('{"type":"kaogong-plan","version":1,"days":[{"date":"YYYY-MM-DD","tasks":[{"text":"具体任务","est":分钟,"slot":"上午/下午/晚上"}]}]}');
  lines.push('');
- lines.push('=== 我的固定时段（这些时间不排学习）===');
- var fx=(ST.schedule&&ST.schedule.fixed)||defaultSchedule().fixed;
- fx.forEach(function(f){lines.push('- '+f.label+' '+f.start+'-'+f.end)});
+ lines.push('=== 我的固定时段（这些时间不排学习；按方案+周几区分）===');
+ planFixedPromptLines(lines);
  lines.push('=== 目标考试 ===');
  lines.push(ST.studyPlan?(ST.studyPlan.exam+' · 目标 '+ST.studyPlan.target):'未设置（按 '+target+' 估计）');
  lines.push('=== 网课进度（下次从第几讲）===');
@@ -453,7 +473,8 @@ function importAIPlan(days){
  save();return {added:added,skipped:skipped,planId:planId};
 }
 function aiPlanSheet(){
- var h='<h2>导入 AI 备考计划</h2><div class="note blue" style="margin-bottom:10px;">①点"复制提示词"，把你的真实进度一起发给任意 AI；②把 AI 输出的 JSON 粘回来导入。导入的任务会按日期出现在"今日安排/今日任务"，照常打卡、修改比例。</div>';
+ var h='<h2>导入 AI 备考计划</h2><div class="note blue" style="margin-bottom:10px;">①点"复制提示词"，把你的真实进度一起发给任意 AI（<b>固定时段已按各方案连周几一起列全</b>，AI 会按当天是周几来避让）；②把 AI 输出的 JSON 粘回来导入。导入的任务会按日期出现在"今日安排/今日任务"，照常打卡、修改比例。</div>';
+ h+=promptSummary();
  h+='<button class="btn primary wide" data-act="copy-prompt" data-v="plan" style="margin-bottom:8px">复制 AI 提示词（含我的全部进度）</button>';
  h+='<div class="field" style="margin-top:10px"><label>粘贴 AI 输出的 JSON</label><textarea id="ai-plan-json" style="min-height:150px;font-size:12px" placeholder=\'{"type":"kaogong-plan","version":1,"days":[...]}\'></textarea></div>';
  h+='<div class="field" style="margin-top:10px"><label style="display:flex;align-items:center;gap:8px;cursor:pointer"><input type="checkbox" id="ai-clear-old" checked style="width:auto"> 导入前清空旧计划（推荐）</label><span class="tiny muted">勾选后先删掉所有旧计划任务（AI 计划 / 备考计划 / 手动临时清单），再写入新计划。背诵记录、错题、打卡历史都不动。</span></div>';
@@ -492,6 +513,24 @@ function aiNeedsText(){
  ].concat(lines).join('\n');
 }
 function appendNeeds(s){var add=aiNeedsText();return add?(s||'')+'\n'+add:(s||'')}
+/* 提示词纳入内容自检：一眼看清这次复制会带上哪些真实数据及数量 */
+function promptSummary(){
+ var schemes=(ST.scheduleSchemes||[]).filter(function(x){return (x.fixed||[]).length});
+ var fxCnt=schemes.reduce(function(a,x){return a+x.fixed.length},0);
+ var weak=planWeakMods().length;
+ var n=ST.aiNeeds||{},needCnt=['daily','focus','rest','extra'].filter(function(k){return String(n[k]||'').trim()}).length;
+ var parts=[
+  '课程 '+(ST.courses||[]).length+' 门',
+  '资料 '+(ST.materials||[]).length+' 份',
+  '错题 '+Math.min(20,(ST.mistakes||[]).length)+' 条',
+  '知识点 '+Math.min(20,(ST.notes||[]).filter(function(x){return x.kind!=='word'&&x.kind!=='affair'}).length)+' 条',
+  '里程碑 '+(ST.milestones||[]).length+' 项',
+  '固定时段 '+fxCnt+' 段/'+schemes.length+' 方案',
+  '薄弱模块 '+weak+' 个',
+  '个人要求 '+needCnt+' 项'
+ ];
+ return '<div class="note teal" style="line-height:1.7;margin-bottom:10px;"><b>本次提示词已自动纳入你的真实数据（改动会实时同步）</b><br>'+parts.join(' · ')+'</div>';
+}
 function promptText(v){var base=v==='affairs'?PROMPT_AFFAIRS:v==='materials'?PROMPT_MATERIALS:v==='courses'?PROMPT_COURSES:v==='plan'?buildPlanPrompt():v==='both'?PROMPT_WORDS+'\n\n========================\n\n'+PROMPT_AFFAIRS:PROMPT_WORDS;return appendNeeds(base)}
 /* 导入前先问需求：next 是确认后要打开的面板 act；选择器类 kind 走 aiImportKindSheet */
 var AI_NEEDS_NEXT={plan:'aiPlanSheet',tasks:'aiImportSheet',fixed:'fixedAiSheet',materials:'aiImportKindSheet:materials',courses:'aiImportKindSheet:courses',prompts:'openPromptSheet',words:'wordImportSheet',affairs:'affairImportSheet'};
@@ -523,6 +562,7 @@ function openPromptSheet(){
  h+='<div class="grid2" style="margin-bottom:10px"><button class="btn sm" data-act="copy-prompt" data-v="materials">复制资料库提示词</button><button class="btn sm" data-act="copy-prompt" data-v="courses">复制网课进度提示词</button></div>';
  h+='<button class="btn wide" data-act="copy-prompt" data-v="plan" style="margin-bottom:10px">复制备考计划提示词（含我的全部进度）</button>';
  h+='<button class="btn wide" data-act="edit-ai-needs" data-v="prompts" style="margin-bottom:10px">✎ 我的个人需求 / 休息安排（所有提示词共用，点此修改）</button>';
+ h+=promptSummary();
  h+='<div class="field"><label>① 逻辑填空词表（点框可长按复制）</label><textarea id="pt-words" readonly style="min-height:210px;font-size:11px;line-height:1.5">'+esc(promptText('words'))+'</textarea></div>';
  h+='<div class="field"><label>② 常识时政考点</label><textarea id="pt-affairs" readonly style="min-height:210px;font-size:11px;line-height:1.5">'+esc(promptText('affairs'))+'</textarea></div>';
  h+='<div class="field"><label>③ 资料库专题清单</label><textarea id="pt-materials" readonly style="min-height:210px;font-size:11px;line-height:1.5">'+esc(promptText('materials'))+'</textarea></div>';
@@ -4056,6 +4096,11 @@ function aiImportKindApply(kind){
  if(out.skip.length)showSheet('<h2>导入结果</h2><div class="note">新增 '+out.added+' 条，跳过 '+out.skip.length+' 条：<br>'+out.skip.slice(0,12).map(esc).join('<br>')+(out.skip.length>12?'<br>…':'')+'</div><button class="btn primary wide" data-act="sheet-close">知道了</button>');
 }
 function moduleOptions(cur){return MODULES.map(function(m){return '<option value="'+m+'" '+(m===(cur||'其他')?'selected':'')+'>'+m+'</option>'}).join('')}
+/* 模块下拉选完即刻保存（资料/网课），不必再点「保存分类」，避免"选了没反应" */
+function quickModule(kind,id,val){
+ var obj=(kind==='material'?ST.materials:ST.courses).find(function(x){return x.id===id});if(!obj)return;
+ obj.module=val;save();renderWork();toast('模块已改为「'+val+'」');
+}
 /* 标签多选器：点彩色 chip 切换选中；选中态存在 UI.tagPick[scope] */
 function tagPickerHTML(scope,selectedIds){
  UI.tagPick=UI.tagPick||{};if(!UI.tagPick[scope])UI.tagPick[scope]=(selectedIds||[]).slice();
@@ -4148,7 +4193,7 @@ function manageMaterial(id){
  h+='<div class="divider"></div><div class="field"><label>从目录批量生成专题</label><textarea id="tp-batch" style="min-height:70px" placeholder="每行一个，或粘贴拍照识别出来的目录"></textarea></div><button class="btn wide" data-act="import-topics" data-id="'+id+'">批量生成专题</button>';
  h+='<div class="field" style="margin-top:12px"><label>新增单个专题</label><input id="tp-name" placeholder="如：逻辑判断"></div><button class="btn wide" data-act="add-topic" data-id="'+id+'">添加专题</button>';
  UI.tagPick=UI.tagPick||{};UI.tagPick['editMat_'+id]=itemTags(r);
- h+='<div class="divider"></div><div class="field"><label>模块</label><select id="ma-module-edit">'+moduleOptions(r.module||guessModule(r.name))+'</select></div>'+tagPickerHTML('editMat_'+id,itemTags(r))+'<button class="btn wide" data-act="save-material-meta" data-id="'+id+'">保存分类</button>';
+ h+='<div class="divider"></div><div class="field"><label>模块（选完即刻生效）</label><select id="ma-module-edit" onchange="quickModule(\'material\',\''+id+'\',this.value)">'+moduleOptions(r.module||guessModule(r.name))+'</select></div>'+tagPickerHTML('editMat_'+id,itemTags(r))+'<button class="btn wide" data-act="save-material-meta" data-id="'+id+'">保存标签</button>';
  h+='<div class="field" style="margin-top:12px"><label>最近做到哪</label><input id="ma-note" value="'+esc(r.lastNote||'')+'" placeholder="如：P42 第 3 小节"></div><button class="btn wide" data-act="save-material-note" data-id="'+id+'">保存位置</button>';
  h+='<button class="btn danger wide" data-act="del-material" data-id="'+id+'">删除这份资料</button>';
  showSheet(h);
@@ -4184,7 +4229,7 @@ function manageCourse(id){
  var c=ST.courses.find(function(x){return x.id===id});if(!c)return;
  var tot=Math.min(c.totalLessons||0,80);
  UI.tagPick=UI.tagPick||{};UI.tagPick['editCourse_'+id]=itemTags(c);
- var h='<h2>'+esc(c.name)+'</h2><div class="field"><label>课程名称</label><input id="co-name-edit" value="'+esc(c.name)+'" placeholder="改名字后点保存"></div><button class="btn sm wide" data-act="save-course-name" data-id="'+id+'">保存名称</button><div class="field"><label>模块</label><select id="co-module-edit">'+moduleOptions(c.module||guessModule(c.name))+'</select></div>'+tagPickerHTML('editCourse_'+id,itemTags(c))+'<div class="grid2"><div class="field"><label>总讲数</label><input id="co-total-edit" type="number" value="'+(c.totalLessons||0)+'"></div><div class="field"><label>主线下次从第几讲</label><input id="co-next-edit" type="number" value="'+(c.mainNext||1)+'"></div></div><div class="grid2"><div class="field"><label>老师</label><input id="co-teacher-edit" value="'+esc(c.teacher||'')+'" placeholder="如：超格-老于"></div><div class="field"><label>单讲时长（分钟）</label><input id="co-min-edit" type="number" value="'+(c.minPerLesson||45)+'"></div></div><button class="btn wide" data-act="save-course-main" data-id="'+id+'">保存课程信息</button>';
+ var h='<h2>'+esc(c.name)+'</h2><div class="field"><label>课程名称</label><input id="co-name-edit" value="'+esc(c.name)+'" placeholder="改名字后点保存"></div><button class="btn sm wide" data-act="save-course-name" data-id="'+id+'">保存名称</button><div class="field"><label>模块（选完即刻生效）</label><select id="co-module-edit" onchange="quickModule(\'course\',\''+id+'\',this.value)">'+moduleOptions(c.module||guessModule(c.name))+'</select></div>'+tagPickerHTML('editCourse_'+id,itemTags(c))+'<div class="grid2"><div class="field"><label>总讲数</label><input id="co-total-edit" type="number" value="'+(c.totalLessons||0)+'"></div><div class="field"><label>主线下次从第几讲</label><input id="co-next-edit" type="number" value="'+(c.mainNext||1)+'"></div></div><div class="grid2"><div class="field"><label>老师</label><input id="co-teacher-edit" value="'+esc(c.teacher||'')+'" placeholder="如：超格-老于"></div><div class="field"><label>单讲时长（分钟）</label><input id="co-min-edit" type="number" value="'+(c.minPerLesson||45)+'"></div></div><button class="btn wide" data-act="save-course-main" data-id="'+id+'">保存课程信息</button>';
  var cp=tot?Math.round((c.covered||[]).length/tot*100):0;
  /* 未打卡的排前面、已打卡的排后面，各自按讲次号升序，方便一次看完待学讲次 */
  var ls=lessonList(c).slice().sort(function(a,b){
