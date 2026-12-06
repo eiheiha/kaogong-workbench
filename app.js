@@ -203,7 +203,7 @@ function load(){
  }
  ST=blankData();ST.papers=[seedPaper()];normalize();save();
 }
-function normalize(){ST.tiers=ST.tiers||JSON.parse(JSON.stringify(TIER_DEF));ST.mistakes=ST.mistakes||[];ST.notes=ST.notes||[];ST.tasks=ST.tasks||[];ST.studyPlan=ST.studyPlan||null;ST.habits=ST.habits||[];ST.countdowns=ST.countdowns||[];ST.resources=ST.resources||[];ST.materials=ST.materials||[];ST.courses=ST.courses||[];ST.schedule=ST.schedule||defaultSchedule();ST.prefs=ST.prefs||defaultPrefs();ST.dayPlan=ST.dayPlan||{};ST.scheduleSchemes=ST.scheduleSchemes||[];ST.milestones=ST.milestones||[];ST.taskDone=ST.taskDone||{};ST.weekFocus=ST.weekFocus||{};ST.fixedDone=ST.fixedDone||{};ST.sbRecent=ST.sbRecent||[];ST.typeColors=ST.typeColors||defaultTypeColors();
+function normalize(){ST.tiers=ST.tiers||JSON.parse(JSON.stringify(TIER_DEF));ST.mistakes=ST.mistakes||[];ST.notes=ST.notes||[];ST.tasks=ST.tasks||[];ST.studyPlan=ST.studyPlan||null;ST.habits=ST.habits||[];ST.countdowns=ST.countdowns||[];ST.resources=ST.resources||[];ST.materials=ST.materials||[];ST.courses=ST.courses||[];ST.schedule=ST.schedule||defaultSchedule();ST.prefs=ST.prefs||defaultPrefs();ST.dayPlan=ST.dayPlan||{};ST.scheduleSchemes=ST.scheduleSchemes||[];ST.milestones=ST.milestones||[];ST.taskDone=ST.taskDone||{};ST.weekFocus=ST.weekFocus||{};ST.fixedDone=ST.fixedDone||{};ST.sbRecent=ST.sbRecent||[];ST.typeColors=ST.typeColors||defaultTypeColors();ST.cardFold=ST.cardFold||{};ST.aiNeeds=ST.aiNeeds||{daily:'',focus:'',rest:'',extra:''};
  if(!ST.scheduleSchemes.length)ST.scheduleSchemes.push({id:uid(),name:'默认方案',days:[],enabled:true,fixed:JSON.parse(JSON.stringify(ST.schedule.fixed||defaultSchedule().fixed))});
  ST.scheduleSchemes.forEach(function(sc){if(sc.enabled==null)sc.enabled=true;sc.days=sc.days||[];sc.fixed=sc.fixed||[]});
  ST.milestones.forEach(function(ms){ms.dailyLog=ms.dailyLog||{};if(ms.deadline&&ms.deadline<today()){ms.deadline=addDays(today(),7);var left=Math.max(0,(ms.total||0)-(ms.done||0));ms.daily=Math.max(1,Math.ceil(left/7))}});
@@ -404,7 +404,7 @@ function aiPlanSheet(){
  h+='<button class="btn primary wide" data-act="copy-prompt" data-v="plan" style="margin-bottom:8px">复制 AI 提示词（含我的全部进度）</button>';
  h+='<div class="field" style="margin-top:10px"><label>粘贴 AI 输出的 JSON</label><textarea id="ai-plan-json" style="min-height:150px;font-size:12px" placeholder=\'{"type":"kaogong-plan","version":1,"days":[...]}\'></textarea></div>';
  h+='<button class="btn wide" data-act="ai-plan-apply">解析并导入</button>';
- h+='<details style="margin-top:10px"><summary class="tiny muted">查看提示词全文</summary><textarea readonly style="min-height:240px;font-size:11px;width:100%;margin-top:6px">'+esc(buildPlanPrompt())+'</textarea></details>';
+ h+='<details style="margin-top:10px"><summary class="tiny muted">查看提示词全文</summary><textarea readonly style="min-height:240px;font-size:11px;width:100%;margin-top:6px">'+esc(appendNeeds(buildPlanPrompt()))+'</textarea></details>';
  showSheet(h);
 }
 function aiPlanApply(){
@@ -414,16 +414,59 @@ function aiPlanApply(){
  hideSheet();go('work');
  toast('导入 '+out.added+' 项计划任务'+(out.skipped?'，跳过 '+out.skipped+' 条重复':''));
 }
-function promptText(v){return v==='affairs'?PROMPT_AFFAIRS:v==='materials'?PROMPT_MATERIALS:v==='courses'?PROMPT_COURSES:v==='plan'?buildPlanPrompt():v==='both'?PROMPT_WORDS+'\n\n========================\n\n'+PROMPT_AFFAIRS:PROMPT_WORDS}
+/* ===== AI 导入前需求卡：一次填写，所有提示词共用 ===== */
+function aiNeedsText(){
+ var n=ST.aiNeeds||{},lines=[];
+ if(String(n.daily||'').trim())lines.push('- 每天可投入学习时长：'+String(n.daily).trim());
+ if(String(n.focus||'').trim())lines.push('- 我特别想加强 / 优先安排的：'+String(n.focus).trim());
+ if(String(n.rest||'').trim())lines.push('- 休息安排（重要，必须遵守）：'+String(n.rest).trim());
+ if(String(n.extra||'').trim())lines.push('- 其它补充要求：'+String(n.extra).trim());
+ if(!lines.length)return '';
+ return ['',
+  '========================',
+  '=== 我的个人情况与安排要求（请综合判断，结合上面我的真实进度灵活安排，不要生搬硬套）===',
+  '1. 请把我当成一个真实的人来排计划：结合上面的进度、薄弱项和固定时段来安排，写清楚每天具体做什么。',
+  '2. 不要把时间排得太满、太紧凑。学习和任务之间要留出休息和缓冲；每天的总量控制在我能坚持的程度，宁可少而稳，不要多而崩。',
+  '3. 休息时间的长短和怎么安排，以我下面写的「休息安排」为准；如果没写，就默认每学习 50 分钟休息 10 分钟、中午留足午休、每天留一段完全不安排的空档。',
+  '4. 固定时段（睡觉、吃饭等）不要排学习任务。'
+ ].concat(lines).join('\n');
+}
+function appendNeeds(s){var add=aiNeedsText();return add?(s||'')+'\n'+add:(s||'')}
+function promptText(v){var base=v==='affairs'?PROMPT_AFFAIRS:v==='materials'?PROMPT_MATERIALS:v==='courses'?PROMPT_COURSES:v==='plan'?buildPlanPrompt():v==='both'?PROMPT_WORDS+'\n\n========================\n\n'+PROMPT_AFFAIRS:PROMPT_WORDS;return appendNeeds(base)}
+/* 导入前先问需求：next 是确认后要打开的面板 act；选择器类 kind 走 aiImportKindSheet */
+var AI_NEEDS_NEXT={plan:'aiPlanSheet',tasks:'aiImportSheet',fixed:'fixedAiSheet',materials:'aiImportKindSheet:materials',courses:'aiImportKindSheet:courses',prompts:'openPromptSheet',words:'wordImportSheet',affairs:'affairImportSheet'};
+function aiNeedsSheet(next){
+ var n=ST.aiNeeds||{},label={plan:'AI 备考计划',tasks:'AI 今日任务',fixed:'AI 固定时间',materials:'AI 资料库',courses:'AI 网课进度',prompts:'AI 提示词',words:'AI 词表',affairs:'AI 时政考点'}[next]||'AI';
+ var h='<h2>导入前 · 说说你的需求</h2>';
+ h+='<div class="note blue" style="margin-bottom:12px;line-height:1.7">接下来要生成「'+esc(label)+'」的提示词。先花 10 秒填一下你的个人需求，我会写进提示词，让 AI 结合你的真实进度来综合判断、灵活安排——尤其是休息，避免排得太满。<br><span class="tiny muted">（一次填写，之后各入口都会自动带上；随时可在提示词面板里改）</span></div>';
+ h+='<div class="field"><label>每天大概能投入多久学习？（如：2.5 小时 / 工作日 1 小时、周末 4 小时）</label><textarea id="an-daily" style="min-height:52px" placeholder="如：平时每天 2 小时，周末 4 小时">'+esc(n.daily||'')+'</textarea></div>';
+ h+='<div class="field"><label>特别想加强 / 优先安排的？（如：资料分析提速、申论大作文）</label><textarea id="an-focus" style="min-height:52px" placeholder="如：资料分析提速、申论大作文，常识每天少量保持">'+esc(n.focus||'')+'</textarea></div>';
+ h+='<div class="field"><label>休息怎么安排？（这段最关键，直接告诉 AI 别排太满）</label><textarea id="an-rest" style="min-height:64px" placeholder="如：每学 50 分钟休息 10 分钟；中午午休 1 小时；晚上 21:30 后不学；每周日整天休息">'+esc(n.rest||'')+'</textarea></div>';
+ h+='<div class="field"><label>其它补充要求（可选）</label><textarea id="an-extra" style="min-height:48px" placeholder="如：任务别超过 5 项 / 留 30 分钟机动时间应对加班">'+esc(n.extra||'')+'</textarea></div>';
+ h+='<button class="btn primary wide" data-act="ai-needs-go" data-v="'+esc(next)+'" style="margin-top:6px">保存并生成提示词 →</button>';
+ h+='<button class="btn wide" data-act="ai-needs-skip" data-v="'+esc(next)+'" style="margin-top:8px">跳过，直接打开</button>';
+ showSheet(h);
+}
+function saveAiNeeds(){
+ ST.aiNeeds={daily:(document.getElementById('an-daily')||{}).value||'',focus:(document.getElementById('an-focus')||{}).value||'',rest:(document.getElementById('an-rest')||{}).value||'',extra:(document.getElementById('an-extra')||{}).value||''};
+ save();
+}
+function goAfterNeeds(next){
+ var spec=AI_NEEDS_NEXT[next]||'openPromptSheet';
+ if(spec.indexOf('aiImportKindSheet:')===0)aiImportKindSheet(spec.split(':')[1]);
+ else if(typeof window[spec]==='function')window[spec]();
+ else openPromptSheet();
+}
 function openPromptSheet(){
  var h='<h2>让 AI 生成词表 / 考点</h2><div class="note blue" style="margin-bottom:10px;">复制下面任意一段，发给任意 AI，把你的词语清单或时政材料粘在末尾。AI 输出的 JSON 可直接在 APP 导入入口「粘贴文本」导入。</div>';
  h+='<div class="grid2" style="margin-bottom:10px"><button class="btn sm" data-act="copy-prompt" data-v="words">复制词表提示词</button><button class="btn sm" data-act="copy-prompt" data-v="affairs">复制考点提示词</button></div>';
  h+='<div class="grid2" style="margin-bottom:10px"><button class="btn sm" data-act="copy-prompt" data-v="materials">复制资料库提示词</button><button class="btn sm" data-act="copy-prompt" data-v="courses">复制网课进度提示词</button></div>';
  h+='<button class="btn wide" data-act="copy-prompt" data-v="plan" style="margin-bottom:10px">复制备考计划提示词（含我的全部进度）</button>';
- h+='<div class="field"><label>① 逻辑填空词表（点框可长按复制）</label><textarea id="pt-words" readonly style="min-height:210px;font-size:11px;line-height:1.5">'+esc(PROMPT_WORDS)+'</textarea></div>';
- h+='<div class="field"><label>② 常识时政考点</label><textarea id="pt-affairs" readonly style="min-height:210px;font-size:11px;line-height:1.5">'+esc(PROMPT_AFFAIRS)+'</textarea></div>';
- h+='<div class="field"><label>③ 资料库专题清单</label><textarea id="pt-materials" readonly style="min-height:210px;font-size:11px;line-height:1.5">'+esc(PROMPT_MATERIALS)+'</textarea></div>';
- h+='<div class="field"><label>④ 网课进度</label><textarea id="pt-courses" readonly style="min-height:210px;font-size:11px;line-height:1.5">'+esc(PROMPT_COURSES)+'</textarea></div>';
+ h+='<button class="btn wide" data-act="edit-ai-needs" data-v="prompts" style="margin-bottom:10px">✎ 我的个人需求 / 休息安排（所有提示词共用，点此修改）</button>';
+ h+='<div class="field"><label>① 逻辑填空词表（点框可长按复制）</label><textarea id="pt-words" readonly style="min-height:210px;font-size:11px;line-height:1.5">'+esc(promptText('words'))+'</textarea></div>';
+ h+='<div class="field"><label>② 常识时政考点</label><textarea id="pt-affairs" readonly style="min-height:210px;font-size:11px;line-height:1.5">'+esc(promptText('affairs'))+'</textarea></div>';
+ h+='<div class="field"><label>③ 资料库专题清单</label><textarea id="pt-materials" readonly style="min-height:210px;font-size:11px;line-height:1.5">'+esc(promptText('materials'))+'</textarea></div>';
+ h+='<div class="field"><label>④ 网课进度</label><textarea id="pt-courses" readonly style="min-height:210px;font-size:11px;line-height:1.5">'+esc(promptText('courses'))+'</textarea></div>';
  h+='<div class="tiny muted" style="margin-bottom:8px;">字段格式、CSV 表头、去重规则见项目里的「导入格式规范.md」。导入功能在批次 2 上线，提示词先存着随时用。</div>';
  h+='<button class="btn wide" data-act="sheet-close">关闭</button>';
  showSheet(h);
@@ -785,6 +828,8 @@ function flashNoteHubHTML(kind,list,t2){
 function fmtMin(m){return pad(Math.floor(m/60))+':'+pad(m%60)}
 function fmtSpan(m){m=Math.max(1,Math.round(m));return m>=60?(Math.floor(m/60)+' 小时'+(m%60?' '+pad(m%60)+' 分钟':'')):(m+' 分钟')}
 function minOf(s){var p=String(s||'0:0').split(':');return (parseInt(p[0],10)||0)*60+(parseInt(p[1],10)||0)}
+/* 某一分钟点 m(0..1439) 是否落在固定时段内；跨夜段(end<start,如 23:00-06:30)同时屏蔽深夜和凌晨 */
+function fixedBusyAt(f,m){var s=minOf(f.start),e=minOf(f.end);if(e>s)return m>=s&&m<e;if(e<s)return m>=s||m<e;return false}
 function defaultSchedule(){return {fixed:[{id:'f1',label:'睡觉',start:'00:00',end:'07:00'},{id:'f2',label:'起床洗漱',start:'07:00',end:'07:30'},{id:'f3',label:'早饭',start:'07:30',end:'08:00'},{id:'f4',label:'午饭午休',start:'12:00',end:'13:30'},{id:'f5',label:'晚饭休息',start:'18:00',end:'19:30'},{id:'f6',label:'睡觉',start:'23:00',end:'24:00'}]}}
 function defaultPrefs(){return {morning:['focus','memory','light'],afternoon:['focus'],evening:['light','course']}}
 function slotOf(min){return min<720?'morning':min<1080?'afternoon':'evening'}
@@ -1403,7 +1448,7 @@ function buildPlan(){
  var t=today(),pd=planData(),tasks=collectTasks();
  var fixed=currentFixed();
  var free=[],cur=null;
- for(var m=0;m<1440;m+=10){var busy=fixed.some(function(f){return m>=minOf(f.start)&&m<minOf(f.end)});if(!busy){if(!cur)cur={start:m,end:m+10};else cur.end=m+10}else if(cur){free.push(cur);cur=null}}
+ for(var m=0;m<1440;m+=10){var busy=fixed.some(function(f){return fixedBusyAt(f,m)});if(!busy){if(!cur)cur={start:m,end:m+10};else cur.end=m+10}else if(cur){free.push(cur);cur=null}}
  if(cur)free.push(cur);
  free.forEach(function(b){b.used=b.start});
  var assigned=[],overflow=[],prefs=ST.prefs||defaultPrefs();
@@ -1533,7 +1578,7 @@ function aiImportApply(){
 }
 var FIXED_AI_PROMPT='请把我的固定时间整理成下面这样的清单，每行一段：\n\n开始-结束 事项 [学习]\n\n格式要求：\n1. 每行只写一段，时间用 24 小时制，如 08:00-09:30。\n2. 时间后面跟事项名称，不要加别的说明。\n3. 只有要打卡记录学习的时段，在行尾加 [学习]；睡觉、吃饭、通勤这类不加，它们只占时间、不算学习。\n4. 跨午夜的时间（如 23:00-07:00）直接写，系统会自动拆成两段。\n5. 不要输出表格、编号或额外解释，只输出这些行。\n\n示例：\n23:00-07:00 睡觉\n07:00-07:30 起床洗漱\n08:30-10:30 行测资料分析限时训练 [学习]\n12:00-13:30 午饭午休\n19:30-21:30 申论批改复盘 [学习]';
 function fixedAiSheet(){
- showSheet('<h2>AI 导入固定时间</h2><div class="note">每行一段：<b>开始-结束 事项</b>。<br>要打卡的学习时段在行尾加 <b>[学习]</b>，如「19:30-21:30 申论复盘 [学习]」；不加的只占时间、不算学习。<br>跨午夜自动拆两段；会替换现有固定时间。</div><div class="field" style="margin-top:12px;"><label>固定时间清单</label><textarea id="fixed-ai-text" style="min-height:130px" placeholder="23:00-07:00 睡觉&#10;19:30-21:30 申论复盘 [学习]"></textarea></div><details style="margin-bottom:10px"><summary class="toggle" style="font-size:12px">给 AI 的提示词（点开复制）</summary><div class="note" style="margin-top:6px;white-space:pre-wrap;font-size:11px" id="fixed-ai-prompt">'+esc(FIXED_AI_PROMPT)+'</div></details><button class="btn wide" data-act="fixed-ai-copy-prompt" style="margin-bottom:6px">复制提示词</button><button class="btn primary wide" data-act="fixed-ai-apply">解析并替换固定时间</button>');
+ showSheet('<h2>AI 导入固定时间</h2><div class="note">每行一段：<b>开始-结束 事项</b>。<br>要打卡的学习时段在行尾加 <b>[学习]</b>，如「19:30-21:30 申论复盘 [学习]」；不加的只占时间、不算学习。<br>跨午夜自动拆两段；会替换现有固定时间。</div><div class="field" style="margin-top:12px;"><label>固定时间清单</label><textarea id="fixed-ai-text" style="min-height:130px" placeholder="23:00-07:00 睡觉&#10;19:30-21:30 申论复盘 [学习]"></textarea></div><details style="margin-bottom:10px"><summary class="toggle" style="font-size:12px">给 AI 的提示词（点开复制）</summary><div class="note" style="margin-top:6px;white-space:pre-wrap;font-size:11px" id="fixed-ai-prompt">'+esc(appendNeeds(FIXED_AI_PROMPT))+'</div></details><button class="btn wide" data-act="fixed-ai-copy-prompt" style="margin-bottom:6px">复制提示词</button><button class="btn primary wide" data-act="fixed-ai-apply">解析并替换固定时间</button>');
 }
 function fixedAiApply(){
  var txt=document.getElementById('fixed-ai-text').value,out=[];
@@ -1862,19 +1907,30 @@ function renderWork(){
   parts.countdown+='<div class="row"><div class="grow"><div style="font-size:13px">'+esc(c.name)+'</div><div class="tiny muted">'+cnDate(c.date)+(c.note?' · '+esc(c.note):'')+'</div></div><span class="pill '+(dd<0?'gray':dd<=7?'red':'blue')+'">'+(dd<0?'已结束':dd===0?'就是今天':'还有 '+dd+' 天')+'</span><button class="btn sm" data-act="countdown-edit" data-id="'+c.id+'">改</button><button class="btn sm danger" data-act="del-countdown" data-id="'+c.id+'">删</button></div>'
  });
  parts.countdown+='</div>';
- parts.materials='<div class="card"><div class="head"><h2>资料库 · 专题清单</h2><div><button class="toggle" data-act="ai-import-kind" data-v="materials">AI 导入</button> · <button class="btn sm" data-act="material-sheet">+ 添加</button></div></div>';
- if(!ST.materials.length)parts.materials+='<div class="empty" style="padding:12px">按专题记进度，可以跳着学，不用一条线走完</div>';
- ST.materials.forEach(function(r){
-  var tp=r.topics||[],done=tp.filter(function(x){return x.status==='已搞定'}).length,pr=tp.length?Math.round(done/tp.length*100):0;
-  parts.materials+='<div style="margin-bottom:10px"><div class="mod-line"><button class="toggle" data-act="manage-material" data-id="'+r.id+'" style="font-size:12px;font-weight:600;">'+esc(r.name)+'</button><span style="font-weight:600">'+done+'/'+tp.length+' · '+pr+'%</span></div><div class="bar"><i style="width:'+pr+'%;background:'+(pr>=70?'#1D9E75':pr>=40?'#BA7517':'#B4B2A9')+'"></i></div><div class="tiny muted">'+(r.lastNote?'最近：'+esc(r.lastNote):'还没记最近位置')+' · <button class="toggle" data-act="del-material" data-id="'+r.id+'">删除</button></div></div>'
- });
+ var mf=ST.cardFold.materials!==false,cf=ST.cardFold.courses!==false;
+ var mtp=ST.materials.reduce(function(a,r){return a+(r.topics||[]).length},0),mdn=ST.materials.reduce(function(a,r){return a+(r.topics||[]).filter(function(x){return x.status==='已搞定'}).length},0);
+ parts.materials='<div class="card"><div class="head"><h2>资料库 · 专题清单</h2><div><button class="toggle" data-act="fold-card" data-v="materials">'+(mf?'展开 ▾':'收起 ▴')+'</button> · <button class="toggle" data-act="ai-import-kind" data-v="materials">AI 导入</button> · <button class="btn sm" data-act="material-sheet">+ 添加</button></div></div>';
+ if(mf){
+  parts.materials+='<div class="tiny muted" style="padding:2px 0;">'+ST.materials.length+' 个专题组 · 已搞定 '+mdn+'/'+mtp+(ST.materials.length?' · 点「展开」看进度':' · 点「+ 添加」开始')+'</div>';
+ }else{
+  if(!ST.materials.length)parts.materials+='<div class="empty" style="padding:12px">按专题记进度，可以跳着学，不用一条线走完</div>';
+  ST.materials.forEach(function(r){
+   var tp=r.topics||[],done=tp.filter(function(x){return x.status==='已搞定'}).length,pr=tp.length?Math.round(done/tp.length*100):0;
+   parts.materials+='<div style="margin-bottom:10px"><div class="mod-line"><button class="toggle" data-act="manage-material" data-id="'+r.id+'" style="font-size:12px;font-weight:600;">'+esc(r.name)+'</button><span style="font-weight:600">'+done+'/'+tp.length+' · '+pr+'%</span></div><div class="bar"><i style="width:'+pr+'%;background:'+(pr>=70?'#1D9E75':pr>=40?'#BA7517':'#B4B2A9')+'"></i></div><div class="tiny muted">'+(r.lastNote?'最近：'+esc(r.lastNote):'还没记最近位置')+' · <button class="toggle" data-act="del-material" data-id="'+r.id+'">删除</button></div></div>'
+  });
+ }
  parts.materials+='</div>';
- parts.courses='<div class="card"><div class="head"><h2>网课进度 · 主线 + 回看</h2><div><button class="toggle" data-act="course-batch-sheet">批量删</button> · <button class="toggle" data-act="ai-import-kind" data-v="courses">AI 导入</button> · <button class="btn sm" data-act="course-sheet">+ 添加</button></div></div>';
- if(!ST.courses.length)parts.courses+='<div class="empty" style="padding:12px">主线记「下次从第几讲」，回头补的课单独记，不污染主线</div>';
- ST.courses.forEach(function(c){
-  var cv=c.covered||[],tot=c.totalLessons||0,pr=tot?Math.round(cv.length/tot*100):0,pending=(c.reviews||[]).filter(function(x){return !x.done});
-  parts.courses+='<div style="margin-bottom:10px"><div class="mod-line"><button class="toggle" data-act="manage-course" data-id="'+c.id+'" style="font-size:12px;font-weight:600;">'+esc(c.name)+'</button><span style="font-weight:600">'+cv.length+'/'+tot+' · '+pr+'%</span></div><div class="bar"><i style="width:'+pr+'%;background:'+(pr>=70?'#1D9E75':pr>=40?'#BA7517':'#B4B2A9')+'"></i></div><div class="tiny muted">'+(c.teacher?esc(c.teacher)+' · ':'')+'单讲 '+(c.minPerLesson||45)+' 分 · 下次从第 '+esc(c.mainNext||1)+' 讲 · 待回看 '+pending.length+' 条 · <button class="toggle" data-act="del-course" data-id="'+c.id+'">删除</button></div></div>'
- });
+ var ctot=ST.courses.reduce(function(a,c){return a+(c.totalLessons||0)},0),cdone=ST.courses.reduce(function(a,c){return a+(c.covered||[]).length},0);
+ parts.courses='<div class="card"><div class="head"><h2>网课进度 · 主线 + 回看</h2><div><button class="toggle" data-act="fold-card" data-v="courses">'+(cf?'展开 ▾':'收起 ▴')+'</button> · <button class="toggle" data-act="course-batch-sheet">批量删</button> · <button class="toggle" data-act="ai-import-kind" data-v="courses">AI 导入</button> · <button class="btn sm" data-act="course-sheet">+ 添加</button></div></div>';
+ if(cf){
+  parts.courses+='<div class="tiny muted" style="padding:2px 0;">'+ST.courses.length+' 门课 · 已看 '+cdone+'/'+ctot+' 讲'+(ST.courses.length?' · 点「展开」看进度':' · 点「+ 添加」开始')+'</div>';
+ }else{
+  if(!ST.courses.length)parts.courses+='<div class="empty" style="padding:12px">主线记「下次从第几讲」，回头补的课单独记，不污染主线</div>';
+  ST.courses.forEach(function(c){
+   var cv=c.covered||[],tot=c.totalLessons||0,pr=tot?Math.round(cv.length/tot*100):0,pending=(c.reviews||[]).filter(function(x){return !x.done});
+   parts.courses+='<div style="margin-bottom:10px"><div class="mod-line"><button class="toggle" data-act="manage-course" data-id="'+c.id+'" style="font-size:12px;font-weight:600;">'+esc(c.name)+'</button><span style="font-weight:600">'+cv.length+'/'+tot+' · '+pr+'%</span></div><div class="bar"><i style="width:'+pr+'%;background:'+(pr>=70?'#1D9E75':pr>=40?'#BA7517':'#B4B2A9')+'"></i></div><div class="tiny muted">'+(c.teacher?esc(c.teacher)+' · ':'')+'单讲 '+(c.minPerLesson||45)+' 分 · 下次从第 '+esc(c.mainNext||1)+' 讲 · 待回看 '+pending.length+' 条 · <button class="toggle" data-act="del-course" data-id="'+c.id+'">删除</button></div></div>'
+  });
+ }
  parts.courses+='</div>';
  workOrder().forEach(function(id){if(parts[id])h+='<div class="wmod" id="wmod-'+id+'">'+parts[id]+'</div>'});
  h+='<button class="btn primary wide" data-act="new-paper">记一套卷</button>';
@@ -3480,7 +3536,7 @@ function aiImportKindSheet(kind){
  h+='<div class="field"><label>粘贴 AI 输出的 JSON</label><textarea id="ai-'+kind+'-text" style="min-height:130px;font-size:12px" placeholder=\'{"type":"kaogong-'+(isMat?'materials':'courses')+'","version":1,...}\'></textarea></div>';
  h+='<label class="row tiny" style="gap:6px;margin-bottom:8px"><input type="checkbox" id="ai-'+kind+'-over" style="width:auto"> 同名的'+(isMat?'资料':'课程')+'覆盖更新</label>';
  h+='<button class="btn primary wide" data-act="ai-'+kind+'-apply">解析并导入</button>';
- h+='<details style="margin-top:10px"><summary class="tiny muted">查看提示词全文</summary><textarea readonly style="min-height:180px;font-size:11px;width:100%;margin-top:6px">'+esc(prompt)+'</textarea></details>';
+ h+='<details style="margin-top:10px"><summary class="tiny muted">查看提示词全文</summary><textarea readonly style="min-height:180px;font-size:11px;width:100%;margin-top:6px">'+esc(appendNeeds(prompt))+'</textarea></details>';
  showSheet(h);
 }
 function aiImportKindApply(kind){
@@ -3719,14 +3775,17 @@ else if(a==='schemes-sheet'){schemesSheet()}
  else if(a==='toggle-pref'){togglePref(el.getAttribute('data-slot'),v)}
  else if(a==='set-type-color'){ST.typeColors=ST.typeColors||defaultTypeColors();ST.typeColors[el.getAttribute('data-v')]=el.getAttribute('data-c');save();prefsSheet();renderWork();toast('竖线颜色已更新')}
  else if(a==='save-prefs'){ST.prefs=ST.prefs||defaultPrefs();save();hideSheet();toast('偏好已保存');renderWork()}
- else if(a==='fixed-ai-sheet'){fixedAiSheet()}
+ else if(a==='fixed-ai-sheet'){aiNeedsSheet('fixed')}
  else if(a==='fixed-ai-copy-prompt'){
-  var ta=document.createElement('textarea');ta.value=FIXED_AI_PROMPT;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();
-  try{document.execCommand('copy');toast('提示词已复制')}catch(e){showSheet('<h2>给 AI 的提示词</h2><div class="note" style="white-space:pre-wrap">'+esc(FIXED_AI_PROMPT)+'</div><button class="btn wide" data-act="sheet-close">关闭</button>')}
+  var fp=appendNeeds(FIXED_AI_PROMPT),ta=document.createElement('textarea');ta.value=fp;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();
+  try{document.execCommand('copy');toast('提示词已复制')}catch(e){showSheet('<h2>给 AI 的提示词</h2><div class="note" style="white-space:pre-wrap">'+esc(fp)+'</div><button class="btn wide" data-act="sheet-close">关闭</button>')}
   document.body.removeChild(ta);
  }
+ else if(a==='ai-needs-go'){saveAiNeeds();goAfterNeeds(el.getAttribute('data-v'))}
+ else if(a==='ai-needs-skip'){goAfterNeeds(el.getAttribute('data-v'))}
+ else if(a==='edit-ai-needs'){aiNeedsSheet(el.getAttribute('data-v')||'prompts')}
  else if(a==='fixed-ai-apply'){fixedAiApply()}
- else if(a==='ai-import-sheet'){aiImportSheet()}
+ else if(a==='ai-import-sheet'){aiNeedsSheet('tasks')}
  else if(a==='ai-import-apply'){aiImportApply()}
  else if(a==='reroll-plan'){toast('已按偏好重排');renderWork()}
  else if(a==='plan-edit'){planEdit(el.getAttribute('data-key'))}
@@ -3751,9 +3810,9 @@ else if(a==='schemes-sheet'){schemesSheet()}
   UI.editCountdown=null;save();hideSheet();renderWork();
  }
  else if(a==='del-countdown'){ST.countdowns=ST.countdowns.filter(function(x){return x.id!==id});save();renderWork()}
- else if(a==='ai-plan-sheet'){aiPlanSheet()}
+ else if(a==='ai-plan-sheet'){aiNeedsSheet('plan')}
  else if(a==='ai-plan-apply'){aiPlanApply()}
- else if(a==='ai-import-kind'){aiImportKindSheet(v)}
+ else if(a==='ai-import-kind'){aiNeedsSheet(v==='materials'||v==='courses'?v:'materials')}
  else if(a==='ai-materials-apply'){aiImportKindApply('materials')}
  else if(a==='ai-courses-apply'){aiImportKindApply('courses')}
  else if(a==='material-sheet'){materialSheet()}
@@ -3839,6 +3898,7 @@ else if(a==='schemes-sheet'){schemesSheet()}
  else if(a==='group-note'){UI.groupNote=!UI.groupNote;renderNotes()}
  else if(a==='fold-group'){var gk=el.getAttribute('data-k');UI.foldGroups[gk]=!UI.foldGroups[gk];(gk.indexOf('m:')===0||gk.indexOf('m2:')===0||gk.indexOf('m3:')===0?renderMistakes:renderNotes)()}
  else if(a==='task-group-fold'){var tg=el.getAttribute('data-g'),sy=window.scrollY,grp=el.parentNode;UI.taskFold[tg]=!grp.classList.contains('fold');renderWork();window.scrollTo(0,sy)}
+ else if(a==='fold-card'){var fk=el.getAttribute('data-v'),sy2=window.scrollY;ST.cardFold[fk]=(ST.cardFold[fk]===false);save();renderWork();window.scrollTo(0,sy2)}
  else if(a==='fold-all-groups'){
   var sc=el.getAttribute('data-scope'),pre=sc==='mistake'?'m:':'n:';
   var keys=Object.keys(UI.foldGroups).filter(function(k){return k.indexOf(pre)===0||(sc==='mistake'&&(k.indexOf('m2:')===0||k.indexOf('m3:')===0))||(sc==='note'&&(k.indexOf('n2:')===0||k.indexOf('n3:')===0))});
@@ -3918,10 +3978,10 @@ else if(a==='new-mistake'){UI.newImg='';UI.newAimg='';UI.newStem='';UI.rmImg=fal
  else if(a==='export-sheet'){exportSheet()}
  else if(a==='export-excel'){exportExcelCSV()}
  else if(a==='export-pdf'){exportPDF(v)}
- else if(a==='word-import-sheet'){wordImportSheet()}
+ else if(a==='word-import-sheet'){aiNeedsSheet('words')}
  else if(a==='word-import-builtin'){importBuiltinWords()}
  else if(a==='word-import-paste'){var wt=document.getElementById('word-import-text'),wo=document.getElementById('word-overwrite');applyWordImport(wt?wt.value:'',!!(wo&&wo.checked))}
- else if(a==='affair-import-sheet'){affairImportSheet()}
+ else if(a==='affair-import-sheet'){aiNeedsSheet('affairs')}
  else if(a==='affair-import-builtin'){importBuiltinAffairs()}
  else if(a==='affair-import-paste'){var at=document.getElementById('affair-import-text'),ao=document.getElementById('affair-overwrite');applyAffairImport(at?at.value:'',!!(ao&&ao.checked))}
  else if(a==='go-notes'){hideSheet();go('notes')}
@@ -3943,7 +4003,7 @@ else if(a==='new-mistake'){UI.newImg='';UI.newAimg='';UI.newStem='';UI.rmImg=fal
  else if(a==='save-target'){var n2=num(document.getElementById('set-target').value);if(n2!=null){ST.settings.target=n2;save();toast('目标已保存')}}
  else if(a==='copy-tool-url'){var ti=document.getElementById('tool-url');if(ti){try{ti.select();document.execCommand('copy');toast('地址已复制')}catch(e){toast('请长按地址手动复制')}}}
  else if(a==='export-library'){exportLibrary()}
- else if(a==='prompt-sheet'){openPromptSheet()}
+ else if(a==='prompt-sheet'){aiNeedsSheet('prompts')}
  else if(a==='copy-prompt'){var pv=el.getAttribute('data-v'),ta=document.getElementById(pv==='affairs'?'pt-affairs':'pt-words');copyPrompt(pv,ta?ta.value:promptText(pv))}
  else if(a==='save-limit'){var lm=num(document.getElementById('set-limit').value);if(lm&&lm>0){ST.settings.dailyLimit=Math.round(lm);save();toast('上限已保存');renderMe()}}
  else if(a==='save-note-limit'){var nl=num(document.getElementById('set-note-limit').value);if(nl&&nl>0){ST.settings.noteLimit=Math.round(nl);save();toast('知识点上限已保存');renderMe()}}
