@@ -129,10 +129,7 @@ function renderSidebar(){
   if(shown)host.innerHTML=rl+'</div>';else host.innerHTML='';
  } else host.innerHTML='';
  h+=host.innerHTML;host.innerHTML='';
- // 功能分组
- h+='<div class="sb-sec"><div class="sb-sect"><span>功能</span><span class="grow"></span></div>';
- SB_PAGES.forEach(function(p){h+='<button class="sb-item'+(UI.tab===p[0]?' on':'')+'" data-act="sb-tab" data-tab="'+p[0]+'"><span class="ico">'+p[2]+'</span><span class="grow">'+p[1]+'</span></button>'});
- h+='</div>';
+ // 功能入口底部 tab 已有，侧边栏不再重复；只保留新建任务 / 最近 / 工作台板块
  // 工作台板块分组（可排序）
  h+='<div class="sb-sec"><div class="sb-sect"><span>工作台板块</span><span class="grow"></span><button class="toggle" data-act="work-order-sheet">⇅ 排序</button></div>';
  workOrder().forEach(function(id){
@@ -3394,8 +3391,13 @@ function manageCourse(id){
  var c=ST.courses.find(function(x){return x.id===id});if(!c)return;
  var tot=Math.min(c.totalLessons||0,80);
  var h='<h2>'+esc(c.name)+'</h2><div class="grid2"><div class="field"><label>总讲数</label><input id="co-total-edit" type="number" value="'+(c.totalLessons||0)+'"></div><div class="field"><label>主线下次从第几讲</label><input id="co-next-edit" type="number" value="'+(c.mainNext||1)+'"></div></div><div class="grid2"><div class="field"><label>老师</label><input id="co-teacher-edit" value="'+esc(c.teacher||'')+'" placeholder="如：超格-老于"></div><div class="field"><label>单讲时长（分钟）</label><input id="co-min-edit" type="number" value="'+(c.minPerLesson||45)+'"></div></div><button class="btn wide" data-act="save-course-main" data-id="'+id+'">保存课程信息</button>';
- var cp=tot?Math.round((c.covered||[]).length/tot*100):0,ls=lessonList(c);
- h+='<div class="divider"></div><div class="small muted" style="margin-bottom:7px;">打卡进度 '+((c.covered||[]).length)+' / '+tot+' · '+cp+'%</div><div class="bar" style="margin-bottom:8px;"><i style="width:'+cp+'%;background:#1D9E75;"></i></div><div class="small muted" style="margin:10px 0 4px;">已覆盖讲次（点左边方框打卡，打勾会变色）</div>';
+ var cp=tot?Math.round((c.covered||[]).length/tot*100):0;
+ /* 未打卡的排前面、已打卡的排后面，各自按讲次号升序，方便一次看完待学讲次 */
+ var ls=lessonList(c).slice().sort(function(a,b){
+  var ao=(c.covered||[]).indexOf(num(a.no))>=0?1:0,bo=(c.covered||[]).indexOf(num(b.no))>=0?1:0;
+  return ao-bo||num(a.no)-num(b.no);
+ });
+ h+='<div class="divider"></div><div class="small muted" style="margin-bottom:7px;">打卡进度 '+((c.covered||[]).length)+' / '+tot+' · '+cp+'%</div><div class="bar" style="margin-bottom:8px;"><i style="width:'+cp+'%;background:#1D9E75;"></i></div><div class="small muted" style="margin:10px 0 4px;">讲次清单 · 没打卡的在前（点左边方框打卡，打勾后自动排到后面）</div>';
  if(!ls.length)h+='<div class="empty" style="padding:10px">先填总讲数，或在下面粘贴课表批量生成讲次</div>';
  ls.forEach(function(l){
   var lno=num(l.no),on=(c.covered||[]).indexOf(lno)>=0;
