@@ -67,6 +67,43 @@ var TIER_DEF={
 };
 var ST,UI={tab:'work',paperType:'xingce',anaType:'xingce',source:'全部',anaPaper:'',mistakeFilter:'全部',subAdd:{},subAna:{},editPaper:null,editMistake:null,tierDraft:null,habitDraft:null,mindId:'',draftMods:null,flashRevealed:false,flashList:[],flashIdx:0,noteRevealed:false,noteList:[],noteIdx:0,noteDraft:null,noteFilter:'全部',groupMistake:false,groupNote:false,batchMode:false,batchSel:{},batchVisible:[],foldGroups:{},taskFold:{},planDay:{},reciteMs:'',reciteIdx:0,reciteShow:false,recitePrompted:false,exportForm:null};
 
+/* ============ 工作台：模块导航 + 自定义顺序 ============ */
+var WORK_MODS=[{id:'arrange',name:'今日安排',icon:'🕒'},{id:'plan',name:'备考计划',icon:'📋'},{id:'week',name:'本周打卡',icon:'📅'},{id:'milestone',name:'里程碑',icon:'🎯'},{id:'metrics',name:'数据概览',icon:'📊'},{id:'tasks',name:'今日任务',icon:'✅'},{id:'countdown',name:'考试倒计时',icon:'⏳'},{id:'materials',name:'资料库',icon:'📚'},{id:'courses',name:'网课进度',icon:'🎬'}];
+function workOrder(){
+ var def=WORK_MODS.map(function(m){return m.id}),o=ST.workOrder,out=[];
+ if(Array.isArray(o))o.forEach(function(x){if(def.indexOf(x)>=0&&out.indexOf(x)<0)out.push(x)});
+ def.forEach(function(x){if(out.indexOf(x)<0)out.push(x)});
+ return out;
+}
+function workNavHTML(parts){
+ var h='<div class="worknav" id="worknav"><button class="wnchip sort" data-act="work-order-sheet">⇅ 排序</button>';
+ workOrder().forEach(function(id){
+  if(parts&&!parts[id])return;
+  var m=WORK_MODS.find(function(x){return x.id===id});if(!m)return;
+  h+='<button class="wnchip" data-act="work-jump" data-m="'+id+'">'+m.icon+' '+esc(m.name)+'</button>';
+ });
+ return h+'</div>';
+}
+function workNavHighlight(){
+ var nav=document.getElementById('worknav');if(!nav)return;
+ var chips=nav.querySelectorAll('.wnchip[data-m]'),best='',bestD=1e9;
+ chips.forEach(function(c){
+  var m=document.getElementById('wmod-'+c.getAttribute('data-m'));if(!m)return;
+  var d=Math.abs(m.getBoundingClientRect().top-8);
+  if(d<bestD){bestD=d;best=c.getAttribute('data-m')}
+ });
+ chips.forEach(function(c){c.classList.toggle('on',c.getAttribute('data-m')===best)});
+}
+function workOrderSheet(){
+ var ord=workOrder(),h='<h2>调整工作台顺序</h2><div class="tiny muted" style="margin:-6px 0 10px">点 ↑ ↓ 移动板块位置，顺序保存在本机；顶部导航会跟着变。</div>';
+ ord.forEach(function(id,i){
+  var m=WORK_MODS.find(function(x){return x.id===id});if(!m)return;
+  h+='<div class="row" style="padding:7px 0;border-top:.5px solid var(--line)"><span class="tiny muted" style="width:16px;flex:none">'+(i+1)+'</span><span class="grow" style="font-size:13px;min-width:0">'+m.icon+' '+esc(m.name)+'</span><button class="btn sm" style="width:40px;flex:none;padding:6px 0" data-act="work-order-move" data-m="'+id+'" data-v="-1"'+(i===0?' disabled':'')+'>↑</button><button class="btn sm" style="width:40px;flex:none;padding:6px 0" data-act="work-order-move" data-m="'+id+'" data-v="1"'+(i===ord.length-1?' disabled':'')+'>↓</button></div>';
+ });
+ h+='<button class="btn wide" data-act="work-order-reset" style="margin-top:12px">恢复默认顺序</button>';
+ h+='<button class="btn primary wide" data-act="sheet-close" style="margin-top:6px">完成</button>';
+ showSheet(h);
+}
 function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;')}
 function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,7)}
 function pad(n){return n<10?'0'+n:''+n}
@@ -1472,17 +1509,18 @@ function renderWork(){
  var pool=collectTasks(),auto=pool.filter(function(x){return x.source==='学习资料'||x.source==='网课进度'||x.source==='今日安排'}),reciteTasks=pool.filter(function(x){return x.source==='背诵计划'});
  total+=auto.length+reciteTasks.length;auto.forEach(function(x){doneN+=doneScore(t,x.key)});reciteTasks.forEach(function(x){doneN+=doneScore(t,x.key)});
  var pendingN=ST.milestones.reduce(function(a,ms){return a+reciteQueue(ms).need},0);
+ var parts={};
  var h='<div class="head"><div><h1>工作台</h1><div class="small muted">'+(d.getMonth()+1)+'月'+d.getDate()+'日 周'+wk+'</div></div><span class="pill teal">连续 '+streak()+' 天</span></div>';
  if(pendingN)h+='<div class="note" style="margin-bottom:10px">今天还有 <b>'+pendingN+'</b> 项背诵没完成 · <button class="toggle" data-act="go-recite">去背错题和知识点</button></div>';
- h+='<div class="card"><div class="head" style="margin-bottom:8px;"><h2>今日安排</h2><div><button class="toggle" data-act="ai-import-sheet">导入 AI</button> · <button class="toggle" data-act="schedule-sheet">固定时间</button> · <button class="toggle" data-act="reroll-plan">重排</button></div></div>';
- h+='<div class="tiny muted" style="margin:-2px 0 8px;">这里排的就是下方「今日任务」；学习资料和网课进度会自动加入，可在下方点「不安排」移除。</div>';
+ parts.arrange='<div class="card"><div class="head" style="margin-bottom:8px;"><h2>今日安排</h2><div><button class="toggle" data-act="ai-import-sheet">导入 AI</button> · <button class="toggle" data-act="schedule-sheet">固定时间</button> · <button class="toggle" data-act="reroll-plan">重排</button></div></div>';
+ parts.arrange+='<div class="tiny muted" style="margin:-2px 0 8px;">这里排的就是下方「今日任务」；学习资料和网课进度会自动加入，可在下方点「不安排」移除。</div>';
  var t2=today(),pd2=planData(),fixed2=(ST.schedule&&ST.schedule.fixed)||defaultSchedule().fixed;
  var rows=[];
  plan.assigned.forEach(function(a){rows.push({start:a.start,end:a.end,label:a.task.label,key:a.task.key,est:a.task.est,type:a.task.type,source:a.task.source})});
  rows.sort(function(x,y){return x.start-y.start});
  if(fixed2.length){
   var fixedBody=fixed2.map(function(f){return '<div style="display:flex;gap:8px;padding:5px 0;border-top:.5px solid #EFEFE9;"><span class="tiny muted" style="width:44px;flex:none;">'+fmtMin(minOf(f.start))+'</span><span class="small muted grow">'+esc(f.label)+' · '+fmtMin(minOf(f.end))+'</span></div>'}).join('');
-  h+=taskGroup('plan-fixed','固定时段 · 不计入学习','🕒','gray',fixed2.length+' 段',fixedBody,true);
+  parts.arrange+=taskGroup('plan-fixed','固定时段 · 不计入学习','🕒','gray',fixed2.length+' 段',fixedBody,true);
  }
  // 闪卡 / 知识点不再逐条铺在时间轴上，聚合成「总节点 → 模块 → 细分 → 逐道」的可展开树
  var flashRows=rows.filter(function(r){return r.source==='到期闪卡'}),noteRows=rows.filter(function(r){return r.source==='到期知识点'});
@@ -1490,18 +1528,18 @@ function renderWork(){
  var flashHubDone=false,noteHubDone=false;
  rows.forEach(function(r){
   if(r.source==='到期闪卡'){
-   if(!flashHubDone){flashHubDone=true;h+=flashNoteHubHTML('flash',flashRows,t2)}
+   if(!flashHubDone){flashHubDone=true;parts.arrange+=flashNoteHubHTML('flash',flashRows,t2)}
    return;
   }
   if(r.source==='到期知识点'){
-   if(!noteHubDone){noteHubDone=true;h+=flashNoteHubHTML('note',noteRows,t2)}
+   if(!noteHubDone){noteHubDone=true;parts.arrange+=flashNoteHubHTML('note',noteRows,t2)}
    return;
   }
   var dn=isDone(t2,r.key),act=pd2.actual&&pd2.actual[r.key],color=r.type==='focus'?'#0F6E56':r.type==='memory'?'#185FA5':r.type==='course'?'#854F0B':'#5F5E5A';
-  h+='<div style="display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-top:.5px solid #EFEFE9;"><span class="tiny muted" style="width:44px;flex:none;">'+fmtMin(r.start)+'</span><div style="flex:1;border-left:2px solid '+color+';padding-left:9px;min-width:0;"><div style="display:flex;justify-content:space-between;gap:6px;align-items:center;"><span class="check '+(dn?'on':'')+'" data-act="plan-done" data-key="'+esc(r.key)+'">'+(dn?'✓':'')+'</span><span class="grow" style="font-size:12px;'+(dn?' text-decoration:line-through;color:var(--muted)':'')+'">'+esc(r.label)+'</span><button class="toggle" data-act="'+(r.source==='背诵计划'?'go-recite':'plan-edit')+'" data-key="'+esc(r.key)+'">'+(r.source==='背诵计划'?'去背':'编辑')+'</button></div><div class="tiny muted">'+fmtMin(r.start)+' – '+fmtMin(r.end)+' · '+r.est+' 分钟'+(r.source?' · 来自'+esc(r.source):'')+(act!=null?' · 实际 '+act+' 分钟':'')+'</div></div></div>';
+  parts.arrange+='<div style="display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-top:.5px solid #EFEFE9;"><span class="tiny muted" style="width:44px;flex:none;">'+fmtMin(r.start)+'</span><div style="flex:1;border-left:2px solid '+color+';padding-left:9px;min-width:0;"><div style="display:flex;justify-content:space-between;gap:6px;align-items:center;"><span class="check '+(dn?'on':'')+'" data-act="plan-done" data-key="'+esc(r.key)+'">'+(dn?'✓':'')+'</span><span class="grow" style="font-size:12px;'+(dn?' text-decoration:line-through;color:var(--muted)':'')+'">'+esc(r.label)+'</span><button class="toggle" data-act="'+(r.source==='背诵计划'?'go-recite':'plan-edit')+'" data-key="'+esc(r.key)+'">'+(r.source==='背诵计划'?'去背':'编辑')+'</button></div><div class="tiny muted">'+fmtMin(r.start)+' – '+fmtMin(r.end)+' · '+r.est+' 分钟'+(r.source?' · 来自'+esc(r.source):'')+(act!=null?' · 实际 '+act+' 分钟':'')+'</div></div></div>';
  });
- if(!rows.length)h+='<div class="tiny muted">今天没有可排的任务</div>';
- if(plan.overflow.length)h+='<div class="note" style="margin-top:8px;">还有 '+plan.overflow.length+' 项排不下，已顺延到明天</div>';
+ if(!rows.length)parts.arrange+='<div class="tiny muted">今天没有可排的任务</div>';
+ if(plan.overflow.length)parts.arrange+='<div class="note" style="margin-top:8px;">还有 '+plan.overflow.length+' 项排不下，已顺延到明天</div>';
  var planMin=plan.assigned.reduce(function(a,b){return a+b.task.est},0),actMin=0,actN=0;
  plan.assigned.forEach(function(a){if(pd2.actual&&pd2.actual[a.task.key]!=null){actMin+=pd2.actual[a.task.key];actN++}});
  if(actN){
@@ -1509,15 +1547,15 @@ function renderWork(){
   var worst=null;
   plan.assigned.forEach(function(a){var av=pd2.actual&&pd2.actual[a.task.key];if(av==null)return;var d=av-a.task.est;if(!worst||Math.abs(d)>Math.abs(worst.d))worst={label:a.task.label,d:d}});
   if(worst&&Math.abs(worst.d)>=5)adv=worst.d>0?'「'+worst.label+'」比计划多 '+worst.d+' 分钟，明天可以少排一点。':'「'+worst.label+'」比计划少 '+(-worst.d)+' 分钟，明天可以多排一点。';
-  h+='<div class="note teal" style="margin-top:8px;">计划 '+planMin+' 分钟 · 实际 '+actMin+' 分钟 · 偏差 '+(diff>0?'+':'')+diff+' 分钟'+(adv?'<br>'+esc(adv):'')+'</div>';
+  parts.arrange+='<div class="note teal" style="margin-top:8px;">计划 '+planMin+' 分钟 · 实际 '+actMin+' 分钟 · 偏差 '+(diff>0?'+':'')+diff+' 分钟'+(adv?'<br>'+esc(adv):'')+'</div>';
  }
- h+='<button class="btn wide" data-act="timer-sheet" style="margin-top:10px;">限时训练</button></div>';
- h+=planCard();
- h+=weekCard();
- h+=milestoneCard();
- h+='<div class="grid3" style="margin-bottom:10px"><div class="metric"><div class="l">今日任务</div><div class="v">'+total+'</div></div><div class="metric"><div class="l">距最近考试</div><div class="v">'+(nc?dayDiff(t,nc.date):'—')+'</div></div><div class="metric"><div class="l">本周套卷</div><div class="v">'+weekPapers+'</div></div></div>';
- h+='<div class="card"><div class="head"><h2>今日任务</h2><span class="small muted">完成 '+(+doneN.toFixed(1))+' / '+total+'</span></div>';
- h+='<div class="tiny muted" style="margin:-4px 0 8px;">点分组标题可收起 / 展开 · 同类任务已归到一组</div>';
+ parts.arrange+='<button class="btn wide" data-act="timer-sheet" style="margin-top:10px;">限时训练</button></div>';
+ parts.plan=planCard();
+ parts.week=weekCard();
+ parts.milestone=milestoneCard();
+ parts.metrics='<div class="grid3" style="margin-bottom:10px"><div class="metric"><div class="l">今日任务</div><div class="v">'+total+'</div></div><div class="metric"><div class="l">距最近考试</div><div class="v">'+(nc?dayDiff(t,nc.date):'—')+'</div></div><div class="metric"><div class="l">本周套卷</div><div class="v">'+weekPapers+'</div></div></div>';
+ parts.tasks='<div class="card"><div class="head"><h2>今日任务</h2><span class="small muted">完成 '+(+doneN.toFixed(1))+' / '+total+'</span></div>';
+ parts.tasks+='<div class="tiny muted" style="margin:-4px 0 8px;">点分组标题可收起 / 展开 · 同类任务已归到一组</div>';
  // 分组1a：闪卡（两级：按模块细分 → 具体打卡），默认收起
  var flashBody='';
  if(!due.length)flashBody+='<div class="tiny muted" style="padding:4px 0;">今天没有到期的错题</div>';
@@ -1527,7 +1565,7 @@ function renderWork(){
   flashBody+=subGroup('flash:'+g.name,g.name+'的闪卡',g.list.length+' 项',inner,true);
  });
  if(fq.rest)flashBody+='<div class="tiny muted" style="padding:2px 0 4px;">另有 '+fq.rest+' 道到期顺延到明天（上限可在「我的」改）</div>';
- h+=taskGroup('flash','闪卡','🃏','teal',due.length+' 项',flashBody,true);
+ parts.tasks+=taskGroup('flash','闪卡','🃏','teal',due.length+' 项',flashBody,true);
  // 分组1b：知识点（两级：按模块细分 → 具体打卡），默认收起
  var knowBody='';
  if(!notes.length)knowBody+='<div class="tiny muted" style="padding:4px 0;">今天没有到期的知识点</div>';
@@ -1537,52 +1575,54 @@ function renderWork(){
   knowBody+=subGroup('note:'+g.name,g.name+'的知识点',g.list.length+' 项',inner,true);
  });
  if(nq.rest)knowBody+='<div class="tiny muted" style="padding:2px 0;">另有 '+nq.rest+' 条知识点到期，顺延到明天</div>';
- h+=taskGroup('note','知识点','📚','purple',notes.length+' 项',knowBody,true);
+ parts.tasks+=taskGroup('note','知识点','📚','purple',notes.length+' 项',knowBody,true);
  // 分组2：固定习惯
  var habitBody='';
  if(!habits.length)habitBody='<div class="tiny muted" style="padding:4px 0;">暂无，去下方「管理周期任务」添加</div>';
  habits.forEach(function(x){habitBody+=taskRow('h'+x.id,x.text,'',x.type==='daily'?'每天':x.type==='weekly'?'每周 '+x.values.join('、'):'每月 '+x.values.join('、')+' 号')});
  habitBody+='<div class="grid2" style="margin-top:9px"><button class="btn" data-act="habit-sheet">管理周期任务</button></div>';
- h+=taskGroup('habit','固定习惯','📌','amber',habits.length+' 项',habitBody,habits.length===0);
+ parts.tasks+=taskGroup('habit','固定习惯','📌','amber',habits.length+' 项',habitBody,habits.length===0);
  // 分组3：临时清单
  var manualBody='';
  if(!manual.length)manualBody='<div class="tiny muted" style="padding:4px 0;">拍照或语音建清单，也可以手动加</div>';
  manual.forEach(function(x){manualBody+=taskRow('t'+x.id,x.text,'<button class="btn sm danger" data-act="del-task" data-id="'+x.id+'">删</button>','')});
  manualBody+='<div class="grid2" style="margin-top:9px"><button class="btn" data-act="import-sheet">清单导入</button><button class="btn" data-act="manual-task-sheet">手动添加</button></div>';
- h+=taskGroup('manual','临时清单','📝','blue',manual.length+' 项',manualBody,manual.length===0);
+ parts.tasks+=taskGroup('manual','临时清单','📝','blue',manual.length+' 项',manualBody,manual.length===0);
  // 分组4：背诵计划
  var reciteBody='';
  if(!reciteTasks.length)reciteBody='<div class="tiny muted" style="padding:4px 0;">还没有设里程碑，去错题本或知识库设一个</div>';
  reciteTasks.forEach(function(x){reciteBody+=taskRow(x.key,x.label,'<button class="toggle" data-act="go-recite" data-key="'+esc(x.key)+'">去背</button>',x.est+' 分钟 · 到期 + 薄弱优先')});
- h+=taskGroup('recite','背诵计划 · 像背单词一样','🎯','purple',reciteTasks.length+' 项',reciteBody,reciteTasks.length===0);
+ parts.tasks+=taskGroup('recite','背诵计划 · 像背单词一样','🎯','purple',reciteTasks.length+' 项',reciteBody,reciteTasks.length===0);
  // 分组5：自动加入今日安排
  var autoBody='';
  if(!auto.length)autoBody='<div class="tiny muted" style="padding:4px 0;">没有自动任务，今日安排只按上面的清单一一排</div>';
  auto.forEach(function(x){autoBody+=taskRow(x.key,x.label,'<button class="toggle" data-act="plan-remove" data-key="'+esc(x.key)+'">'+(x.source==='今日安排'?'删除':'不安排')+'</button>',x.source+' · '+x.est+' 分钟')});
  if(Object.keys(pd2.removed||{}).some(function(k){return pd2.removed[k]}))autoBody+='<div style="margin-top:7px"><button class="toggle" data-act="restore-plan-items">恢复今天跳过的任务</button></div>';
- h+=taskGroup('auto','自动加入今日安排','🔄','gray',auto.length+' 项',autoBody,auto.length===0);
- h+='</div>';
- h+='<div class="card"><div class="head"><h2>考试倒计时</h2><button class="btn sm" data-act="countdown-sheet">+ 添加</button></div>';
- if(!ST.countdowns.length)h+='<div class="empty" style="padding:12px">还没有添加考试或模考日期</div>';
+ parts.tasks+=taskGroup('auto','自动加入今日安排','🔄','gray',auto.length+' 项',autoBody,auto.length===0);
+ parts.tasks+='</div>';
+ parts.countdown='<div class="card"><div class="head"><h2>考试倒计时</h2><button class="btn sm" data-act="countdown-sheet">+ 添加</button></div>';
+ if(!ST.countdowns.length)parts.countdown+='<div class="empty" style="padding:12px">还没有添加考试或模考日期</div>';
  ST.countdowns.slice().sort(function(a,b){return a.date<b.date?-1:1}).forEach(function(c){
   var dd=dayDiff(t,c.date);
-  h+='<div class="row"><div class="grow"><div style="font-size:13px">'+esc(c.name)+'</div><div class="tiny muted">'+cnDate(c.date)+(c.note?' · '+esc(c.note):'')+'</div></div><span class="pill '+(dd<0?'gray':dd<=7?'red':'blue')+'">'+(dd<0?'已结束':dd===0?'就是今天':'还有 '+dd+' 天')+'</span><button class="btn sm" data-act="countdown-edit" data-id="'+c.id+'">改</button><button class="btn sm danger" data-act="del-countdown" data-id="'+c.id+'">删</button></div>'
+  parts.countdown+='<div class="row"><div class="grow"><div style="font-size:13px">'+esc(c.name)+'</div><div class="tiny muted">'+cnDate(c.date)+(c.note?' · '+esc(c.note):'')+'</div></div><span class="pill '+(dd<0?'gray':dd<=7?'red':'blue')+'">'+(dd<0?'已结束':dd===0?'就是今天':'还有 '+dd+' 天')+'</span><button class="btn sm" data-act="countdown-edit" data-id="'+c.id+'">改</button><button class="btn sm danger" data-act="del-countdown" data-id="'+c.id+'">删</button></div>'
  });
- h+='</div>';
- h+='<div class="card"><div class="head"><h2>资料库 · 专题清单</h2><div><button class="toggle" data-act="ai-import-kind" data-v="materials">AI 导入</button> · <button class="btn sm" data-act="material-sheet">+ 添加</button></div></div>';
- if(!ST.materials.length)h+='<div class="empty" style="padding:12px">按专题记进度，可以跳着学，不用一条线走完</div>';
+ parts.countdown+='</div>';
+ parts.materials='<div class="card"><div class="head"><h2>资料库 · 专题清单</h2><div><button class="toggle" data-act="ai-import-kind" data-v="materials">AI 导入</button> · <button class="btn sm" data-act="material-sheet">+ 添加</button></div></div>';
+ if(!ST.materials.length)parts.materials+='<div class="empty" style="padding:12px">按专题记进度，可以跳着学，不用一条线走完</div>';
  ST.materials.forEach(function(r){
   var tp=r.topics||[],done=tp.filter(function(x){return x.status==='已搞定'}).length,pr=tp.length?Math.round(done/tp.length*100):0;
-  h+='<div style="margin-bottom:10px"><div class="mod-line"><button class="toggle" data-act="manage-material" data-id="'+r.id+'" style="font-size:12px;font-weight:600;">'+esc(r.name)+'</button><span style="font-weight:600">'+done+'/'+tp.length+' · '+pr+'%</span></div><div class="bar"><i style="width:'+pr+'%;background:'+(pr>=70?'#1D9E75':pr>=40?'#BA7517':'#B4B2A9')+'"></i></div><div class="tiny muted">'+(r.lastNote?'最近：'+esc(r.lastNote):'还没记最近位置')+' · <button class="toggle" data-act="del-material" data-id="'+r.id+'">删除</button></div></div>'
+  parts.materials+='<div style="margin-bottom:10px"><div class="mod-line"><button class="toggle" data-act="manage-material" data-id="'+r.id+'" style="font-size:12px;font-weight:600;">'+esc(r.name)+'</button><span style="font-weight:600">'+done+'/'+tp.length+' · '+pr+'%</span></div><div class="bar"><i style="width:'+pr+'%;background:'+(pr>=70?'#1D9E75':pr>=40?'#BA7517':'#B4B2A9')+'"></i></div><div class="tiny muted">'+(r.lastNote?'最近：'+esc(r.lastNote):'还没记最近位置')+' · <button class="toggle" data-act="del-material" data-id="'+r.id+'">删除</button></div></div>'
  });
- h+='</div>';
- h+='<div class="card"><div class="head"><h2>网课进度 · 主线 + 回看</h2><div><button class="toggle" data-act="ai-import-kind" data-v="courses">AI 导入</button> · <button class="btn sm" data-act="course-sheet">+ 添加</button></div></div>';
- if(!ST.courses.length)h+='<div class="empty" style="padding:12px">主线记「下次从第几讲」，回头补的课单独记，不污染主线</div>';
+ parts.materials+='</div>';
+ parts.courses='<div class="card"><div class="head"><h2>网课进度 · 主线 + 回看</h2><div><button class="toggle" data-act="ai-import-kind" data-v="courses">AI 导入</button> · <button class="btn sm" data-act="course-sheet">+ 添加</button></div></div>';
+ if(!ST.courses.length)parts.courses+='<div class="empty" style="padding:12px">主线记「下次从第几讲」，回头补的课单独记，不污染主线</div>';
  ST.courses.forEach(function(c){
   var cv=c.covered||[],tot=c.totalLessons||0,pr=tot?Math.round(cv.length/tot*100):0,pending=(c.reviews||[]).filter(function(x){return !x.done});
-  h+='<div style="margin-bottom:10px"><div class="mod-line"><button class="toggle" data-act="manage-course" data-id="'+c.id+'" style="font-size:12px;font-weight:600;">'+esc(c.name)+'</button><span style="font-weight:600">'+cv.length+'/'+tot+' · '+pr+'%</span></div><div class="bar"><i style="width:'+pr+'%;background:'+(pr>=70?'#1D9E75':pr>=40?'#BA7517':'#B4B2A9')+'"></i></div><div class="tiny muted">'+(c.teacher?esc(c.teacher)+' · ':'')+'单讲 '+(c.minPerLesson||45)+' 分 · 下次从第 '+esc(c.mainNext||1)+' 讲 · 待回看 '+pending.length+' 条 · <button class="toggle" data-act="del-course" data-id="'+c.id+'">删除</button></div></div>'
+  parts.courses+='<div style="margin-bottom:10px"><div class="mod-line"><button class="toggle" data-act="manage-course" data-id="'+c.id+'" style="font-size:12px;font-weight:600;">'+esc(c.name)+'</button><span style="font-weight:600">'+cv.length+'/'+tot+' · '+pr+'%</span></div><div class="bar"><i style="width:'+pr+'%;background:'+(pr>=70?'#1D9E75':pr>=40?'#BA7517':'#B4B2A9')+'"></i></div><div class="tiny muted">'+(c.teacher?esc(c.teacher)+' · ':'')+'单讲 '+(c.minPerLesson||45)+' 分 · 下次从第 '+esc(c.mainNext||1)+' 讲 · 待回看 '+pending.length+' 条 · <button class="toggle" data-act="del-course" data-id="'+c.id+'">删除</button></div></div>'
  });
- h+='</div>';
+ parts.courses+='</div>';
+  h+=workNavHTML(parts);
+ workOrder().forEach(function(id){if(parts[id])h+='<div class="wmod" id="wmod-'+id+'">'+parts[id]+'</div>'});
  h+='<button class="btn primary wide" data-act="new-paper">记一套卷</button>';
  document.getElementById('page-work').innerHTML=h;
 }
@@ -3171,7 +3211,21 @@ document.addEventListener('click',function(e){
  var zim=e.target.closest('img.zoomimg');if(zim&&zim.src){openImgViewer(zim.src);return}
  var el=e.target.closest('[data-act]');if(!el)return;
  var a=el.getAttribute('data-act'),id=el.getAttribute('data-id'),v=el.getAttribute('data-v');
- if(a==='iv-close'){closeImgViewer();return}
+ if(a==='work-jump'){
+  var jm=document.getElementById('wmod-'+el.getAttribute('data-m'));if(jm)jm.scrollIntoView({behavior:'smooth',block:'start'});
+  document.querySelectorAll('#worknav .wnchip[data-m]').forEach(function(b){b.classList.toggle('on',b===el)});
+  return;
+ }
+ else if(a==='work-order-sheet'){workOrderSheet();return}
+ else if(a==='work-order-move'){
+  var ord=workOrder(),mid=el.getAttribute('data-m'),ix=ord.indexOf(mid),dir=parseInt(v,10),j=ix+dir;
+  if(ix<0||j<0||j>=ord.length)return;
+  ord.splice(j,0,ord.splice(ix,1)[0]);ST.workOrder=ord;save();renderWork();workOrderSheet();toast('顺序已保存');return;
+ }
+ else if(a==='work-order-reset'){
+  ST.workOrder=WORK_MODS.map(function(m){return m.id});save();renderWork();workOrderSheet();toast('已恢复默认顺序');return;
+ }
+ else if(a==='iv-close'){closeImgViewer();return}
  else if(a==='iv-mode'){ivSetMode(v);return}
  else if(a==='iv-zoom'){ivSetZoom(IV.z*(v==='in'?1.3:1/1.3));return}
  else if(a==='iv-rotate'){ivLandscape();return}
@@ -3489,5 +3543,10 @@ document.addEventListener('change',function(e){
  }
 });
 document.getElementById('mask').addEventListener('click',hideSheet);
+var WNAV_TICK=false;
+window.addEventListener('scroll',function(){
+ if(UI.tab!=='work'||WNAV_TICK)return;
+ WNAV_TICK=true;requestAnimationFrame(function(){WNAV_TICK=false;workNavHighlight()});
+},{passive:true});
 load();applyVariantTotals();rolloverTasks();renderNav();render();initImgViewer();
 if('serviceWorker' in navigator&&location.protocol!=='file:')window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js').catch(function(){})});

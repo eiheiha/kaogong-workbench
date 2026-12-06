@@ -76,6 +76,12 @@ label{display:block;font-size:12px;color:var(--muted2);margin-bottom:5px}.field{
 .metric{background:var(--bg);border-radius:11px;padding:10px}.metric .l{font-size:11px;color:var(--muted)}.metric .v{font-size:19px;font-weight:600;margin-top:1px}
 .bar{height:5px;background:#F1EFE8;border-radius:4px;overflow:hidden;margin:5px 0 8px}.bar i{display:block;height:100%;border-radius:4px}
 .mod-line{display:flex;justify-content:space-between;align-items:baseline;font-size:12px}
+.worknav{position:sticky;top:0;z-index:15;display:flex;gap:6px;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;margin:-2px 0 10px;padding:4px 0 6px;background:var(--bg)}
+.worknav::-webkit-scrollbar{display:none}
+.wnchip{flex:none;font-size:11px;padding:6px 10px;border-radius:18px;background:#fff;border:.5px solid var(--line);color:var(--muted2);font-family:inherit;cursor:pointer;white-space:nowrap;line-height:1.3}
+.wnchip.on{background:var(--tealbg);border-color:#B9E4D3;color:var(--teal);font-weight:600}
+.wnchip.sort{background:var(--amberbg);border-color:#F2DDB6;color:#854F0B;font-weight:600}
+.wmod{scroll-margin-top:52px}
 .nav{position:fixed;left:0;bottom:0;transform:none;width:100%;max-width:none;background:rgba(255,255,255,.96);border-top:.5px solid var(--line);display:flex;justify-content:space-around;padding:7px 4px calc(7px + env(safe-area-inset-bottom));z-index:20;backdrop-filter:blur(8px)}
 .nav button{border:0;background:transparent;font-family:inherit;font-size:11px;color:var(--muted);display:flex;flex-direction:column;align-items:center;gap:2px;width:14.285%;min-width:0;padding:2px 1px;cursor:pointer;white-space:nowrap}
 .nav button.on{color:var(--teal);font-weight:600}.nav svg{width:19px;height:19px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
