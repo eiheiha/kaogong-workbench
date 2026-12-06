@@ -219,7 +219,7 @@ function tagColor(id){var t=tagById(id);return t?t.color:'#7C8C96'}
 function normalize(){ST.tiers=ST.tiers||JSON.parse(JSON.stringify(TIER_DEF));ST.mistakes=ST.mistakes||[];ST.notes=ST.notes||[];ST.tasks=ST.tasks||[];ST.studyPlan=ST.studyPlan||null;ST.habits=ST.habits||[];ST.countdowns=ST.countdowns||[];ST.resources=ST.resources||[];ST.materials=ST.materials||[];ST.courses=ST.courses||[];ST.schedule=ST.schedule||defaultSchedule();ST.prefs=ST.prefs||defaultPrefs();ST.dayPlan=ST.dayPlan||{};ST.scheduleSchemes=ST.scheduleSchemes||[];ST.milestones=ST.milestones||[];ST.taskDone=ST.taskDone||{};ST.weekFocus=ST.weekFocus||{};ST.fixedDone=ST.fixedDone||{};ST.sbRecent=ST.sbRecent||[];ST.typeColors=ST.typeColors||defaultTypeColors();ST.cardFold=ST.cardFold||{};ST.aiNeeds=ST.aiNeeds||{daily:'',focus:'',rest:'',extra:''};
  if(!ST.scheduleSchemes.length)ST.scheduleSchemes.push({id:uid(),name:'默认方案',days:[],enabled:true,fixed:JSON.parse(JSON.stringify(ST.schedule.fixed||defaultSchedule().fixed))});
  ST.scheduleSchemes.forEach(function(sc){if(sc.enabled==null)sc.enabled=true;sc.days=sc.days||[];sc.fixed=sc.fixed||[]});
- ST.milestones.forEach(function(ms){ms.dailyLog=ms.dailyLog||{};if(ms.deadline&&ms.deadline<today()){ms.deadline=addDays(today(),7);var left=Math.max(0,(ms.total||0)-(ms.done||0));ms.daily=Math.max(1,Math.ceil(left/7))}});
+ ST.milestones.forEach(function(ms){ms.dailyLog=ms.dailyLog||{};if(!ms.kind)ms.kind=inferMsKind(ms.scope);if(ms.deadline&&ms.deadline<today()){ms.deadline=addDays(today(),7);var left=Math.max(0,(ms.total||0)-(ms.done||0));ms.daily=Math.max(1,Math.ceil(left/7))}});
  ST.mistakes.forEach(function(m){m.answerImgId=m.answerImgId||'';m.review5=m.review5||{}});ST.courses.forEach(function(c){if(c.teacher==null)c.teacher='';if(c.minPerLesson==null)c.minPerLesson=45});ST.tagLib=ST.tagLib||[];ST.materials.forEach(function(m){if(!m.module)m.module=guessModule(m.name);if(!Array.isArray(m.tags))m.tags=(m.tag?[ensureTag(m.tag).id]:[])});ST.courses.forEach(function(c){if(!c.module)c.module=guessModule(c.name);if(!Array.isArray(c.tags))c.tags=(c.tag?[ensureTag(c.tag).id]:[])});ST.settings=ST.settings||{target:70,dailyLimit:5,noteLimit:3};if(ST.settings.dailyLimit==null)ST.settings.dailyLimit=5;if(ST.settings.noteLimit==null)ST.settings.noteLimit=3;ST.notes.forEach(function(n){if(!n.srs)n.srs={due:n.due||today(),interval:0,reps:0,lapses:0};if(!n.srs.due)n.srs.due=n.due||today();n.links=n.links||[];n.rounds=n.rounds||[]});ST.tier=ST.tier||'70';ST.mistakes.forEach(function(m){if(!m.srs)m.srs={due:m.due||m.baseDate||today(),interval:0,reps:0,lapses:0};if(!m.srs.due)m.srs.due=m.due||m.baseDate||today();if(m.answer==null)m.answer=m.reasonDetail||'';m.rounds=m.rounds||[];if(!Array.isArray(m.reasons))m.reasons=(m.category||m.reasonCode||m.reasonDetail||m.fixMethod||m.concrete)?[{category:m.category||'',reasonCode:m.reasonCode||'',reasonDetail:m.reasonDetail||'',fixMethod:m.fixMethod||'',concrete:m.concrete||''}]:[]});
  if(!ST.seededMaterial){var names=['引言（P001）','第一章 基期（P003）','第二章 现期（P037）','第三章 增长量（P072）','第四章 一般增长率（P110）','第五章 间隔增长率、年均增长率（P149）','第六章 乘积增长率、混合增长率（P185）','第七章 比重（P222）','第八章 平均数（P274）','第九章 倍数（P315）','第十章 切入点与易错点（P355）'];ST.materials.push({id:uid(),name:'资料分析专项',topics:names.map(function(x){return {id:uid(),name:x,status:'未开始'}}),lastNote:'',createdAt:Date.now()});ST.seededMaterial=true}
 }
@@ -563,7 +563,7 @@ function initImgViewer(){
 function confirmBox(msg,cb){showSheet('<h2>请确认</h2><div class="note" style="margin-bottom:14px">'+esc(msg)+'</div><button class="btn danger wide" data-act="confirm-yes">确认</button><button class="btn wide" data-act="sheet-close">取消</button>');document.getElementById('sheet')._cb=cb}
 function go(tab){UI.tab=tab;document.querySelectorAll('.page').forEach(function(el){el.classList.remove('on')});document.getElementById('page-'+tab).classList.add('on');renderNav();render();try{window.scrollTo(0,0)}catch(e){}
  sbPushRecent('tab',tab);renderSidebar();if(window.innerWidth<=820)toggleSidebar(false);
- if(tab==='work'&&!UI.recitePrompted){UI.recitePrompted=true;var pn=ST.milestones.reduce(function(a,ms){return a+reciteQueue(ms).need},0);if(pn)setTimeout(function(){showSheet('<h2>今天还有 '+pn+' 项背诵</h2><div class="note" style="margin-bottom:12px;">已按「到期 + 薄弱优先」挑好具体错题和知识点，点进去就能背。</div><button class="btn primary wide" data-act="go-recite">开始背诵</button><button class="btn wide" data-act="sheet-close">稍后再说</button>')},120)}}
+ if(tab==='work'&&!UI.recitePrompted){UI.recitePrompted=true;var pn=ST.milestones.reduce(function(a,ms){return a+reciteQueue(ms).need},0);if(pn)setTimeout(function(){showSheet('<h2>今天还有 '+pn+' 项背诵</h2><div class="note" style="margin-bottom:12px;">已按「到期 + 薄弱优先 + 跨模块打散」挑好具体错题和知识点，点进去就能背。</div><button class="btn primary wide" data-act="go-recite">开始背诵</button><button class="btn wide" data-act="sheet-close">稍后再说</button>')},120)}}
 function renderNav(){
  var items=[['work','工作台','M3 10.5 12 3l9 7.5V21H3z'],['add','记卷','M12 5v14M5 12h14'],['analysis','分析','M4 20V10M10 20V4M16 20v-7M22 20H2'],['mistakes','错题','M6 3h9l4 4v14H6zM15 3v5h4M9 12h7M9 16h7'],['recite','背诵','M4 4h7v16H4zM13 4h7v16h-7zM6 8h3M15 8h3'],['notes','知识','M4 5h16v14H4zM8 9h8M8 13h6'],['me','我的','M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4 3.6-6 8-6s8 2 8 6']];
  document.getElementById('nav').innerHTML=items.map(function(it){return '<button class="'+(UI.tab===it[0]?'on':'')+'" data-tab="'+it[0]+'"><svg viewBox="0 0 24 24"><path d="'+it[2]+'"/></svg>'+it[1]+'</button>'}).join('');
@@ -620,7 +620,7 @@ function idbAll(){return idbOpen().then(function(db){return new Promise(function
 
 function weekday(d){var w=new Date(d+'T00:00:00').getDay();return w===0?7:w}
 function habitDueOn(h,d){if(h.type==='daily')return true;if(h.type==='weekly')return (h.values||[]).indexOf(weekday(d))>=0;if(h.type==='monthly')return (h.values||[]).indexOf(new Date(d+'T00:00:00').getDate())>=0;return false}
-function dueMistakes(){var t=today(),out=[];ST.mistakes.forEach(function(m){var d=m.srs&&m.srs.due;if(d&&d<=t)out.push({m:m,date:d})});return out.sort(function(a,b){return a.date<b.date?-1:1})}
+function dueMistakes(){var t=today(),out=[];ST.mistakes.forEach(function(m){var d=m.srs&&m.srs.due;if(d&&d<=t){var over=Math.max(0,dayDiff(d,t)),lap=(m.srs&&m.srs.lapses)||0,rep=(m.srs&&m.srs.reps)||0;out.push({m:m,date:d,module:m.module||'未分模块',score:over*2+lap*8+(rep===0?6:0)})}});return interleaveByModule(out,function(x){return x.module})}
 function flashQueue(){var all=dueMistakes(),lim=ST.settings.dailyLimit||5;return {list:all.slice(0,lim),rest:Math.max(0,all.length-lim)}}
 function nextInterval(m,rating){
  var iv=(m.srs&&m.srs.interval)||0,n;
@@ -739,7 +739,7 @@ function rateFlash(id,rating){
  if(UI.flashIdx>=q.length){hideSheet();toast('本轮复盘完成');go('work')}
  else{UI.flashRevealed=false;flashSheet(q[UI.flashIdx].m.id)}
 }
-function dueNotes(){var t=today(),out=[];ST.notes.forEach(function(n){var d=n.srs&&n.srs.due;if(d&&d<=t)out.push({n:n,date:d})});return out.sort(function(a,b){return a.date<b.date?-1:1})}
+function dueNotes(){var t=today(),out=[];ST.notes.forEach(function(n){var d=n.srs&&n.srs.due;if(d&&d<=t){var over=Math.max(0,dayDiff(d,t)),lap=(n.srs&&n.srs.lapses)||0,rep=(n.srs&&n.srs.reps)||0;out.push({n:n,date:d,module:n.module||'未分模块',score:over*2+lap*8+(rep===0?6:0)+((n.links||[]).length?1:0)})}});return interleaveByModule(out,function(x){return x.module})}
 function noteQueue(){var all=dueNotes(),lim=ST.settings.noteLimit||3;return {list:all.slice(0,lim),rest:Math.max(0,all.length-lim)}}
 function rateNote(id,rating){
  var n=ST.notes.find(function(x){return x.id===id});if(!n)return;
@@ -840,7 +840,15 @@ function flashNoteHubHTML(kind,list,t2){
   if(!mods[mod][sub])mods[mod][sub]=[];
   mods[mod][sub].push({r:r,o:o});
  });
- var body='';
+ var byMod=UI.reciteView==='module';
+ var body='<div class="chips" style="margin-bottom:6px"><button class="chip '+(byMod?'':'on')+'" data-act="recite-view" data-v="mixed">打散背</button><button class="chip '+(byMod?'on':'')+'" data-act="recite-view" data-v="module">按模块</button></div>';
+ if(!byMod){
+  list.forEach(function(r){var o=hubObjOf(r,kind),dn=isDone(t2,r.key);
+   var label=isFlash?((o&&o.qNo?'第'+esc(o.qNo)+'题':'错题')+(o&&o.sourceName?' · '+esc(o.sourceName):'')):esc((o&&o.term)||r.label||'知识点');
+   var oid=o?o.id:String(r.key||'').slice(1);
+   body+='<div class="row" style="padding:4px 0"><span class="check '+(dn?'on':'')+'" data-act="plan-done" data-key="'+esc(r.key)+'">'+(dn?'✓':'')+'</span><span class="grow tiny'+(dn?' done':'')+'">['+esc((o&&o.module)||'未分模块')+'] '+label+'</span><button class="toggle" data-act="'+(isFlash?'open-flash':'open-note-flash')+'" data-id="'+esc(oid)+'">看</button></div>';
+  });
+ }else{
  modOrder.forEach(function(mod){
   var subs=mods[mod],subKeys=Object.keys(subs),modBody='';
   subKeys.forEach(function(sub){
@@ -857,6 +865,7 @@ function flashNoteHubHTML(kind,list,t2){
   var modCount=subKeys.reduce(function(a,k){return a+subs[k].length},0);
   body+=subGroup('hub-'+kind+'-'+mod,mod+' · '+modCount+(isFlash?'道':'条'),modCount+'',modBody,true);
  });
+ }
  return taskGroup('hub-'+kind,(isFlash?'今日闪卡':'今日知识点'),isFlash?'🃏':'📚',isFlash?'teal':'purple',fmtMin(startMin)+' · '+list.length+(isFlash?'道':'条')+' · '+doneCnt+'✓',body,true);
 }
 
@@ -1469,8 +1478,10 @@ function planResync(){
 function collectTasks(){
  var t=today(),pd=planData(),tasks=[];
  function push(key,label,est,source){if(pd.removed[key])return;tasks.push({key:key,label:label,est:pd.est[key]||est,type:typeOfTask(label,source),source:source||''})}
- dueMistakes().forEach(function(x){push('r'+x.m.id,(x.m.module||'错题')+' · 闪卡',5,'到期闪卡')});
- noteQueue().list.forEach(function(x){push('n'+x.n.id,x.n.term+' · 知识点',3,'到期知识点')});
+ var recite=[];
+ dueMistakes().forEach(function(x){recite.push({key:'r'+x.m.id,label:(x.m.module||'错题')+' · 闪卡',est:5,source:'到期闪卡',module:x.m.module||'未分模块',date:x.date,score:x.score})});
+ noteQueue().list.forEach(function(x){recite.push({key:'n'+x.n.id,label:x.n.term+' · 知识点',est:3,source:'到期知识点',module:x.n.module||'未分模块',date:x.date,score:x.score})});
+ interleaveByModule(recite,function(x){return x.module}).forEach(function(x){push(x.key,x.label,x.est,x.source)});
  ST.habits.filter(function(h){return habitDueOn(h,t)}).forEach(function(x){push('h'+x.id,x.text,10,'固定习惯')});
  ST.tasks.filter(function(x){return x.date===t}).forEach(function(x){push('t'+x.id,cleanTaskText(x.text),x.est||15,x.source||'临时清单')});
  ST.materials.forEach(function(m){var tp=(m.topics||[]).find(function(x){return x.status==='在看'});if(!tp)return;if(ST.tasks.some(function(x){return x.date===t&&x.planId&&x.ref&&x.ref.type==='material'&&x.ref.id===m.id}))return;push('m'+m.id,m.name+' · '+tp.name,20,'学习资料')});
@@ -1657,14 +1668,14 @@ function confirmActual(key){
  showSheet('<h2>完成了吗？</h2><div class="note" style="margin-bottom:12px;">'+(it?esc(it.label):'任务')+' · 计划 '+est+' 分钟</div><div class="field"><label>实际用了多少分钟</label><input id="pa-act" type="number" value="'+est+'"></div><button class="btn primary wide" data-act="confirm-actual">确认完成</button><button class="btn wide" data-act="sheet-close">再想想</button>');
 }
 function milestoneSheet(type,scope,total){
- var name=type==='mistake'?'错题':'知识点';
- showSheet('<h2>设里程碑</h2><div class="note" style="margin-bottom:10px;">范围：'+esc(scope)+' · 共 '+total+' 项。设完后每天会像背单词一样，按「到期 + 薄弱优先」推送具体错题和知识点。</div><div class="field"><label>名称</label><input id="ms-name" value="'+esc(name)+'里程碑"></div><div class="grid2"><div class="field"><label>目标数量</label><input id="ms-total" type="number" value="'+total+'"></div><div class="field"><label>截止日期</label><input id="ms-deadline" type="date" value="'+addDays(today(),7)+'"></div></div><div class="field"><label>每日背诵量（留空按剩余天数自动算）</label><input id="ms-daily" type="number" placeholder="如 10"></div><button class="btn primary wide" data-act="ms-save" data-scope="'+esc(scope)+'">创建里程碑</button>');
+ var name=type==='mistake'?'错题里程碑':'知识点里程碑';
+ showSheet('<h2>设里程碑</h2><div class="note" style="margin-bottom:10px;">范围：'+(type==='mistake'?'全部错题':'全部知识点')+' · 共 '+total+' 项。设完后每天按「到期 + 薄弱优先 + 跨模块打散」推送，不会连着背同一个模块。</div><div class="field"><label>名称</label><input id="ms-name" value="'+esc(name)+'"></div><div class="grid2"><div class="field"><label>目标数量</label><input id="ms-total" type="number" value="'+total+'"></div><div class="field"><label>截止日期</label><input id="ms-deadline" type="date" value="'+addDays(today(),7)+'"></div></div><div class="field"><label>每日背诵量（留空按剩余天数自动算）</label><input id="ms-daily" type="number" placeholder="如 10"></div><button class="btn primary wide" data-act="ms-save" data-scope="'+esc(scope)+'">创建里程碑</button>');
 }
 function msSave(scope){
  var type=document.getElementById('ms-name').value.trim(),tot=num(document.getElementById('ms-total').value)||0,dl=document.getElementById('ms-deadline').value,dv=num(document.getElementById('ms-daily').value)||0;
  if(!dl){toast('请选截止日期');return}
  var days=Math.max(1,dayDiff(today(),dl)),daily=dv||Math.max(1,Math.ceil(tot/days));
- ST.milestones.push({id:uid(),name:type||'里程碑',total:tot,done:0,deadline:dl,daily:daily,dailySet:dv,dailyLog:{},scope:scope,createdAt:Date.now()});
+ ST.milestones.push({id:uid(),name:type||'里程碑',total:tot,done:0,deadline:dl,daily:daily,dailySet:dv,dailyLog:{},scope:scope,kind:inferMsKind(scope),createdAt:Date.now()});
  save();hideSheet();toast('里程碑已创建，每天 '+daily+' 项');UI.reciteMs=ST.milestones[ST.milestones.length-1].id;go('work');
 }
 function milestoneCard(){
@@ -1684,21 +1695,48 @@ function msEditSheet(id){
  var ms=ST.milestones.find(function(x){return x.id===id});if(!ms)return;
  showSheet('<h2>'+esc(ms.name)+'</h2><div class="field"><label>目标数量</label><input id="me-total" type="number" value="'+ms.total+'"></div><div class="field"><label>截止日期</label><input id="me-deadline" type="date" value="'+esc(ms.deadline)+'"></div><div class="field"><label>每日背诵量（留空按剩余天数自动算）</label><input id="me-daily" type="number" value="'+(ms.dailySet||'')+'" placeholder="如 10"></div><button class="btn primary wide" data-act="ms-save-edit" data-id="'+id+'">保存</button><button class="btn danger wide" data-act="ms-del" data-id="'+id+'">删除里程碑</button>');
 }
+/* 里程碑范围：知识点里程碑只推知识库，错题里程碑只推错题；旧里程碑按 scope 文案推断，都没有就混合 */
+function inferMsKind(scope){var s=String(scope||'');if(/mistake|错题/i.test(s))return 'mistake';if(/note|知识点|词卡|时政/i.test(s))return 'note';return 'mixed'}
+function msKind(ms){if(!ms)return 'mixed';if(ms.kind==='mistake'||ms.kind==='note')return ms.kind;return inferMsKind(ms.scope)}
+/* 按模块轮转打散：同一模块不会连着出现，模块间按各自最优先的项排序 */
+function interleaveByModule(list,modOf){
+ var groups={},order=[];
+ list.forEach(function(x){var k=modOf(x)||'未分模块';if(!groups[k]){groups[k]=[];order.push(k)}groups[k].push(x)});
+ order.sort(function(a,b){var sa=groups[a][0]&&groups[a][0].score||0,sb=groups[b][0]&&groups[b][0].score||0;return (sb-sa)||a.localeCompare(b)});
+ var out=[],i=0;
+ while(out.length<list.length){for(var g=0;g<order.length;g++){var arr=groups[order[g]];if(i<arr.length)out.push(arr[i])}i++}
+ return out;
+}
+/* 当天跳过的题只存在 ST.reciteSkip[日期]，下次打开/次日自动重新出现 */
+function reciteSkips(){return (ST.reciteSkip&&ST.reciteSkip[today()])||{}}
 function reciteQueue(ms){
  if(!ms)return{need:0,list:[],left:0};
  var t=today(),target=Math.max(1,ms.dailySet||ms.daily||1),done=(ms.dailyLog&&ms.dailyLog[t])||0,need=Math.max(0,target-done),cands=[];
- ST.mistakes.forEach(function(m){
+ var kind=msKind(ms);
+ if(kind!=='note')ST.mistakes.forEach(function(m){
   var d=(m.srs&&m.srs.due)||m.due||t,late=d<t,over=Math.max(0,dayDiff(d,t)),lap=(m.srs&&m.srs.lapses)||0,rep=(m.srs&&m.srs.reps)||0;
-  cands.push({type:'mistake',id:m.id,title:(m.module||'错题')+(m.qNo?' · 第'+m.qNo+'题':''),sub:m.sourceName||'',score:(late?100+over*2:0)+lap*8+(rep===0?6:0)+((m.reasons&&m.reasons.length>1)?3:0),due:d});
+  cands.push({type:'mistake',id:m.id,title:(m.module||'错题')+(m.qNo?' · 第'+m.qNo+'题':''),sub:m.sourceName||'',module:m.module||'未分模块',score:(late?100+over*2:0)+lap*8+(rep===0?6:0)+((m.reasons&&m.reasons.length>1)?3:0),due:d});
  });
- ST.notes.forEach(function(n){
+ if(kind!=='mistake')ST.notes.forEach(function(n){
   var d=(n.srs&&n.srs.due)||n.due||t,late=d<t,over=Math.max(0,dayDiff(d,t)),lap=(n.srs&&n.srs.lapses)||0,rep=(n.srs&&n.srs.reps)||0;
-  cands.push({type:'note',id:n.id,title:n.term||'知识点',sub:n.module||'',score:(late?100+over*2:0)+lap*8+(rep===0?6:0),due:d});
+  cands.push({type:'note',id:n.id,title:n.term||'知识点',sub:n.module||'',module:n.module||'未分模块',score:(late?100+over*2:0)+lap*8+(rep===0?6:0)+((n.links||[]).length?1:0),due:d});
  });
- var dk=doneKey(t);
- cands=cands.filter(function(x){return !dk[(x.type==='mistake'?'r':'n')+x.id]});
- cands.sort(function(a,b){return b.score-a.score||String(a.due).localeCompare(String(b.due))});
+ var dk=doneKey(t),sk=reciteSkips();
+ cands=cands.filter(function(x){var k=(x.type==='mistake'?'r':'n')+x.id;return !dk[k]&&!sk[k]});
+ cands=interleaveByModule(cands,function(x){return x.module});
  return{need:need,list:cands.slice(0,need),left:cands.length};
+}
+function reciteSkipCurrent(){
+ var ms=ST.milestones.find(function(x){return x.id===UI.reciteMs});if(!ms)return;
+ var q=reciteQueue(ms),cur=q.list[Math.min(UI.reciteIdx||0,Math.max(0,q.list.length-1))];if(!cur)return;
+ studyTimerCancel();UI.pendingSec=0;UI.reciteShow=false;
+ var t=today();ST.reciteSkip=ST.reciteSkip||{};ST.reciteSkip[t]=ST.reciteSkip[t]||{};
+ ST.reciteSkip[t][(cur.type==='mistake'?'r':'n')+cur.id]=true;
+ save();renderRecite();toast('今天先跳过，明天再见');
+}
+function reciteRestoreToday(){
+ var t=today();if(ST.reciteSkip)delete ST.reciteSkip[t];
+ UI.reciteIdx=0;UI.reciteShow=false;save();renderRecite();toast('已恢复今天跳过的');
 }
 function reciteRate(type,id,msId,known){
  var t=today(),rating=known?'good':'again',obj=type==='mistake'?getMistake(id):ST.notes.find(function(x){return x.id===id});if(!obj)return;
@@ -1725,8 +1763,13 @@ function renderRecite(){
  if(ST.milestones.length>1)h+='<div class="chips">'+ST.milestones.map(function(x){return '<button class="chip '+(x.id===ms.id?'on':'')+'" data-act="recite-ms" data-id="'+x.id+'">'+esc(x.name)+'</button>'}).join('')+'</div>';
  var q=reciteQueue(ms),done=(ms.dailyLog&&ms.dailyLog[today()])||0,target=ms.dailySet||ms.daily||1;
  UI.reciteIdx=Math.min(UI.reciteIdx||0,Math.max(0,q.list.length-1));
- h+='<div class="card"><div class="head"><h2>'+esc(ms.name)+'</h2><span class="pill teal">今天 '+done+' / '+target+'</span></div><div class="bar"><i style="width:'+Math.min(100,Math.round(done/target*100))+'%;background:#1D9E75"></i></div><div class="tiny muted">总进度 '+(ms.done||0)+'/'+ms.total+' · 到期 + 薄弱优先 · 错题和知识点混合推送</div></div>';
- if(!q.need||!q.list.length){h+='<div class="card"><div class="empty">今天背完了 ✅ 明天再来</div><button class="btn wide" data-act="go-work">回到工作台</button></div>';page.innerHTML=h;return}
+ var kindTxt=msKind(ms)==='note'?'只推知识点':(msKind(ms)==='mistake'?'只推错题':'错题和知识点混合推送');
+ h+='<div class="card"><div class="head"><h2>'+esc(ms.name)+'</h2><span class="pill teal">今天 '+done+' / '+target+'</span></div><div class="bar"><i style="width:'+Math.min(100,Math.round(done/target*100))+'%;background:#1D9E75"></i></div><div class="tiny muted">总进度 '+(ms.done||0)+'/'+ms.total+' · 到期 + 薄弱优先 · '+kindTxt+'</div></div>';
+ if(!q.need||!q.list.length){
+  var skN=Object.keys(reciteSkips()).length;
+  h+='<div class="card"><div class="empty">'+(skN?'今天先到这，跳过的明天再见':'今天背完了 ✅ 明天再来')+'</div>'+(skN?'<button class="btn wide" data-act="recite-restore" style="margin-bottom:8px">恢复今天跳过的（'+skN+'）</button>':'')+'<button class="btn wide" data-act="go-work">回到工作台</button></div>';
+  page.innerHTML=h;return
+ }
  var cur=q.list[UI.reciteIdx],m=cur.type==='mistake'?getMistake(cur.id):null,n=cur.type==='note'?ST.notes.find(function(x){return x.id===cur.id}):null;
  /* 计时改为主动触发：进入题目不计时，点「开始本题计时」才走表 */
  if(!UI.reciteKey||UI.reciteKey!==cur.type+cur.id){UI.reciteKey=cur.type+cur.id;UI.pendingSec=0;studyTimerCancel()}
@@ -1743,10 +1786,10 @@ function renderRecite(){
  h+='</div>';
  var timing=!!UI.studyTimer;
  if(UI.reciteShow){
-  h+='<div class="grid2" style="margin-top:10px"><button class="btn" data-act="recite-hide">再遮住</button><button class="btn" data-act="recite-show">显示答案</button></div><div class="grid2" style="margin-top:8px"><button class="btn danger" data-act="recite-rate" data-v="no">不会</button><button class="btn primary" data-act="recite-rate" data-v="yes">会了</button></div>';
+  h+='<div class="grid2" style="margin-top:10px"><button class="btn" data-act="recite-hide">再遮住</button><button class="btn" data-act="recite-show">显示答案</button></div><div class="grid2" style="margin-top:8px"><button class="btn danger" data-act="recite-rate" data-v="no">不会</button><button class="btn primary" data-act="recite-rate" data-v="yes">会了</button></div><button class="btn wide" data-act="recite-skip" style="margin-top:8px">跳过这道（今天先不背）</button>';
  }else{
   if(!timing)h+=studyTimerBeginBtn(cur.type,cur.id);
-  h+='<button class="btn primary wide" data-act="recite-show" style="margin-top:10px">显示答案'+(timing?'（停表）':'')+'</button>';
+  h+='<div class="grid2" style="margin-top:10px"><button class="btn primary" data-act="recite-show">显示答案'+(timing?'（停表）':'')+'</button><button class="btn" data-act="recite-skip">跳过这道</button></div>';
  }
  h+='<div class="tiny muted" style="margin-top:8px">第 '+((UI.reciteIdx||0)+1)+' / '+q.list.length+' 项 · 还能背 '+q.left+' 项</div></div>';
  page.innerHTML=h;
@@ -1933,25 +1976,28 @@ function renderWork(){
  parts.milestone=milestoneCard();
  parts.metrics='<div class="grid3" style="margin-bottom:10px"><div class="metric"><div class="l">今日任务</div><div class="v">'+total+'</div></div><div class="metric"><div class="l">距最近考试</div><div class="v">'+(nc?dayDiff(t,nc.date):'—')+'</div></div><div class="metric"><div class="l">本周套卷</div><div class="v">'+weekPapers+'</div></div></div>';
  parts.tasks='<div class="card"><div class="head"><h2>今日任务</h2><span class="small muted">完成 '+(+doneN.toFixed(1))+' / '+total+'</span></div>';
- parts.tasks+='<div class="tiny muted" style="margin:-4px 0 8px;">点分组标题可收起 / 展开 · 同类任务已归到一组</div>';
+ parts.tasks+='<div class="tiny muted" style="margin:-4px 0 8px;">点分组标题可收起 / 展开 · 默认打散背，可切回按模块</div>';
+ parts.tasks+='<div class="chips" style="margin:-2px 0 8px"><button class="chip '+(UI.reciteView!=='module'?'on':'')+'" data-act="recite-view" data-v="mixed">打散背</button><button class="chip '+(UI.reciteView==='module'?'on':'')+'" data-act="recite-view" data-v="module">按模块</button></div>';
  // 分组1a：闪卡（两级：按模块细分 → 具体打卡），默认收起
  var flashBody='';
  if(!due.length)flashBody+='<div class="tiny muted" style="padding:4px 0;">今天没有到期的错题</div>';
- groupByMod(due,function(x){return x.m.module}).forEach(function(g){
+ if(UI.reciteView==='module')groupByMod(due,function(x){return x.m.module}).forEach(function(g){
   var inner='';
   g.list.forEach(function(x){var dn=isDone(t,'r'+x.m.id),late=x.date<t;inner+='<button class="qa" data-act="open-flash" data-id="'+x.m.id+'" style="margin-bottom:6px"><span class="check '+(dn?'on':'')+'">'+(dn?'✓':'')+'</span><span class="grow"><span style="font-size:12px;'+(dn?' text-decoration:line-through;color:var(--muted)':'')+'">'+(x.m.qNo?'第'+esc(x.m.qNo)+'题':'错题')+'</span><span class="tiny muted" style="display:block">'+esc(x.m.sourceName||'')+' · '+cnDate(x.date)+' 到期</span></span><span class="pill '+(late?'amber':'teal')+'">'+(dn?'已完成':late?'逾期':'待复盘')+'</span></button>'});
   flashBody+=subGroup('flash:'+g.name,g.name+'的闪卡',g.list.length+' 项',inner,true);
  });
+ else due.forEach(function(x){var dn=isDone(t,'r'+x.m.id),late=x.date<t;flashBody+='<button class="qa" data-act="open-flash" data-id="'+x.m.id+'" style="margin-bottom:6px"><span class="check '+(dn?'on':'')+'">'+(dn?'✓':'')+'</span><span class="grow"><span style="font-size:12px;'+(dn?' text-decoration:line-through;color:var(--muted)':'')+'">['+esc(x.m.module||'未分模块')+'] '+(x.m.qNo?'第'+esc(x.m.qNo)+'题':'错题')+'</span><span class="tiny muted" style="display:block">'+esc(x.m.sourceName||'')+' · '+cnDate(x.date)+' 到期</span></span><span class="pill '+(late?'amber':'teal')+'">'+(dn?'已完成':late?'逾期':'待复盘')+'</span></button>'});
  if(fq.rest)flashBody+='<div class="tiny muted" style="padding:2px 0 4px;">另有 '+fq.rest+' 道到期顺延到明天（上限可在「我的」改）</div>';
  parts.tasks+=taskGroup('flash','闪卡','🃏','teal',due.length+' 项',flashBody,true);
  // 分组1b：知识点（两级：按模块细分 → 具体打卡），默认收起
  var knowBody='';
  if(!notes.length)knowBody+='<div class="tiny muted" style="padding:4px 0;">今天没有到期的知识点</div>';
- groupByMod(notes,function(x){return x.n.module}).forEach(function(g){
+ if(UI.reciteView==='module')groupByMod(notes,function(x){return x.n.module}).forEach(function(g){
   var inner='';
   g.list.forEach(function(x){var dn=isDone(t,'n'+x.n.id);inner+='<button class="qa" data-act="open-note-flash" data-id="'+x.n.id+'" style="margin-bottom:6px"><span class="check '+(dn?'on':'')+'">'+(dn?'✓':'')+'</span><span class="grow"><span style="font-size:12px;'+(dn?' text-decoration:line-through;color:var(--muted)':'')+'">'+esc(x.n.term)+'</span><span class="tiny muted" style="display:block">'+esc(x.n.meaning||'').slice(0,24)+'</span></span><span class="pill '+(dn?'gray':x.date<t?'amber':'teal')+'">'+(dn?'已完成':x.date<t?'逾期':'待复习')+'</span></button>'});
   knowBody+=subGroup('note:'+g.name,g.name+'的知识点',g.list.length+' 项',inner,true);
  });
+ else notes.forEach(function(x){var dn=isDone(t,'n'+x.n.id);knowBody+='<button class="qa" data-act="open-note-flash" data-id="'+x.n.id+'" style="margin-bottom:6px"><span class="check '+(dn?'on':'')+'">'+(dn?'✓':'')+'</span><span class="grow"><span style="font-size:12px;'+(dn?' text-decoration:line-through;color:var(--muted)':'')+'">['+esc(x.n.module||'未分模块')+'] '+esc(x.n.term)+'</span><span class="tiny muted" style="display:block">'+esc(x.n.meaning||'').slice(0,24)+'</span></span><span class="pill '+(dn?'gray':x.date<t?'amber':'teal')+'">'+(dn?'已完成':x.date<t?'逾期':'待复习')+'</span></button>'});
  if(nq.rest)knowBody+='<div class="tiny muted" style="padding:2px 0;">另有 '+nq.rest+' 条知识点到期，顺延到明天</div>';
  parts.tasks+=taskGroup('note','知识点','📚','purple',notes.length+' 项',knowBody,true);
  // 分组2：固定习惯
@@ -4164,8 +4210,11 @@ else if(a==='schemes-sheet'){schemesSheet()}
  else if(a==='recite-show'){if(UI.studyTimer)studyTimerCapture();UI.reciteShow=true;renderRecite()}
  else if(a==='recite-hide'){UI.reciteShow=false;renderRecite()}
  else if(a==='recite-rate'){reciteRateCurrent(v==='yes')}
+ else if(a==='recite-view'){UI.reciteView=v;renderWork()}
+ else if(a==='recite-skip'){reciteSkipCurrent()}
+ else if(a==='recite-restore'){reciteRestoreToday()}
  else if(a==='go-work'){go('work')}
- else if(a==='ms-new'){var mtype=el.getAttribute('data-type'),mlist=mtype==='note'?ST.notes.filter(function(n){return UI.noteFilter==='全部'||n.module===UI.noteFilter}):ST.mistakes.filter(function(x){return UI.mistakeFilter==='全部'||x.sourceType===UI.mistakeFilter});milestoneSheet(mtype,(mtype==='note'?UI.noteFilter:UI.mistakeFilter)+(mtype==='note'?' · 知识点':' · 错题'),mlist.length)}
+ else if(a==='ms-new'){var mtype=el.getAttribute('data-type'),mlist=mtype==='note'?ST.notes.filter(function(n){return UI.noteFilter==='全部'||n.module===UI.noteFilter}):ST.mistakes.filter(function(x){return UI.mistakeFilter==='全部'||x.sourceType===UI.mistakeFilter});milestoneSheet(mtype,(mtype==='note'?'全部 · 知识点':'全部 · 错题'),mlist.length)}
  else if(a==='ms-save'){msSave(el.getAttribute('data-scope'))}
  else if(a==='ms-bump'){var mb=ST.milestones.find(function(x){return x.id===id});mb.done=(mb.done||0)+1;mb.dailyLog=mb.dailyLog||{};mb.dailyLog[today()]=(mb.dailyLog[today()]||0)+1;save();renderWork();toast('已完成 +1')}
  else if(a==='ms-edit'){msEditSheet(id)}
