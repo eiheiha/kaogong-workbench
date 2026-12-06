@@ -418,12 +418,17 @@ function buildPlanPrompt(){
  var t=today(),target=(ST.studyPlan&&ST.studyPlan.target)||addDays(t,60);
  var lines=[];
  lines.push('你是一位公考备考规划师。请根据下面我的真实情况，制定从 '+t+' 到 '+target+' 的每日备考计划。');
- lines.push('要求：①尊重我列出的固定时段（那些时间不排学习），并且严格按每个方案标注的生效周几来避让——比如某方案只在每周六、周日生效，那工作日就照常排、只有周末才避开它；②结合我的网课进度、资料库专题、错题、知识点、背诵清单来排，而不是写通用套话；③内容具体到"做哪一讲/哪一章/哪类题/复盘哪道题"，不要"等/…"这类省略；④一周7天内容要错开、有专项侧重，不要7天重复；⑤输出 JSON。');
+ lines.push('要求：①尊重我列出的固定时段（那些时间不排学习）和固定背诵时段（那些时段固定用来背诵、到点会推送给我，同样别排其它学习），并且严格按每个方案标注的生效周几来避让——比如某方案只在每周六、周日生效，那工作日就照常排、只有周末才避开它；②结合我的网课进度、资料库专题、错题、知识点、背诵清单来排，而不是写通用套话；③内容具体到"做哪一讲/哪一章/哪类题/复盘哪道题"，不要"等/…"这类省略；④一周7天内容要错开、有专项侧重，不要7天重复；⑤输出 JSON。');
  lines.push('JSON 格式（只输出 JSON，不要解释）：');
  lines.push('{"type":"kaogong-plan","version":1,"days":[{"date":"YYYY-MM-DD","tasks":[{"text":"具体任务","est":分钟,"slot":"上午/下午/晚上"}]}]}');
  lines.push('');
  lines.push('=== 我的固定时段（这些时间不排学习；按方案+周几区分）===');
  planFixedPromptLines(lines);
+ /* 背诵时段=用户的固定学习时间：到点系统会把该背的内容推送到今日安排，AI 不要再往这些时段排别的 */
+ lines.push('=== 我的固定背诵时段（这些时段固定用来背诵、到点会推送给我；不要排其它学习任务）===');
+ var rps=(ST.recitePlans||[]).filter(function(p){return p.enabled!==false});
+ if(!rps.length)lines.push('- （未设置背诵时段）');
+ else rps.forEach(function(p){lines.push('- '+schemeDaysText(p)+' '+p.start+'-'+p.end+'：背'+(p.kind==='mistake'?'错题':'知识点')+'（这段会推送给我背诵，空出来）')});
  lines.push('=== 目标考试 ===');
  lines.push(ST.studyPlan?(ST.studyPlan.exam+' · 目标 '+ST.studyPlan.target):'未设置（按 '+target+' 估计）');
  lines.push('=== 网课进度（下次从第几讲）===');
@@ -434,9 +439,9 @@ function buildPlanPrompt(){
  var weak=planWeakMods();lines.push(weak.length?weak.map(function(k){return (XC.find(function(m){return m.key===k})||{}).name||k}).join('、'):'暂无记录');
  lines.push('=== 重点模块（我定的优先级）===');
  var pf=(ST.studyPlan&&ST.studyPlan.focus)||[];lines.push(pf.length?pf.map(function(k,i){return (i+1)+'.'+((XC.find(function(m){return m.key===k})||{}).name||k)}).join(' → '):'未设');
- lines.push('=== 错题（待复盘，最多列20条）===');
+ lines.push('=== 我记录的错题（请结合安排复盘，不按条数分配）===');
  (ST.mistakes||[]).slice(0,20).forEach(function(m){lines.push('- '+(m.module||'错题')+(m.qNo?' 第'+m.qNo+'题':'')+'：'+String(m.content||'').slice(0,40))});
- lines.push('=== 知识点（待复习，最多列20条）===');
+ lines.push('=== 我记录的知识点（请结合安排复习，不按条数分配）===');
  (ST.notes||[]).filter(function(n){return n.kind!=='word'&&n.kind!=='affair'}).slice(0,20).forEach(function(n){lines.push('- '+(n.module||'')+' '+n.term+'：'+String(n.meaning||'').slice(0,40))});
  lines.push('=== 背诵清单 ===');
  (ST.milestones||[]).forEach(function(ms){lines.push('- '+ms.name+'（每天 '+(ms.daily||0)+' 项）')});
@@ -517,14 +522,15 @@ function appendNeeds(s){var add=aiNeedsText();return add?(s||'')+'\n'+add:(s||''
 function promptSummary(){
  var schemes=(ST.scheduleSchemes||[]).filter(function(x){return (x.fixed||[]).length});
  var fxCnt=schemes.reduce(function(a,x){return a+x.fixed.length},0);
+ /* 不统计错题/知识点条数：用户真正在乎的是背诵时段到点推送，数量既不准也没意义 */
+ var rpCnt=(ST.recitePlans||[]).filter(function(p){return p.enabled!==false}).length;
  var weak=planWeakMods().length;
  var n=ST.aiNeeds||{},needCnt=['daily','focus','rest','extra'].filter(function(k){return String(n[k]||'').trim()}).length;
  var parts=[
   '课程 '+(ST.courses||[]).length+' 门',
   '资料 '+(ST.materials||[]).length+' 份',
-  '错题 '+Math.min(20,(ST.mistakes||[]).length)+' 条',
-  '知识点 '+Math.min(20,(ST.notes||[]).filter(function(x){return x.kind!=='word'&&x.kind!=='affair'}).length)+' 条',
   '里程碑 '+(ST.milestones||[]).length+' 项',
+  '背诵时段 '+rpCnt+' 段（固定学习）',
   '固定时段 '+fxCnt+' 段/'+schemes.length+' 方案',
   '薄弱模块 '+weak+' 个',
   '个人要求 '+needCnt+' 项'
