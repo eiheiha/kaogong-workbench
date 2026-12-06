@@ -429,7 +429,7 @@ function buildPlanPrompt(){
  lines.push('=== 我的固定背诵时段（这些时段固定用来背诵、到点会推送给我；不要排其它学习任务）===');
  var rps=(ST.recitePlans||[]).filter(function(p){return p.enabled!==false});
  if(!rps.length)lines.push('- （未设置背诵时段）');
- else rps.forEach(function(p){lines.push('- '+schemeDaysText(p)+' '+p.start+'-'+p.end+'：背'+(p.kind==='mistake'?'错题':'知识点')+'（这段会推送给我背诵，空出来）')});
+ else rps.forEach(function(p){var c=recitePlanCapacity(p);lines.push('- '+schemeDaysText(p)+' '+p.start+'-'+p.end+'：背'+(p.kind==='mistake'?'错题':'知识点')+' '+c.cap+' 项（这段会推送给我背诵，空出来）')});
  lines.push('=== 目标考试 ===');
  lines.push(ST.studyPlan?(ST.studyPlan.exam+' · 目标 '+ST.studyPlan.target):'未设置（按 '+target+' 估计）');
  lines.push('=== 网课进度（下次从第几讲）===');
@@ -808,7 +808,7 @@ function idbAll(){return idbOpen().then(function(db){return new Promise(function
 function weekday(d){var w=new Date(d+'T00:00:00').getDay();return w===0?7:w}
 function habitDueOn(h,d){if(h.type==='daily')return true;if(h.type==='weekly')return (h.values||[]).indexOf(weekday(d))>=0;if(h.type==='monthly')return (h.values||[]).indexOf(new Date(d+'T00:00:00').getDate())>=0;return false}
 function dueMistakes(){var t=today(),out=[];ST.mistakes.forEach(function(m){var d=m.srs&&m.srs.due;if(d&&d<=t){var over=Math.max(0,dayDiff(d,t)),lap=(m.srs&&m.srs.lapses)||0,rep=(m.srs&&m.srs.reps)||0;out.push({m:m,date:d,module:m.module||'未分模块',score:over*2+lap*8+(rep===0?6:0)+ratingBoost(m)})}});return interleaveByModule(out,function(x){return x.module})}
-function flashQueue(){var all=dueMistakes(),lim=ST.settings.dailyLimit||5;return {list:all.slice(0,lim),rest:Math.max(0,all.length-lim)}}
+function flashQueue(){var all=dueMistakes(),lim=flashLimit();return {list:all.slice(0,lim),rest:Math.max(0,all.length-lim)}}
 /* ===== v95 三档推送：评分档位决定间隔、当天回炉与队列优先级 ===== */
 var RATE_META={
  again:{status:'未过关',mistake:'不会做',note:'不会',boost:200,tip:'今天回炉 1 次 · 明天再推'},
@@ -964,7 +964,7 @@ function rateFlash(id,rating){
  else{UI.flashRevealed=false;flashSheet(q[UI.flashIdx].m.id);if(q[UI.flashIdx].reheat)toast('未过关，已回炉到本轮末尾')}
 }
 function dueNotes(){var t=today(),out=[];ST.notes.forEach(function(n){var d=n.srs&&n.srs.due;if(d&&d<=t){var over=Math.max(0,dayDiff(d,t)),lap=(n.srs&&n.srs.lapses)||0,rep=(n.srs&&n.srs.reps)||0;out.push({n:n,date:d,module:n.module||'未分模块',score:over*2+lap*8+(rep===0?6:0)+((n.links||[]).length?1:0)+ratingBoost(n)})}});return interleaveByModule(out,function(x){return x.module})}
-function noteQueue(){var all=dueNotes(),lim=ST.settings.noteLimit||3;return {list:all.slice(0,lim),rest:Math.max(0,all.length-lim)}}
+function noteQueue(){var all=dueNotes(),lim=noteLimit();return {list:all.slice(0,lim),rest:Math.max(0,all.length-lim)}}
 function rateNote(id,rating){
  var n=ST.notes.find(function(x){return x.id===id});if(!n)return;
  var info=applyRating('note',n,rating);save();
@@ -1035,7 +1035,7 @@ function subGroup(id,title,count,body,defFold){
 // 按模块字段分组，保持出现顺序
 /* 今日任务里的「闪卡 / 知识点」联动板块：不再逐条列内容（那些已在上方「今日安排」按时段推送），
    只显示今日安排里该板块的推送时段、项数、完成数，点按钮跳回今日安排逐条打卡。打卡 key 沿用 r-/n-，不丢进度。 */
-function reciteLinkGroupHTML(kind,hubAt,cnt,doneCnt,t2){
+function reciteLinkGroupHTML(kind,hubAt,cnt,doneCnt,t2,rest){
  var isFlash=kind==='flash';
  var title=isFlash?'闪卡':'知识点',icon=isFlash?'🃏':'📚',color=isFlash?'teal':'purple';
  var at=hubAt<1440?fmtMin(hubAt):'—';
@@ -1043,6 +1043,7 @@ function reciteLinkGroupHTML(kind,hubAt,cnt,doneCnt,t2){
  if(!cnt)body='<div class="tiny muted" style="padding:4px 0;">今天没有到期的'+(isFlash?'错题':'知识点')+'推送</div>';
  else{
   body='<div class="tiny muted" style="padding:2px 0 6px;">今天到期 <b>'+cnt+'</b> '+(isFlash?'道':'条')+' · 已完成 <b>'+doneCnt+'</b> · 推送时段 '+at+' 起，逐条内容在上方「今日安排」。</div>';
+  if(rest)body+='<div class="tiny muted" style="padding:0 0 6px;">另有 '+rest+' '+(isFlash?'道':'条')+'到期顺延到明天</div>';
   body+='<button class="btn wide" data-act="work-jump" data-m="arrange">去今日安排逐条背 →</button>';
  }
  return taskGroup('link-'+kind,title,icon,color,at+' · '+cnt+(isFlash?'道':'条')+' · '+doneCnt+'✓',body,true);
@@ -1736,7 +1737,8 @@ function collectTasks(){
  var recite=[];
  /* 排程耗时接实测：典型耗时秒÷60 向上取整；样本不足用兜底（必 ≥1 分钟） */
  var mMins=Math.max(1,Math.ceil(timingStats('mistake').typical/60)),nMins=Math.max(1,Math.ceil(timingStats('note').typical/60));
- dueMistakes().forEach(function(x){recite.push({key:'r'+x.m.id,label:(x.m.module||'错题')+' · 闪卡',est:mMins,source:'到期闪卡',module:x.m.module||'未分模块',date:x.date,score:x.score})});
+ /* 按每日上限（有背诵时段规划时按时段容量）截断，别把全部到期错题都塞进今日安排 */
+ flashQueue().list.forEach(function(x){recite.push({key:'r'+x.m.id,label:(x.m.module||'错题')+' · 闪卡',est:mMins,source:'到期闪卡',module:x.m.module||'未分模块',date:x.date,score:x.score})});
  noteQueue().list.forEach(function(x){recite.push({key:'n'+x.n.id,label:x.n.term+' · 知识点',est:nMins,source:'到期知识点',module:x.n.module||'未分模块',date:x.date,score:x.score})});
  interleaveByModule(recite,function(x){return x.module}).forEach(function(x){push(x.key,x.label,x.est,x.source)});
  ST.habits.filter(function(h){return habitDueOn(h,t)}).forEach(function(x){push('h'+x.id,x.text,10,'固定习惯')});
@@ -1792,8 +1794,14 @@ function recitePlanCapacity(pl){
  return {span:span,per:per,cap:Math.max(0,Math.floor(span/per))};
 }
 function recitePlanHitToday(){var wd=weekday(today());return (ST.recitePlans||[]).filter(function(p){return p.enabled!==false&&(p.days||[]).indexOf(wd)>=0})}
+/* 当天命中的背诵时段决定这类内容最多推几项；没设时段才用「我的」里的每日上限 */
+function reciteCapFor(kind){
+ return recitePlanHitToday().filter(function(p){return (p.kind||'note')===kind}).reduce(function(a,p){return a+recitePlanCapacity(p).cap},0);
+}
+function flashLimit(){var cap=reciteCapFor('mistake');return cap>0?cap:Math.max(1,num(ST.settings&&ST.settings.dailyLimit)||5)}
+function noteLimit(){var cap=reciteCapFor('note');return cap>0?cap:Math.max(1,num(ST.settings&&ST.settings.noteLimit)||3)}
 function recitePlanSheet(){
- var h='<h2>背诵时段规划</h2><div class="note blue" style="margin-bottom:10px;">选好周几和时段，系统用你自己的<b>实测典型耗时</b>算这段最多能背几项；<b>命中当天会自动排进今日安排时间轴</b>，不想要可点「不安排」移除。不改备考计划。样本不足用默认值，背得越多越准。</div>';
+ var h='<h2>背诵时段规划</h2><div class="note blue" style="margin-bottom:10px;">选好周几和时段，系统用你自己的<b>实测典型耗时</b>算这段最多能背几项；<b>命中当天会自动排进今日安排时间轴</b>，这段的容量就是当天这类内容的推送量。不想要可点「不安排」移除，不改备考计划。样本不足用默认值，背得越多越准。<br><span class="tiny muted">错题里程碑 / 知识点里程碑照常记总进度；它们的「每日用量」只在没设背诵时段时兜底，不再和这里重复推一遍。</span></div>';
  var m=recitePlanMins('mistake'),n=recitePlanMins('note');
  h+='<div class="tiny muted" style="margin-bottom:10px">当前实测：错题约 '+m+' 分钟/道 · 知识点约 '+n+' 分钟/条（可在背诵页「耗时统计」看样本）</div>';
  if(!(ST.recitePlans||[]).length)h+='<div class="empty" style="padding:10px">还没有规划，下面加一条</div>';
@@ -2038,7 +2046,7 @@ function milestoneCard(){
  ST.milestones.forEach(function(ms){
   var left=Math.max(0,(ms.total||0)-(ms.done||0)),days=Math.max(0,dayDiff(today(),ms.deadline)),todayDone=(ms.dailyLog&&ms.dailyLog[today()])||0;
   var pr=ms.total?Math.round((ms.done||0)/ms.total*100):0;
-  h+='<div style="margin-bottom:10px;"><div class="mod-line"><button class="toggle" data-act="ms-edit" data-id="'+ms.id+'">'+esc(ms.name)+'</button><span style="font-weight:600;">'+(ms.done||0)+'/'+ms.total+' · '+pr+'%</span></div><div class="bar"><i style="width:'+pr+'%;background:#1D9E75;"></i></div><div class="tiny muted">剩 '+left+' 项 · 还有 '+days+' 天 · 每天 '+ms.daily+' 项 · 今天 '+todayDone+'</div><button class="btn sm" data-act="ms-bump" data-id="'+ms.id+'" style="margin-top:5px;">今天完成 +1</button>';
+  h+='<div style="margin-bottom:10px;"><div class="mod-line"><button class="toggle" data-act="ms-edit" data-id="'+ms.id+'">'+esc(ms.name)+'</button><span style="font-weight:600;">'+(ms.done||0)+'/'+ms.total+' · '+pr+'%</span></div><div class="bar"><i style="width:'+pr+'%;background:#1D9E75;"></i></div><div class="tiny muted">剩 '+left+' 项 · 还有 '+days+' 天 · 今天 '+todayDone+' / '+reciteDailyTarget(ms)+'</div><div class="tiny muted" style="margin-top:3px;">'+esc(reciteTargetNote(ms))+'</div><button class="btn sm" data-act="ms-bump" data-id="'+ms.id+'" style="margin-top:5px;">今天完成 +1</button>';
   var rq=reciteQueue(ms);
   if(rq.need>0&&rq.list.length)h+='<div class="tiny muted" style="margin-top:5px">今天背 '+rq.need+' 项：'+rq.list.slice(0,2).map(function(x){return esc(x.title)}).join('、')+(rq.list.length>2?'…':'')+'</div><button class="btn sm primary" data-act="go-recite" data-id="'+ms.id+'" style="margin-top:5px">开始背诵</button>';
   h+='</div>';
@@ -2048,7 +2056,7 @@ function milestoneCard(){
 function msEditSheet(id){
  var ms=ST.milestones.find(function(x){return x.id===id});if(!ms)return;
  var kd=msKind(ms),kindTxt=kd==='note'?'只推知识点':(kd==='mistake'?'只推错题':'错题+知识点混合');
- showSheet('<h2>编辑里程碑</h2><div class="note" style="margin-bottom:10px;">'+kindTxt+' · 改完立即生效，今天已背的量会保留。每日用量想随时调就随时改这里。</div><div class="field"><label>名称</label><input id="me-name" value="'+esc(ms.name)+'"></div><div class="grid2"><div class="field"><label>目标数量</label><input id="me-total" type="number" value="'+ms.total+'"></div><div class="field"><label>截止日期</label><input id="me-deadline" type="date" value="'+esc(ms.deadline)+'"></div></div><div class="field"><label>每日背诵量（随时可改 · 留空按剩余天数自动算）</label><input id="me-daily" type="number" value="'+(ms.dailySet||'')+'" placeholder="如 10"></div><button class="btn primary wide" data-act="ms-save-edit" data-id="'+id+'">保存</button><button class="btn danger wide" data-act="ms-del" data-id="'+id+'">删除里程碑</button>');
+ showSheet('<h2>编辑里程碑</h2><div class="note" style="margin-bottom:10px;">'+kindTxt+' · 改完立即生效，今天已背的量会保留。<b>设了背诵时段规划时，今天背多少由时段决定；这里的每日用量只在没设时段时生效。</b></div><div class="field"><label>名称</label><input id="me-name" value="'+esc(ms.name)+'"></div><div class="grid2"><div class="field"><label>目标数量</label><input id="me-total" type="number" value="'+ms.total+'"></div><div class="field"><label>截止日期</label><input id="me-deadline" type="date" value="'+esc(ms.deadline)+'"></div></div><div class="field"><label>每日背诵量（无时段规划时生效 · 留空按剩余天数自动算）</label><input id="me-daily" type="number" value="'+(ms.dailySet||'')+'" placeholder="如 10"></div><button class="btn primary wide" data-act="ms-save-edit" data-id="'+id+'">保存</button><button class="btn danger wide" data-act="ms-del" data-id="'+id+'">删除里程碑</button>');
 }
 /* 里程碑范围：知识点里程碑只推知识库，错题里程碑只推错题；旧里程碑按 scope 文案推断，都没有就混合 */
 function inferMsKind(scope){var s=String(scope||'');if(/mistake|错题/i.test(s))return 'mistake';if(/note|知识点|词卡|时政/i.test(s))return 'note';return 'mixed'}
@@ -2064,9 +2072,23 @@ function interleaveByModule(list,modOf){
 }
 /* 当天跳过的题只存在 ST.reciteSkip[日期]，下次打开/次日自动重新出现 */
 function reciteSkips(){return (ST.reciteSkip&&ST.reciteSkip[today()])||{}}
+/* 里程碑每日用量：有背诵时段规划时由时段容量决定，里程碑只记总进度；没设时段才用每日用量兜底 */
+function reciteDailyTarget(ms){
+ if(!ms)return 0;
+ var k=msKind(ms),cap=0;
+ if(k!=='note')cap+=reciteCapFor('mistake');
+ if(k!=='mistake')cap+=reciteCapFor('note');
+ return cap>0?cap:Math.max(1,ms.dailySet||ms.daily||1);
+}
+function reciteTargetNote(ms){
+ var k=msKind(ms),byPlan=(k!=='note'&&reciteCapFor('mistake')>0)||(k!=='mistake'&&reciteCapFor('note')>0);
+ return byPlan
+  ? '今天背 '+reciteDailyTarget(ms)+' 项由背诵时段规划决定；里程碑只记总进度，每日用量作为未设时段时的兜底。'
+  : '今天背 '+reciteDailyTarget(ms)+' 项（里程碑每日用量）；设了背诵时段后改由时段决定。';
+}
 function reciteQueue(ms){
  if(!ms)return{need:0,list:[],left:0};
- var t=today(),target=Math.max(1,ms.dailySet||ms.daily||1),done=(ms.dailyLog&&ms.dailyLog[t])||0,need=Math.max(0,target-done),cands=[];
+ var t=today(),target=reciteDailyTarget(ms),done=(ms.dailyLog&&ms.dailyLog[t])||0,need=Math.max(0,target-done),cands=[];
  var kind=msKind(ms);
  if(kind!=='note')ST.mistakes.forEach(function(m){
   var d=(m.srs&&m.srs.due)||m.due||t,late=d<t,over=Math.max(0,dayDiff(d,t)),lap=(m.srs&&m.srs.lapses)||0,rep=(m.srs&&m.srs.reps)||0;
@@ -2196,14 +2218,14 @@ function renderRecite(){
  var page=document.getElementById('page-recite'),h='<div class="head"><h1>背诵</h1><div><button class="btn sm" data-act="rate-rule-sheet">推送规则</button> <button class="btn sm" data-act="rp-sheet">时段规划</button> <button class="btn sm" id="recite-timing-btn" data-act="timing-sheet">耗时统计</button></div></div>';
  if(!ms){page.innerHTML=h+'<div class="empty">还没有里程碑。<br>在错题本或知识库点「里程碑」设一个目标，就能像背单词一样每天推题给你。</div>';return}
  if(ST.milestones.length>1)h+='<div class="chips">'+ST.milestones.map(function(x){return '<button class="chip '+(x.id===ms.id?'on':'')+'" data-act="recite-ms" data-id="'+x.id+'">'+esc(x.name)+'</button>'}).join('')+'</div>';
- var q=reciteQueue(ms),done=(ms.dailyLog&&ms.dailyLog[today()])||0,target=ms.dailySet||ms.daily||1;
+ var q=reciteQueue(ms),done=(ms.dailyLog&&ms.dailyLog[today()])||0,target=reciteDailyTarget(ms);
  UI.reciteIdx=Math.min(UI.reciteIdx||0,Math.max(0,q.list.length-1));
  var kindTxt=msKind(ms)==='note'?'只推知识点':(msKind(ms)==='mistake'?'只推错题':'错题和知识点混合推送');
  var dist={again:0,hard:0,good:0};
  q.list.forEach(function(x){var o=x.type==='mistake'?getMistake(x.id):ST.notes.find(function(y){return y.id===x.id});dist[lastRating(o)||'good']++});
- h+='<div class="card"><div class="head"><h2>'+esc(ms.name)+'</h2><span class="pill teal">今天 '+done+' / '+target+'</span></div><div class="bar"><i style="width:'+Math.min(100,Math.round(done/target*100))+'%;background:#1D9E75"></i></div><div class="tiny muted">总进度 '+(ms.done||0)+'/'+ms.total+' · 未过关优先 → 半掌握 → 过关 · '+kindTxt+'</div>';
+ h+='<div class="card"><div class="head"><h2>'+esc(ms.name)+'</h2><span class="pill teal">今天 '+done+' / '+target+'</span></div><div class="bar"><i style="width:'+Math.min(100,Math.round(done/target*100))+'%;background:#1D9E75"></i></div><div class="tiny muted">总进度 '+(ms.done||0)+'/'+ms.total+' · 未过关优先 → 半掌握 → 过关 · '+kindTxt+'</div><div class="tiny muted" style="margin-top:3px;">'+esc(reciteTargetNote(ms))+'</div>';
  h+='<div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap"><span class="pill" style="background:#FCEBEB;color:#A32D2D">未过关 '+dist.again+'</span><span class="pill" style="background:#FAEEDA;color:#854F0B">半掌握 '+dist.hard+'</span><span class="pill" style="background:#E1F5EE;color:#0F6E56">过关 '+dist.good+'</span></div>';
- h+='<button class="toggle" data-act="ms-edit" data-id="'+ms.id+'" style="margin-top:6px">调整每日用量 / 目标</button></div>';
+ h+='<button class="toggle" data-act="ms-edit" data-id="'+ms.id+'" style="margin-top:6px">调整目标 / 每日用量（无时段时生效）</button></div>';
  h+='<div class="chips" style="margin:8px 0 10px"><button class="chip '+(UI.reciteView!=='module'?'on':'')+'" data-act="recite-view" data-v="mixed">打散背</button><button class="chip '+(UI.reciteView==='module'?'on':'')+'" data-act="recite-view" data-v="module">按模块</button></div>';
  /* 回看态：展示刚背过的上一项，只读，可继续往前翻 */
  if(UI.reciteBack){
@@ -2436,7 +2458,11 @@ function renderWorkInner(){
   parts.arrange+='<div style="display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-top:.5px solid #EFEFE9;"><span class="tiny muted" style="width:44px;flex:none;">'+fmtMin(r.start)+'</span><div style="flex:1;border-left:3px solid '+color+';padding-left:9px;min-width:0;"><div style="display:flex;justify-content:space-between;gap:6px;align-items:center;"><span class="check '+(dn?'on':'')+'" data-act="plan-done" data-key="'+esc(r.key)+'">'+(dn?'✓':'')+'</span><span class="grow" style="font-size:12px;'+(dn?' text-decoration:line-through;color:var(--muted)':'')+'">'+esc(r.label)+'</span><button class="toggle" data-act="log-time" data-key="'+esc(r.key)+'">记耗时</button><button class="toggle" data-act="'+(r.source==='背诵计划'?'go-recite':'plan-edit')+'" data-key="'+esc(r.key)+'">'+(r.source==='背诵计划'?'去背':'编辑')+'</button></div><div class="tiny muted">'+fmtMin(r.start)+' – '+fmtMin(r.end)+' · '+fmtSpan(r.est)+' · '+typeName(r.type)+(r.source?' · 来自'+esc(r.source):'')+(act!=null?' · 实际 '+fmtSpan(act):' · 未记耗时')+'</div></div></div>';
  });
  if(!rows.length)parts.arrange+='<div class="tiny muted">今天没有可排的任务</div>';
- if(plan.overflow.length)parts.arrange+='<div class="note" style="margin-top:8px;">还有 '+plan.overflow.length+' 项排不下，已顺延到明天</div>';
+ if(plan.overflow.length){
+  var oc={};plan.overflow.forEach(function(x){var s=x.source||'其它';oc[s]=(oc[s]||0)+1});
+  var od=Object.keys(oc).map(function(k){return k+' '+oc[k]}).join('、');
+  parts.arrange+='<div class="note" style="margin-top:8px;">还有 '+plan.overflow.length+' 项排不下，已顺延到明天（'+od+'）<br><span class="tiny muted">到期闪卡 / 知识点按每日上限推送，多余顺延；想调节数量去「我的」改上限，或在「今日任务 → 自动加入今日安排」批量移除。</span></div>';
+ }
  var planMin=plan.assigned.reduce(function(a,b){return a+b.task.est},0),actMin=0,actN=0;
  plan.assigned.forEach(function(a){if(pd2.actual&&pd2.actual[a.task.key]!=null){actMin+=pd2.actual[a.task.key];actN++}});
  if(actN){
@@ -2456,8 +2482,8 @@ function renderWorkInner(){
  // 闪卡 / 知识点：联动今日安排的聚合节点，只显示时段+项数+完成数，不再逐条列内容
  var flashDone=due.filter(function(x){return isDone(t,'r'+x.m.id)}).length;
  var noteDone=notes.filter(function(x){return isDone(t,'n'+x.n.id)}).length;
- parts.tasks+=reciteLinkGroupHTML('flash',flashHubAt,due.length,flashDone,t);
- parts.tasks+=reciteLinkGroupHTML('note',noteHubAt,notes.length,noteDone,t);
+ parts.tasks+=reciteLinkGroupHTML('flash',flashHubAt,due.length,flashDone,t,fq.rest);
+ parts.tasks+=reciteLinkGroupHTML('note',noteHubAt,notes.length,noteDone,t,nq.rest);
  // 分组2：固定习惯
  var habitBody='';
  if(!habits.length)habitBody='<div class="tiny muted" style="padding:4px 0;">暂无，去下方「管理周期任务」添加</div>';
