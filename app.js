@@ -203,17 +203,24 @@ function load(){
  }
  ST=blankData();ST.papers=[seedPaper()];normalize();save();
 }
-/* 资料库/网课两层分类：模块（大类）+ 标签（子类） */
+/* 资料库/网课两个并列分类维度：模块（固定大类）+ 标签（用户自定义，可多贴） */
 var MODULES=['资料分析','数量关系','判断推理','言语理解','常识判断','申论','其他'];
-var TAGS=['理论实战','系统课','专项刷题','真题套卷','技巧方法','其他'];
+var TAG_COLORS=['#C05746','#E08A3C','#D4B23C','#5E9E5E','#2E86AB','#8B5FA8','#C77B9E','#7C8C96'];
 var MODULE_KW=[['资料分析',/资料分析|资料|速算|增长率|比重|现期|基期/],['数量关系',/数量关系|数量|数学运算|工程|行程/],['常识判断',/常识判断|常识|时政|法律|人文|科技常识/],['判断推理',/判断推理|图推|图形推理|逻辑判断|定义判断|类比判断|类比推理/],['言语理解',/言语理解|言语|逻辑填空|片段阅读|语句表达/],['申论',/申论|大作文|小题|材料作文/]];
 function guessModule(name){var s=String(name||'');for(var i=0;i<MODULE_KW.length;i++){if(MODULE_KW[i][1].test(s))return MODULE_KW[i][0]}return '其他'}
-function guessTag(name){var s=String(name||'');if(/实战|3\+2/.test(s))return '理论实战';if(/系统课|系统班|全程班|精讲/.test(s))return '系统课';if(/刷题|题库|3000题|专项练习|习题/.test(s))return '专项刷题';if(/真题|套卷|模考|预测卷/.test(s))return '真题套卷';if(/技巧|方法|速成|秒杀/.test(s))return '技巧方法';return '其他'}
+/* 标签库：用户自建，{id,name,color}。每条资料/网课用 tags:[id] 贴多个标签；旧 tag 字符串兼容 */
+function tagLib(){return ST.tagLib||(ST.tagLib=[])}
+function tagById(id){return tagLib().find(function(t){return t.id===id})||null}
+function tagByName(n){var s=String(n||'').trim();return tagLib().find(function(t){return t.name===s})||null}
+function ensureTag(name,color){var s=String(name||'').trim();if(!s)return null;var t=tagByName(s);if(t)return t;t={id:uid(),name:s,color:color||TAG_COLORS[tagLib().length%TAG_COLORS.length]};tagLib().push(t);return t}
+function itemTags(x){var arr=Array.isArray(x.tags)?x.tags.slice():[];if(!arr.length&&x.tag){var t=tagByName(x.tag)||ensureTag(x.tag);if(t)arr.push(t.id)}return arr.filter(function(id){return !!tagById(id)})}
+function parseTags(v){var names=Array.isArray(v)?v:(v?[v]:[]),out=[];names.forEach(function(n){var s=String(n||'').trim();if(!s)return;var t=ensureTag(s);if(t&&out.indexOf(t.id)<0)out.push(t.id)});return out}
+function tagColor(id){var t=tagById(id);return t?t.color:'#7C8C96'}
 function normalize(){ST.tiers=ST.tiers||JSON.parse(JSON.stringify(TIER_DEF));ST.mistakes=ST.mistakes||[];ST.notes=ST.notes||[];ST.tasks=ST.tasks||[];ST.studyPlan=ST.studyPlan||null;ST.habits=ST.habits||[];ST.countdowns=ST.countdowns||[];ST.resources=ST.resources||[];ST.materials=ST.materials||[];ST.courses=ST.courses||[];ST.schedule=ST.schedule||defaultSchedule();ST.prefs=ST.prefs||defaultPrefs();ST.dayPlan=ST.dayPlan||{};ST.scheduleSchemes=ST.scheduleSchemes||[];ST.milestones=ST.milestones||[];ST.taskDone=ST.taskDone||{};ST.weekFocus=ST.weekFocus||{};ST.fixedDone=ST.fixedDone||{};ST.sbRecent=ST.sbRecent||[];ST.typeColors=ST.typeColors||defaultTypeColors();ST.cardFold=ST.cardFold||{};ST.aiNeeds=ST.aiNeeds||{daily:'',focus:'',rest:'',extra:''};
  if(!ST.scheduleSchemes.length)ST.scheduleSchemes.push({id:uid(),name:'默认方案',days:[],enabled:true,fixed:JSON.parse(JSON.stringify(ST.schedule.fixed||defaultSchedule().fixed))});
  ST.scheduleSchemes.forEach(function(sc){if(sc.enabled==null)sc.enabled=true;sc.days=sc.days||[];sc.fixed=sc.fixed||[]});
  ST.milestones.forEach(function(ms){ms.dailyLog=ms.dailyLog||{};if(ms.deadline&&ms.deadline<today()){ms.deadline=addDays(today(),7);var left=Math.max(0,(ms.total||0)-(ms.done||0));ms.daily=Math.max(1,Math.ceil(left/7))}});
- ST.mistakes.forEach(function(m){m.answerImgId=m.answerImgId||'';m.review5=m.review5||{}});ST.courses.forEach(function(c){if(c.teacher==null)c.teacher='';if(c.minPerLesson==null)c.minPerLesson=45});ST.materials.forEach(function(m){if(!m.module)m.module=guessModule(m.name);if(!m.tag)m.tag=guessTag(m.name)});ST.courses.forEach(function(c){if(!c.module)c.module=guessModule(c.name);if(!c.tag)c.tag=guessTag(c.name)});ST.settings=ST.settings||{target:70,dailyLimit:5,noteLimit:3};if(ST.settings.dailyLimit==null)ST.settings.dailyLimit=5;if(ST.settings.noteLimit==null)ST.settings.noteLimit=3;ST.notes.forEach(function(n){if(!n.srs)n.srs={due:n.due||today(),interval:0,reps:0,lapses:0};if(!n.srs.due)n.srs.due=n.due||today();n.links=n.links||[];n.rounds=n.rounds||[]});ST.tier=ST.tier||'70';ST.mistakes.forEach(function(m){if(!m.srs)m.srs={due:m.due||m.baseDate||today(),interval:0,reps:0,lapses:0};if(!m.srs.due)m.srs.due=m.due||m.baseDate||today();if(m.answer==null)m.answer=m.reasonDetail||'';m.rounds=m.rounds||[];if(!Array.isArray(m.reasons))m.reasons=(m.category||m.reasonCode||m.reasonDetail||m.fixMethod||m.concrete)?[{category:m.category||'',reasonCode:m.reasonCode||'',reasonDetail:m.reasonDetail||'',fixMethod:m.fixMethod||'',concrete:m.concrete||''}]:[]});
+ ST.mistakes.forEach(function(m){m.answerImgId=m.answerImgId||'';m.review5=m.review5||{}});ST.courses.forEach(function(c){if(c.teacher==null)c.teacher='';if(c.minPerLesson==null)c.minPerLesson=45});ST.tagLib=ST.tagLib||[];ST.materials.forEach(function(m){if(!m.module)m.module=guessModule(m.name);if(!Array.isArray(m.tags))m.tags=(m.tag?[ensureTag(m.tag).id]:[])});ST.courses.forEach(function(c){if(!c.module)c.module=guessModule(c.name);if(!Array.isArray(c.tags))c.tags=(c.tag?[ensureTag(c.tag).id]:[])});ST.settings=ST.settings||{target:70,dailyLimit:5,noteLimit:3};if(ST.settings.dailyLimit==null)ST.settings.dailyLimit=5;if(ST.settings.noteLimit==null)ST.settings.noteLimit=3;ST.notes.forEach(function(n){if(!n.srs)n.srs={due:n.due||today(),interval:0,reps:0,lapses:0};if(!n.srs.due)n.srs.due=n.due||today();n.links=n.links||[];n.rounds=n.rounds||[]});ST.tier=ST.tier||'70';ST.mistakes.forEach(function(m){if(!m.srs)m.srs={due:m.due||m.baseDate||today(),interval:0,reps:0,lapses:0};if(!m.srs.due)m.srs.due=m.due||m.baseDate||today();if(m.answer==null)m.answer=m.reasonDetail||'';m.rounds=m.rounds||[];if(!Array.isArray(m.reasons))m.reasons=(m.category||m.reasonCode||m.reasonDetail||m.fixMethod||m.concrete)?[{category:m.category||'',reasonCode:m.reasonCode||'',reasonDetail:m.reasonDetail||'',fixMethod:m.fixMethod||'',concrete:m.concrete||''}]:[]});
  if(!ST.seededMaterial){var names=['引言（P001）','第一章 基期（P003）','第二章 现期（P037）','第三章 增长量（P072）','第四章 一般增长率（P110）','第五章 间隔增长率、年均增长率（P149）','第六章 乘积增长率、混合增长率（P185）','第七章 比重（P222）','第八章 平均数（P274）','第九章 倍数（P315）','第十章 切入点与易错点（P355）'];ST.materials.push({id:uid(),name:'资料分析专项',topics:names.map(function(x){return {id:uid(),name:x,status:'未开始'}}),lastNote:'',createdAt:Date.now()});ST.seededMaterial=true}
 }
 function reasonsOf(m){if(!m)return[];if(Array.isArray(m.reasons)&&m.reasons.length)return m.reasons;if(m.category||m.reasonCode||m.reasonDetail||m.fixMethod||m.concrete)return[{category:m.category||'',reasonCode:m.reasonCode||'',reasonDetail:m.reasonDetail||'',fixMethod:m.fixMethod||'',concrete:m.concrete||''}];return[]}
@@ -303,7 +310,7 @@ var PROMPT_MATERIALS=[
  '      "covered": ["专题1", "专题3"],',
  '      "lastNote": "最近做到哪（可选）",',
  '      "module": "资料分析",',
- '      "tag": "理论实战"',
+ '      "tags": ["理论实战", "3+2学习法"]',
  '    }',
  '  ]',
  '}',
@@ -313,7 +320,7 @@ var PROMPT_MATERIALS=[
  '2. covered 是我已经学过/写过/听过的专题名称数组，必须逐个对应 topics 里的原文，跳着学的也要列进去；没学过的不要列。没提到就留空数组 []。',
  '3. 请把我提到的每份资料分开列，不要合并；没给我具体专题名时，根据资料名称合理拆分出常见章节。',
  '4. module 是可选项，从名称判断它属于哪个模块，只能从这几个里选：资料分析、数量关系、判断推理、言语理解、常识判断、申论、其他。判断不出来填「其他」。',
- '5. tag 是可选项，从名称判断资料类型，如：理论实战、系统课、专项刷题、真题套卷、技巧方法。比如「资料分析理论实战3+2学习法」的 module 是「资料分析」、tag 是「理论实战」。判断不出来填「其他」。',
+ '5. tags 是可选项，是从名称里提炼出的自定义标签名数组，一份资料可以贴多个标签。比如「资料分析理论实战3+2学习法」可贴 ["理论实战","3+2学习法"]；标签名要简短（2-8 字），用资料本身的特征词，不要套固定分类。没有明显标签就留空数组 []。',
  '6. 不要编造不存在的资料；不确定的字段留空。',
  '7. 一次最多 15 份资料、每份最多 80 个专题。',
  '',
@@ -340,7 +347,7 @@ var PROMPT_COURSES=[
  '        {"no":2,"date":"5月12日","name":"判断推理入门"}',
  '      ],',
  '      "module": "资料分析",',
- '      "tag": "系统课"',
+ '      "tags": ["系统课", "超格"]',
  '    }',
  '  ]',
  '}',
@@ -350,7 +357,7 @@ var PROMPT_COURSES=[
  '2. lessons 尽量逐讲列出：no 是第几讲，date 是课表上的日期（如「5月11日」，没有就留空），name 是课表上的讲次标题，原样保留不要改写。',
  '3. covered 是我已经学过/打卡过的讲次编号数组，跳着看的也要列进去，没学过的不要列；不要输出「主线下次从第几讲」，我会根据 covered 自己算。',
  '4. module 是可选项，从课程名判断属于哪个模块，只能从这几个里选：资料分析、数量关系、判断推理、言语理解、常识判断、申论、其他。判断不出来填「其他」。',
- '5. tag 是可选项，从课程名判断课程类型，如：理论实战、系统课、专项刷题、真题套卷、技巧方法。判断不出来填「其他」。',
+ '5. tags 是可选项，是从课程名里提炼出的自定义标签名数组，一门课可以贴多个标签。比如「超格判断推理系统课」可贴 ["系统课","超格"]；标签名要简短（2-8 字），用课程本身的特征词，不要套固定分类。没有明显标签就留空数组 []。',
  '6. 每门课分开列；一次最多 20 门课。',
  '',
  '我的网课课表 / 进度：',
@@ -1798,27 +1805,37 @@ function planSheet(){
  }
 }
 /* 资料库/网课两层分类渲染：模块 → 标签 → 条目，各层可折叠 */
-function groupedListHTML(items,kind,itemFn,keyKind){
- keyKind=keyKind||kind;
- var byMod={};items.forEach(function(x){var m=x.module||guessModule(x.name);(byMod[m]=byMod[m]||[]).push(x)});
- var mods=MODULES.filter(function(m){return byMod[m]});Object.keys(byMod).forEach(function(m){if(mods.indexOf(m)<0)mods.push(m)});
- var h='';
- mods.forEach(function(m){
-  var mk='grp-'+keyKind+'-'+m,mo=ST.cardFold[mk]!==true; // 默认展开
-  var mcnt=byMod[m].length;
-  h+='<div class="grp-mod" data-act="fold-grp" data-k="'+mk+'">'+(mo?'▾':'▸')+' '+esc(m)+'<span class="gcnt">'+mcnt+' '+kind+' · '+(mo?'收起':'展开')+'</span></div>';
-  if(!mo)return;
-  var byTag={};byMod[m].forEach(function(x){var tg=x.tag||guessTag(x.name);(byTag[tg]=byTag[tg]||[]).push(x)});
-  var tags=Object.keys(byTag).sort(function(a,b){var ai=TAGS.indexOf(a),bi=TAGS.indexOf(b);return (ai<0?99:ai)-(bi<0?99:bi)});
-  tags.forEach(function(tg){
-   var tk='tag-'+keyKind+'-'+m+'-'+tg,to=ST.cardFold[tk]!==true;
-   h+='<div class="grp-tag" data-act="fold-grp" data-k="'+tk+'">'+(to?'▾':'▸')+' '+esc(tg)+'<span class="gcnt">'+byTag[tg].length+' · '+(to?'收起':'展开')+'</span></div>';
-   if(!to)return;
-   h+='<div class="grp-items">';byTag[tg].forEach(function(x){h+=itemFn(x)});h+='</div>';
+/* 两个并列维度：view='module' 按模块分组；view='tag' 按自定义标签分组（一份可贴多个，跨模块归类） */
+function groupedListHTML(items,kind,itemFn,keyKind,view){
+ keyKind=keyKind||kind;view=view||'module';
+ var groups=[];
+ if(view==='tag'){
+  tagLib().forEach(function(t){
+   var arr=items.filter(function(x){return itemTags(x).indexOf(t.id)>=0});
+   if(arr.length)groups.push({k:'t-'+t.id,label:esc(t.name),color:t.color,arr:arr,isTag:true});
   });
+  var untagged=items.filter(function(x){return !itemTags(x).length});
+  if(untagged.length)groups.push({k:'untagged',label:'未打标签',color:'#B4B2A9',arr:untagged,isTag:true});
+ }else{
+  var byMod={};items.forEach(function(x){var m=x.module||guessModule(x.name);(byMod[m]=byMod[m]||[]).push(x)});
+  MODULES.filter(function(m){return byMod[m]}).forEach(function(m){groups.push({k:'m-'+m,label:esc(m),color:'',arr:byMod[m],isTag:false})});
+  Object.keys(byMod).forEach(function(m){if(!MODULES.includes(m))groups.push({k:'m-'+m,label:esc(m),color:'',arr:byMod[m],isTag:false})});
+ }
+ if(!groups.length)return '<div class="empty" style="padding:12px">'+(view==='tag'?'还没有标签，先在标签管理里新建，再给资料贴上':'还没有内容')+'</div>';
+ var h='';
+ groups.forEach(function(g){
+  var fk='view-'+keyKind+'-'+g.k,oFold=ST.cardFold[fk]!==true;
+  var cls=g.isTag?'grp-tag':'grp-mod';
+  var dot=g.isTag?'<span style="width:9px;height:9px;border-radius:50%;background:'+g.color+';flex:none;display:inline-block;"></span>':'';
+  var style=g.isTag&&g.color?' style="border-left-color:'+g.color+'"':'';
+  h+='<div class="'+cls+'"'+style+' data-act="fold-grp" data-k="'+fk+'">'+(oFold?'▾':'▸')+' '+dot+' '+g.label+'<span class="gcnt">'+g.arr.length+' · '+(oFold?'收起':'展开')+'</span></div>';
+  if(!oFold)return;
+  h+='<div class="grp-items">';g.arr.forEach(function(x){h+=itemFn(x)});h+='</div>';
  });
  return h;
 }
+function cardView(kind){ST.cardView=ST.cardView||{};return ST.cardView[kind]||'module'}
+function cardViewSwitch(kind){var v=cardView(kind);return '<div style="display:inline-flex;margin:4px 0 8px;gap:4px;"><button class="btn sm '+(v==='module'?'primary':'')+'" data-act="card-view" data-k="'+kind+'" data-v="module">按模块</button><button class="btn sm '+(v==='tag'?'primary':'')+'" data-act="card-view" data-k="'+kind+'" data-v="tag">按标签</button></div>'}
 function renderWork(){
  var t=today(),d=new Date(),wk=['日','一','二','三','四','五','六'][d.getDay()];
  planAutoAdjust();
@@ -1966,27 +1983,29 @@ function renderWork(){
  parts.countdown+='</div>';
  var mf=ST.cardFold.materials!==false,cf=ST.cardFold.courses!==false;
  var mtp=ST.materials.reduce(function(a,r){return a+(r.topics||[]).length},0),mdn=ST.materials.reduce(function(a,r){return a+(r.topics||[]).filter(function(x){return x.status==='已搞定'}).length},0);
- parts.materials='<div class="card"><div class="head" style="flex-wrap:wrap;gap:6px"><h2>资料库 · 专题清单</h2><div><button class="toggle" data-act="fold-card" data-v="materials">'+(mf?'展开 ▾':'收起 ▴')+'</button> · <button class="toggle" data-act="ai-import-kind" data-v="materials">AI 导入</button> · <button class="btn sm" data-act="material-sheet">+ 添加</button></div></div>';
+ parts.materials='<div class="card"><div class="head" style="flex-wrap:wrap;gap:6px"><h2>资料库 · 专题清单</h2><div><button class="toggle" data-act="tag-lib-sheet"># 标签</button> · <button class="toggle" data-act="fold-card" data-v="materials">'+(mf?'展开 ▾':'收起 ▴')+'</button> · <button class="toggle" data-act="ai-import-kind" data-v="materials">AI 导入</button> · <button class="btn sm" data-act="material-sheet">+ 添加</button></div></div>';
  if(mf){
   parts.materials+='<div class="tiny muted" style="padding:2px 0;">'+ST.materials.length+' 个专题组 · 已搞定 '+mdn+'/'+mtp+(ST.materials.length?' · 点「展开」看进度':' · 点「+ 添加」开始')+'</div>';
  }else{
+  parts.materials+=cardViewSwitch('materials');
   if(!ST.materials.length)parts.materials+='<div class="empty" style="padding:12px">按专题记进度，可以跳着学，不用一条线走完</div>';
   parts.materials+=groupedListHTML(ST.materials,'份资料',function(r){
    var tp=r.topics||[],done=tp.filter(function(x){return x.status==='已搞定'}).length,pr=tp.length?Math.round(done/tp.length*100):0;
    return '<div style="margin-bottom:10px"><div class="mod-line"><button class="toggle" data-act="manage-material" data-id="'+r.id+'" style="font-size:12px;font-weight:600;">'+esc(r.name)+'</button><span style="font-weight:600">'+done+'/'+tp.length+' · '+pr+'%</span></div><div class="bar"><i style="width:'+pr+'%;background:'+(pr>=70?'#1D9E75':pr>=40?'#BA7517':'#B4B2A9')+'"></i></div><div class="tiny muted">'+(r.lastNote?'最近：'+esc(r.lastNote):'还没记最近位置')+' · <button class="toggle" data-act="del-material" data-id="'+r.id+'">删除</button></div></div>';
-  },'materials');
+  },'materials',cardView('materials'));
  }
  parts.materials+='</div>';
  var ctot=ST.courses.reduce(function(a,c){return a+(c.totalLessons||0)},0),cdone=ST.courses.reduce(function(a,c){return a+(c.covered||[]).length},0);
- parts.courses='<div class="card"><div class="head" style="flex-wrap:wrap;gap:6px"><h2>网课进度 · 主线 + 回看</h2><div><button class="toggle" data-act="fold-card" data-v="courses">'+(cf?'展开 ▾':'收起 ▴')+'</button> · <button class="toggle" data-act="course-batch-sheet">批量删</button> · <button class="toggle" data-act="ai-import-kind" data-v="courses">AI 导入</button> · <button class="btn sm" data-act="course-sheet">+ 添加</button></div></div>';
+ parts.courses='<div class="card"><div class="head" style="flex-wrap:wrap;gap:6px"><h2>网课进度 · 主线 + 回看</h2><div><button class="toggle" data-act="tag-lib-sheet"># 标签</button> · <button class="toggle" data-act="fold-card" data-v="courses">'+(cf?'展开 ▾':'收起 ▴')+'</button> · <button class="toggle" data-act="course-batch-sheet">批量删</button> · <button class="toggle" data-act="ai-import-kind" data-v="courses">AI 导入</button> · <button class="btn sm" data-act="course-sheet">+ 添加</button></div></div>';
  if(cf){
   parts.courses+='<div class="tiny muted" style="padding:2px 0;">'+ST.courses.length+' 门课 · 已看 '+cdone+'/'+ctot+' 讲'+(ST.courses.length?' · 点「展开」看进度':' · 点「+ 添加」开始')+'</div>';
  }else{
+  parts.courses+=cardViewSwitch('courses');
   if(!ST.courses.length)parts.courses+='<div class="empty" style="padding:12px">主线记「下次从第几讲」，回头补的课单独记，不污染主线</div>';
   parts.courses+=groupedListHTML(ST.courses,'门课',function(c){
    var cv=c.covered||[],tot=c.totalLessons||0,pr=tot?Math.round(cv.length/tot*100):0,pending=(c.reviews||[]).filter(function(x){return !x.done});
    return '<div style="margin-bottom:10px"><div class="mod-line"><button class="toggle" data-act="manage-course" data-id="'+c.id+'" style="font-size:12px;font-weight:600;">'+esc(c.name)+'</button><span style="font-weight:600">'+cv.length+'/'+tot+' · '+pr+'%</span></div><div class="bar"><i style="width:'+pr+'%;background:'+(pr>=70?'#1D9E75':pr>=40?'#BA7517':'#B4B2A9')+'"></i></div><div class="tiny muted">'+(c.teacher?esc(c.teacher)+' · ':'')+'单讲 '+(c.minPerLesson||45)+' 分 · 下次从第 '+esc(c.mainNext||1)+' 讲 · 待回看 '+pending.length+' 条 · <button class="toggle" data-act="del-course" data-id="'+c.id+'">删除</button></div></div>';
-  },'courses');
+  },'courses',cardView('courses'));
  }
  parts.courses+='</div>';
  workOrder().forEach(function(id){if(parts[id])h+='<div class="wmod" id="wmod-'+id+'">'+parts[id]+'</div>'});
@@ -3529,14 +3548,14 @@ function importMaterials(list,over){
    else covNames[s]=1;
   });
   function mkTopics(){return topics.map(function(x){return {id:uid(),name:x,status:covNames[x]?'已搞定':'未开始'}})}
-  var mod=String(m.module||'').trim()||guessModule(name),tag=String(m.tag||'').trim()||guessTag(name);
+  var mod=String(m.module||'').trim()||guessModule(name),tags=parseTags(m.tags!=null?m.tags:m.tag);
   if(MODULES.indexOf(mod)<0)mod='其他';
   if(exist[name]){
-   if(over){var old=exist[name];old.topics=mkTopics();if(m.lastNote)old.lastNote=String(m.lastNote);old.module=mod;old.tag=tag}
+   if(over){var old=exist[name];old.topics=mkTopics();if(m.lastNote)old.lastNote=String(m.lastNote);old.module=mod;old.tags=tags}
    else skip.push('「'+name+'」已存在');
    added++;return;
   }
-  var nm={id:uid(),name:name,topics:mkTopics(),lastNote:String(m.lastNote||''),module:mod,tag:tag,createdAt:Date.now()};
+  var nm={id:uid(),name:name,topics:mkTopics(),lastNote:String(m.lastNote||''),module:mod,tags:tags,createdAt:Date.now()};
   ST.materials.push(nm);exist[name]=nm;added++;
  });
  save();return {added:added,skip:skip};
@@ -3588,14 +3607,14 @@ function importCourses(list,over){
   var total=Math.max(1,num(c.totalLessons)||1,maxNo);
   var covered=(Array.isArray(c.covered)?c.covered:[]).map(function(x){return num(x)}).filter(function(n){return n>0&&n<=total});
   var next=num(c.mainNext)||Math.min(total,(covered.length?Math.max.apply(null,covered):0)+1);
-  var mod=String(c.module||'').trim()||guessModule(name),tag=String(c.tag||'').trim()||guessTag(name);
+  var mod=String(c.module||'').trim()||guessModule(name),tags=parseTags(c.tags!=null?c.tags:c.tag);
   if(MODULES.indexOf(mod)<0)mod='其他';
   if(exist[name]){
-   if(over){var old=exist[name];old.totalLessons=total;old.covered=covered.slice();old.mainNext=Math.min(total,next);old.teacher=String(c.teacher||'');old.minPerLesson=num(c.minPerLesson)||45;if(lessons.length)old.lessons=lessons;old.module=mod;old.tag=tag}
+   if(over){var old=exist[name];old.totalLessons=total;old.covered=covered.slice();old.mainNext=Math.min(total,next);old.teacher=String(c.teacher||'');old.minPerLesson=num(c.minPerLesson)||45;if(lessons.length)old.lessons=lessons;old.module=mod;old.tags=tags}
    else skip.push('「'+name+'」已存在');
    added++;return;
   }
-  ST.courses.push({id:uid(),name:name,teacher:String(c.teacher||''),minPerLesson:num(c.minPerLesson)||45,totalLessons:total,mainNext:Math.min(total,next),covered:covered.slice(),lessons:lessons,module:mod,tag:tag,reviews:[],createdAt:Date.now()});
+  ST.courses.push({id:uid(),name:name,teacher:String(c.teacher||''),minPerLesson:num(c.minPerLesson)||45,totalLessons:total,mainNext:Math.min(total,next),covered:covered.slice(),lessons:lessons,module:mod,tags:tags,reviews:[],createdAt:Date.now()});
   exist[name]=1;added++;
  });
  save();return {added:added,skip:skip};
@@ -3621,9 +3640,41 @@ function aiImportKindApply(kind){
  if(out.skip.length)showSheet('<h2>导入结果</h2><div class="note">新增 '+out.added+' 条，跳过 '+out.skip.length+' 条：<br>'+out.skip.slice(0,12).map(esc).join('<br>')+(out.skip.length>12?'<br>…':'')+'</div><button class="btn primary wide" data-act="sheet-close">知道了</button>');
 }
 function moduleOptions(cur){return MODULES.map(function(m){return '<option value="'+m+'" '+(m===(cur||'其他')?'selected':'')+'>'+m+'</option>'}).join('')}
-function tagOptions(cur){return TAGS.map(function(t){return '<option value="'+t+'" '+(t===(cur||'其他')?'selected':'')+'>'+t+'</option>'}).join('')}
+/* 标签多选器：点彩色 chip 切换选中；选中态存在 UI.tagPick[scope] */
+function tagPickerHTML(scope,selectedIds){
+ UI.tagPick=UI.tagPick||{};if(!UI.tagPick[scope])UI.tagPick[scope]=(selectedIds||[]).slice();
+ var sel=UI.tagPick[scope],lib=tagLib();
+ var h='<div class="field"><label>标签（可多选，点一下贴上 / 再点取下）</label><div id="tagpick-'+scope+'" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;">';
+ if(!lib.length)h+='<span class="tiny muted">还没有标签，点右边「新建标签」加一个</span>';
+ lib.forEach(function(t){
+  var on=sel.indexOf(t.id)>=0;
+  h+='<button class="tagchip'+(on?' on':'')+'" data-act="tag-pick" data-scope="'+scope+'" data-id="'+t.id+'" style="--tc:'+t.color+'">'+esc(t.name)+(on?' ✓':'')+'</button>';
+ });
+ h+='</div><button class="toggle" data-act="tag-new" data-scope="'+scope+'" style="margin-top:6px;">+ 新建标签</button></div>';
+ return h;
+}
+function tagLibSheet(){
+ var lib=tagLib(),h='<h2>标签管理</h2><div class="note">标签是你自己建的另一种分类，和模块并列。一份资料或网课可以贴多个标签，点标签就能筛出所有贴了它的内容。名称、颜色都能改。</div>';
+ if(!lib.length)h+='<div class="empty" style="padding:14px">还没有标签，点下面新建一个，比如「真题速刷」「2027冲刺」</div>';
+ lib.forEach(function(t){
+  var used=ST.materials.filter(function(x){return itemTags(x).indexOf(t.id)>=0}).length+ST.courses.filter(function(x){return itemTags(x).indexOf(t.id)>=0}).length;
+  h+='<div style="padding:9px 0;border-top:.5px solid #EFEFE9;"><div class="row" style="gap:8px;"><span style="width:12px;height:12px;border-radius:50%;background:'+t.color+';flex:none;"></span><span class="grow" style="font-size:13px;font-weight:600;">'+esc(t.name)+'</span><span class="tiny muted">'+used+' 项</span><button class="toggle" data-act="tag-rename" data-id="'+t.id+'">改名</button></div>'+
+   '<div class="row" style="gap:6px;margin-top:6px;">'+TAG_COLORS.map(function(c){return '<button data-act="tag-color" data-id="'+t.id+'" data-c="'+c+'" title="改颜色" style="width:18px;height:18px;padding:0;border-radius:50%;background:'+c+';border:2px solid '+(t.color===c?'var(--text)':'transparent')+';cursor:pointer;"></button>'}).join('')+'<button class="toggle" data-act="tag-del" data-id="'+t.id+'" style="margin-left:auto;color:#A32D2D;">删除</button></div></div>';
+ });
+ h+='<div class="field" style="margin-top:12px"><label>新建标签</label><input id="tag-new-name" placeholder="如：真题速刷"></div><button class="btn primary wide" data-act="tag-create">新建标签</button>';
+ showSheet(h);
+}
+function tagChipsHTML(scope){
+ UI.tagPick=UI.tagPick||{};var sel=UI.tagPick[scope]||[],lib=tagLib(),h='';
+ if(!lib.length)return '<span class="tiny muted">还没有标签，点右边「新建标签」加一个</span>';
+ lib.forEach(function(t){var on=sel.indexOf(t.id)>=0;h+='<button class="tagchip'+(on?' on':'')+'" data-act="tag-pick" data-scope="'+scope+'" data-id="'+t.id+'" style="--tc:'+t.color+'">'+esc(t.name)+(on?' ✓':'')+'</button>'});
+ return h;
+}
+function refreshTagPick(scope){var box=document.getElementById('tagpick-'+scope);if(box)box.innerHTML=tagChipsHTML(scope);return !!box}
+function showTagCreate(scope){UI.tagCreateScope=scope||'';showSheet('<h2>新建标签</h2><div class="note">标签是你自己建的另一种分类，比如「真题速刷」「2027冲刺」。建好后点它就能贴上。</div><div class="field"><label>标签名</label><input id="tag-new-name" placeholder="如：真题速刷"></div><button class="btn primary wide" data-act="tag-create">新建标签</button>');setTimeout(function(){var e=document.getElementById('tag-new-name');if(e)e.focus()},80)}
 function materialSheet(){
- showSheet('<h2>添加资料</h2><div class="note">按专题记，不必从头到尾顺着学。模块和标签用于分类收纳。</div><div class="field" style="margin-top:12px"><label>资料名称</label><input id="ma-name" placeholder="如：判断推理专项 3000 题"></div><div class="grid2"><div class="field"><label>模块</label><select id="ma-module">'+moduleOptions('其他')+'</select></div><div class="field"><label>标签</label><select id="ma-tag">'+tagOptions('其他')+'</select></div></div><div class="field"><label>专题清单（每行一个，可留空以后加）</label><textarea id="ma-topics" placeholder="图形推理&#10;定义判断&#10;类比推理"></textarea></div><button class="btn primary wide" data-act="save-material">添加资料</button>');
+ UI.tagPick=UI.tagPick||{};UI.tagPick.newMat=[];
+ showSheet('<h2>添加资料</h2><div class="note">按专题记，不必从头到尾顺着学。模块是大类，标签是你自己建的另一种分类。</div><div class="field" style="margin-top:12px"><label>资料名称</label><input id="ma-name" placeholder="如：判断推理专项 3000 题"></div><div class="field"><label>模块</label><select id="ma-module">'+moduleOptions('其他')+'</select></div>'+tagPickerHTML('newMat',[])+'<div class="field"><label>专题清单（每行一个，可留空以后加）</label><textarea id="ma-topics" placeholder="图形推理&#10;定义判断&#10;类比推理"></textarea></div><button class="btn primary wide" data-act="save-material">添加资料</button>');
 }
 function manageMaterial(id){
  var r=ST.materials.find(function(x){return x.id===id});if(!r)return;
@@ -3640,13 +3691,15 @@ function manageMaterial(id){
  tpl.forEach(function(o){var x=o.x,i2=o.i;h+='<div class="row" style="padding:7px 0;border-top:.5px solid #EFEFE9;"><span class="check '+(x.status==='已搞定'?'on':'')+'" data-act="toggle-topic-done" data-id="'+id+'" data-i="'+i2+'">'+(x.status==='已搞定'?'✓':'')+'</span><span class="grow'+(x.status==='已搞定'?' done':'')+'">'+esc(x.name)+'</span><button class="toggle" data-act="mark-topic-doing" data-id="'+id+'" data-i="'+i2+'">'+(x.status==='在看'?'在看':'标在看')+'</button></div>'});
  h+='<div class="divider"></div><div class="field"><label>从目录批量生成专题</label><textarea id="tp-batch" style="min-height:70px" placeholder="每行一个，或粘贴拍照识别出来的目录"></textarea></div><button class="btn wide" data-act="import-topics" data-id="'+id+'">批量生成专题</button>';
  h+='<div class="field" style="margin-top:12px"><label>新增单个专题</label><input id="tp-name" placeholder="如：逻辑判断"></div><button class="btn wide" data-act="add-topic" data-id="'+id+'">添加专题</button>';
- h+='<div class="divider"></div><div class="grid2"><div class="field"><label>模块</label><select id="ma-module-edit">'+moduleOptions(r.module||guessModule(r.name))+'</select></div><div class="field"><label>标签</label><select id="ma-tag-edit">'+tagOptions(r.tag||guessTag(r.name))+'</select></div></div><button class="btn wide" data-act="save-material-meta" data-id="'+id+'">保存分类</button>';
+ UI.tagPick=UI.tagPick||{};UI.tagPick['editMat_'+id]=itemTags(r);
+ h+='<div class="divider"></div><div class="field"><label>模块</label><select id="ma-module-edit">'+moduleOptions(r.module||guessModule(r.name))+'</select></div>'+tagPickerHTML('editMat_'+id,itemTags(r))+'<button class="btn wide" data-act="save-material-meta" data-id="'+id+'">保存分类</button>';
  h+='<div class="field" style="margin-top:12px"><label>最近做到哪</label><input id="ma-note" value="'+esc(r.lastNote||'')+'" placeholder="如：P42 第 3 小节"></div><button class="btn wide" data-act="save-material-note" data-id="'+id+'">保存位置</button>';
  h+='<button class="btn danger wide" data-act="del-material" data-id="'+id+'">删除这份资料</button>';
  showSheet(h);
 }
 function courseSheet(){
- showSheet('<h2>添加网课</h2><div class="note">主线按顺序记，回头补的课单独记在「回看」里。填了老师和单讲时长，计划里会显示「超格-老于 · 第1讲 · 3小时」，一讲太长会自动拆到几天。模块和标签用于分类收纳。</div><div class="field" style="margin-top:12px"><label>课程名称</label><input id="co-name" placeholder="如：超格判断推理系统课"></div><div class="grid2"><div class="field"><label>模块</label><select id="co-module">'+moduleOptions('其他')+'</select></div><div class="field"><label>标签</label><select id="co-tag">'+tagOptions('其他')+'</select></div></div><div class="grid2"><div class="field"><label>老师（可选）</label><input id="co-teacher" placeholder="如：超格-老于"></div><div class="field"><label>单讲时长（分钟）</label><input id="co-min" type="number" value="45"></div></div><div class="grid2"><div class="field"><label>总讲数</label><input id="co-total" type="number" value="30"></div><div class="field"><label>下次从第几讲</label><input id="co-next" type="number" value="1"></div></div><button class="btn primary wide" data-act="save-course">添加课程</button>');
+ UI.tagPick=UI.tagPick||{};UI.tagPick.newCourse=[];
+ showSheet('<h2>添加网课</h2><div class="note">主线按顺序记，回头补的课单独记在「回看」里。填了老师和单讲时长，计划里会显示「超格-老于 · 第1讲 · 3小时」，一讲太长会自动拆到几天。模块是大类，标签是你自己建的另一种分类。</div><div class="field" style="margin-top:12px"><label>课程名称</label><input id="co-name" placeholder="如：超格判断推理系统课"></div><div class="field"><label>模块</label><select id="co-module">'+moduleOptions('其他')+'</select></div>'+tagPickerHTML('newCourse',[])+'<div class="grid2"><div class="field"><label>老师（可选）</label><input id="co-teacher" placeholder="如：超格-老于"></div><div class="field"><label>单讲时长（分钟）</label><input id="co-min" type="number" value="45"></div></div><div class="grid2"><div class="field"><label>总讲数</label><input id="co-total" type="number" value="30"></div><div class="field"><label>下次从第几讲</label><input id="co-next" type="number" value="1"></div></div><button class="btn primary wide" data-act="save-course">添加课程</button>');
 }
 function courseBatchSheet(){
  UI.coursePick=UI.coursePick||{};
@@ -3670,7 +3723,8 @@ function lessonEditSheet(cid,no){
 function manageCourse(id){
  var c=ST.courses.find(function(x){return x.id===id});if(!c)return;
  var tot=Math.min(c.totalLessons||0,80);
- var h='<h2>'+esc(c.name)+'</h2><div class="grid2"><div class="field"><label>模块</label><select id="co-module-edit">'+moduleOptions(c.module||guessModule(c.name))+'</select></div><div class="field"><label>标签</label><select id="co-tag-edit">'+tagOptions(c.tag||guessTag(c.name))+'</select></div></div><div class="grid2"><div class="field"><label>总讲数</label><input id="co-total-edit" type="number" value="'+(c.totalLessons||0)+'"></div><div class="field"><label>主线下次从第几讲</label><input id="co-next-edit" type="number" value="'+(c.mainNext||1)+'"></div></div><div class="grid2"><div class="field"><label>老师</label><input id="co-teacher-edit" value="'+esc(c.teacher||'')+'" placeholder="如：超格-老于"></div><div class="field"><label>单讲时长（分钟）</label><input id="co-min-edit" type="number" value="'+(c.minPerLesson||45)+'"></div></div><button class="btn wide" data-act="save-course-main" data-id="'+id+'">保存课程信息</button>';
+ UI.tagPick=UI.tagPick||{};UI.tagPick['editCourse_'+id]=itemTags(c);
+ var h='<h2>'+esc(c.name)+'</h2><div class="field"><label>模块</label><select id="co-module-edit">'+moduleOptions(c.module||guessModule(c.name))+'</select></div>'+tagPickerHTML('editCourse_'+id,itemTags(c))+'<div class="grid2"><div class="field"><label>总讲数</label><input id="co-total-edit" type="number" value="'+(c.totalLessons||0)+'"></div><div class="field"><label>主线下次从第几讲</label><input id="co-next-edit" type="number" value="'+(c.mainNext||1)+'"></div></div><div class="grid2"><div class="field"><label>老师</label><input id="co-teacher-edit" value="'+esc(c.teacher||'')+'" placeholder="如：超格-老于"></div><div class="field"><label>单讲时长（分钟）</label><input id="co-min-edit" type="number" value="'+(c.minPerLesson||45)+'"></div></div><button class="btn wide" data-act="save-course-main" data-id="'+id+'">保存课程信息</button>';
  var cp=tot?Math.round((c.covered||[]).length/tot*100):0;
  /* 未打卡的排前面、已打卡的排后面，各自按讲次号升序，方便一次看完待学讲次 */
  var ls=lessonList(c).slice().sort(function(a,b){
@@ -3896,20 +3950,20 @@ else if(a==='schemes-sheet'){schemesSheet()}
  else if(a==='ai-materials-apply'){aiImportKindApply('materials')}
  else if(a==='ai-courses-apply'){aiImportKindApply('courses')}
  else if(a==='material-sheet'){materialSheet()}
- else if(a==='save-material'){var mn=document.getElementById('ma-name').value.trim();if(!mn){toast('请填资料名称');return}var names=generateList(document.getElementById('ma-topics').value),mo=document.getElementById('ma-module').value||guessModule(mn),mg=document.getElementById('ma-tag').value||guessTag(mn);ST.materials.push({id:uid(),name:mn,topics:names.map(function(x){return {id:uid(),name:x,status:'未开始'}}),lastNote:'',module:mo,tag:mg,createdAt:Date.now()});save();hideSheet();renderWork();toast('已添加')}
+ else if(a==='save-material'){var mn=document.getElementById('ma-name').value.trim();if(!mn){toast('请填资料名称');return}var names=generateList(document.getElementById('ma-topics').value),mo=document.getElementById('ma-module').value||guessModule(mn),mtags=(UI.tagPick&&UI.tagPick.newMat)||[];ST.materials.push({id:uid(),name:mn,topics:names.map(function(x){return {id:uid(),name:x,status:'未开始'}}),lastNote:'',module:mo,tags:mtags.slice(),createdAt:Date.now()});save();hideSheet();renderWork();toast('已添加')}
  else if(a==='manage-material'){manageMaterial(id)}
  else if(a==='cycle-topic'){var mr=ST.materials.find(function(x){return x.id===id}),tp=mr.topics[parseInt(el.getAttribute('data-i'),10)];tp.status=tp.status==='未开始'?'在看':tp.status==='在看'?'已搞定':'未开始';save();manageMaterial(id);renderWork()}
  else if(a==='toggle-topic-done'){var mt=ST.materials.find(function(x){return x.id===id}),ti=mt.topics[parseInt(el.getAttribute('data-i'),10)];ti.status=ti.status==='已搞定'?'未开始':'已搞定';save();manageMaterial(id);renderWork()}
  else if(a==='mark-topic-doing'){var md=ST.materials.find(function(x){return x.id===id}),td=md.topics[parseInt(el.getAttribute('data-i'),10)];td.status=td.status==='在看'?'未开始':'在看';save();manageMaterial(id);renderWork()}
  else if(a==='import-topics'){var mi=ST.materials.find(function(x){return x.id===id}),lines=generateList(document.getElementById('tp-batch').value);if(!lines.length){toast('没识别到条目');return}lines.forEach(function(x){mi.topics.push({id:uid(),name:x,status:'未开始'})});save();manageMaterial(id);renderWork();toast('生成 '+lines.length+' 个专题')}
  else if(a==='add-topic'){var mr2=ST.materials.find(function(x){return x.id===id}),tn=document.getElementById('tp-name').value.trim();if(!tn){toast('请填专题名');return}mr2.topics.push({id:uid(),name:tn,status:'未开始'});save();manageMaterial(id);renderWork()}
- else if(a==='save-material-meta'){var mr2=ST.materials.find(function(x){return x.id===id});var me2=document.getElementById('ma-module-edit'),te2=document.getElementById('ma-tag-edit');if(me2)mr2.module=me2.value;if(te2)mr2.tag=te2.value;save();manageMaterial(id);renderWork();toast('分类已保存')}
+ else if(a==='save-material-meta'){var mr2=ST.materials.find(function(x){return x.id===id});var me2=document.getElementById('ma-module-edit');if(me2)mr2.module=me2.value;mr2.tags=((UI.tagPick&&UI.tagPick['editMat_'+id])||[]).slice();save();manageMaterial(id);renderWork();toast('分类已保存')}
  else if(a==='save-material-note'){var mr3=ST.materials.find(function(x){return x.id===id});mr3.lastNote=document.getElementById('ma-note').value.trim();save();hideSheet();renderWork();toast('位置已保存')}
  else if(a==='del-material'){confirmBox('删除这份资料？',function(){ST.materials=ST.materials.filter(function(x){return x.id!==id});save();hideSheet();renderWork()})}
  else if(a==='course-sheet'){courseSheet()}
- else if(a==='save-course'){var cn2=document.getElementById('co-name').value.trim();if(!cn2){toast('请填课程名称');return}var cmo=document.getElementById('co-module').value||guessModule(cn2),cmg=document.getElementById('co-tag').value||guessTag(cn2);ST.courses.push({id:uid(),name:cn2,teacher:document.getElementById('co-teacher').value.trim(),minPerLesson:num(document.getElementById('co-min').value)||45,totalLessons:num(document.getElementById('co-total').value)||1,mainNext:num(document.getElementById('co-next').value)||1,covered:[],lessons:[],module:cmo,tag:cmg,reviews:[],createdAt:Date.now()});save();hideSheet();renderWork();toast('已添加')}
+ else if(a==='save-course'){var cn2=document.getElementById('co-name').value.trim();if(!cn2){toast('请填课程名称');return}var cmo=document.getElementById('co-module').value||guessModule(cn2),ctags=(UI.tagPick&&UI.tagPick.newCourse)||[];ST.courses.push({id:uid(),name:cn2,teacher:document.getElementById('co-teacher').value.trim(),minPerLesson:num(document.getElementById('co-min').value)||45,totalLessons:num(document.getElementById('co-total').value)||1,mainNext:num(document.getElementById('co-next').value)||1,covered:[],lessons:[],module:cmo,tags:ctags.slice(),reviews:[],createdAt:Date.now()});save();hideSheet();renderWork();toast('已添加')}
  else if(a==='manage-course'){manageCourse(id)}
- else if(a==='save-course-main'){var c1=ST.courses.find(function(x){return x.id===id});c1.totalLessons=num(document.getElementById('co-total-edit').value)||1;c1.mainNext=num(document.getElementById('co-next-edit').value)||1;c1.teacher=document.getElementById('co-teacher-edit').value.trim();c1.minPerLesson=num(document.getElementById('co-min-edit').value)||45;var me=document.getElementById('co-module-edit'),te=document.getElementById('co-tag-edit');if(me)c1.module=me.value;if(te)c1.tag=te.value;save();manageCourse(id);renderWork();toast('课程信息已保存')}
+ else if(a==='save-course-main'){var c1=ST.courses.find(function(x){return x.id===id});c1.totalLessons=num(document.getElementById('co-total-edit').value)||1;c1.mainNext=num(document.getElementById('co-next-edit').value)||1;c1.teacher=document.getElementById('co-teacher-edit').value.trim();c1.minPerLesson=num(document.getElementById('co-min-edit').value)||45;var me=document.getElementById('co-module-edit');if(me)c1.module=me.value;c1.tags=((UI.tagPick&&UI.tagPick['editCourse_'+id])||[]).slice();save();manageCourse(id);renderWork();toast('课程信息已保存')}
  else if(a==='toggle-cover'){var c2=ST.courses.find(function(x){return x.id===id}),n2=parseInt(v,10),ix2=c2.covered.indexOf(n2);if(ix2>=0)c2.covered.splice(ix2,1);else c2.covered.push(n2);c2.covered.sort(function(a,b){return a-b});save();manageCourse(id);renderWork()}
  else if(a==='import-course-lessons'){
   var ci=ST.courses.find(function(x){return x.id===id}),lessons=parseLessonLines(document.getElementById('co-batch').value);
@@ -3981,6 +4035,14 @@ else if(a==='schemes-sheet'){schemesSheet()}
  else if(a==='task-group-fold'){var tg=el.getAttribute('data-g'),sy=window.scrollY,grp=el.parentNode;UI.taskFold[tg]=!grp.classList.contains('fold');renderWork();window.scrollTo(0,sy)}
  else if(a==='fold-card'){var fk=el.getAttribute('data-v'),sy2=window.scrollY;ST.cardFold[fk]=(ST.cardFold[fk]===false);save();renderWork();window.scrollTo(0,sy2)}
  else if(a==='fold-grp'){var gk=el.getAttribute('data-k'),sy3=window.scrollY;ST.cardFold[gk]=(ST.cardFold[gk]!==true);save();renderWork();window.scrollTo(0,sy3)}
+ else if(a==='card-view'){ST.cardView=ST.cardView||{};var cvk=el.getAttribute('data-k'),cvv=el.getAttribute('data-v');ST.cardView[cvk]=cvv==='tag'?'tag':'module';save();var sy4=window.scrollY;renderWork();window.scrollTo(0,sy4);toast(cvv==='tag'?'已按自定义标签分组':'已按模块分组')}
+ else if(a==='tag-lib-sheet'){tagLibSheet()}
+ else if(a==='tag-pick'){var ps=el.getAttribute('data-scope'),pid=el.getAttribute('data-id');UI.tagPick=UI.tagPick||{};UI.tagPick[ps]=UI.tagPick[ps]||[];var ix=UI.tagPick[ps].indexOf(pid);if(ix>=0)UI.tagPick[ps].splice(ix,1);else UI.tagPick[ps].push(pid);refreshTagPick(ps)}
+ else if(a==='tag-new'){var ns=el.getAttribute('data-scope'),nn2=prompt('新标签名（建好后会自动贴上）');if(nn2==null)return;nn2=String(nn2).trim();if(!nn2){toast('名字不能为空');return}var nt2=ensureTag(nn2);save();UI.tagPick=UI.tagPick||{};UI.tagPick[ns]=UI.tagPick[ns]||[];if(UI.tagPick[ns].indexOf(nt2.id)<0)UI.tagPick[ns].push(nt2.id);refreshTagPick(ns);toast('标签已建并贴上')} 
+ else if(a==='tag-create'){var tn=document.getElementById('tag-new-name').value.trim();if(!tn){toast('请填标签名');return}ensureTag(tn);save();tagLibSheet();toast('标签已建')}
+ else if(a==='tag-rename'){var rt=tagById(id);if(!rt)return;var nn=prompt('新标签名',rt.name);if(nn==null)return;nn=String(nn).trim();if(!nn){toast('名字不能为空');return}rt.name=nn;save();tagLibSheet();renderWork();toast('已改名')}
+ else if(a==='tag-color'){var ct=tagById(id);if(!ct)return;ct.color=el.getAttribute('data-c');save();tagLibSheet();renderWork();toast('颜色已更新')}
+ else if(a==='tag-del'){confirmBox('删除这个标签？已贴上的资料不会删，只是去掉这个标签',function(){ST.tagLib=tagLib().filter(function(t){return t.id!==id});ST.materials.forEach(function(m){m.tags=(m.tags||[]).filter(function(x){return x!==id})});ST.courses.forEach(function(c){c.tags=(c.tags||[]).filter(function(x){return x!==id})});save();tagLibSheet();renderWork();toast('标签已删')})}
  else if(a==='fold-all-groups'){
   var sc=el.getAttribute('data-scope'),pre=sc==='mistake'?'m:':'n:';
   var keys=Object.keys(UI.foldGroups).filter(function(k){return k.indexOf(pre)===0||(sc==='mistake'&&(k.indexOf('m2:')===0||k.indexOf('m3:')===0))||(sc==='note'&&(k.indexOf('n2:')===0||k.indexOf('n3:')===0))});
