@@ -697,16 +697,19 @@ function flashNoteHubHTML(kind,list,t2){
 }
 
 function fmtMin(m){return pad(Math.floor(m/60))+':'+pad(m%60)}
+function fmtSpan(m){m=Math.max(1,Math.round(m));return m>=60?(Math.floor(m/60)+' 小时'+(m%60?' '+pad(m%60)+' 分钟':'')):(m+' 分钟')}
 function minOf(s){var p=String(s||'0:0').split(':');return (parseInt(p[0],10)||0)*60+(parseInt(p[1],10)||0)}
 function defaultSchedule(){return {fixed:[{id:'f1',label:'睡觉',start:'00:00',end:'07:00'},{id:'f2',label:'起床洗漱',start:'07:00',end:'07:30'},{id:'f3',label:'早饭',start:'07:30',end:'08:00'},{id:'f4',label:'午饭午休',start:'12:00',end:'13:30'},{id:'f5',label:'晚饭休息',start:'18:00',end:'19:30'},{id:'f6',label:'睡觉',start:'23:00',end:'24:00'}]}}
 function defaultPrefs(){return {morning:['focus','memory','light'],afternoon:['focus'],evening:['light','course']}}
 function slotOf(min){return min<720?'morning':min<1080?'afternoon':'evening'}
 function typeOfTask(label,module){
- if(/限时训练|套卷|数量|资料分析/.test(label))return 'focus';
- if(/成语|常识|公式|知识点/.test(label))return 'memory';
- if(/网课|第\d+讲/.test(label))return 'course';
+ var s=String(module||''),lb=String(label||'');
+ if(s==='网课进度'||/网课|第\d+讲/.test(lb))return 'course';
+ if(s==='到期闪卡'||s==='到期知识点'||s==='背诵计划'||/成语|常识|公式|知识点|背诵/.test(lb))return 'memory';
+ if(/限时训练|套卷|数量|资料分析|申论/.test(lb))return 'focus';
  return 'light';
 }
+function typeName(t){return t==='focus'?'高专注':t==='memory'?'背诵积累':t==='course'?'网课':'轻任务'}
 function planData(){var t=today();ST.dayPlan=ST.dayPlan||{};ST.dayPlan[t]=ST.dayPlan[t]||{est:{},assign:{},removed:{},custom:[],actual:{}};return ST.dayPlan[t]}
 function activeSchemes(){var wd=weekday(today());return (ST.scheduleSchemes||[]).filter(function(x){return x.enabled!==false&&(!x.days||!x.days.length||x.days.indexOf(wd)>=0)})}
 function activeScheme(){var a=activeSchemes();return a[0]||(ST.scheduleSchemes||[])[0]||null}
@@ -1296,7 +1299,7 @@ function planResync(){
 }
 function collectTasks(){
  var t=today(),pd=planData(),tasks=[];
- function push(key,label,est,source){if(pd.removed[key])return;tasks.push({key:key,label:label,est:pd.est[key]||est,type:typeOfTask(label),source:source||''})}
+ function push(key,label,est,source){if(pd.removed[key])return;tasks.push({key:key,label:label,est:pd.est[key]||est,type:typeOfTask(label,source),source:source||''})}
  dueMistakes().forEach(function(x){push('r'+x.m.id,(x.m.module||'错题')+' · 闪卡',5,'到期闪卡')});
  noteQueue().list.forEach(function(x){push('n'+x.n.id,x.n.term+' · 知识点',3,'到期知识点')});
  ST.habits.filter(function(h){return habitDueOn(h,t)}).forEach(function(x){push('h'+x.id,x.text,10,'固定习惯')});
@@ -1396,7 +1399,7 @@ function saveScheduleInputs(){
 function saveSchedule(){saveScheduleInputs();setEditFixed(editFixed());save();hideSheet();toast('固定时间已保存');go('work')}
 function prefsSheet(){
  var p=ST.prefs||defaultPrefs(),types=[['focus','高专注'],['memory','背诵积累'],['light','轻任务'],['course','网课']];
- var h='<h2>时段偏好</h2><div class="note">系统会优先把某类任务放到你勾选的时段。</div>';
+ var h='<h2>时段偏好</h2><div class="note" style="line-height:1.8;">系统优先把某类任务放到勾选时段；放不下时仍会排到其他时段（想彻底不排，在「今日任务」里点「不安排」）。<br><br>类型由任务自动判定：<br><b>高专注</b>＝套卷 / 限时训练 / 数量 / 资料分析 / 申论<br><b>背诵积累</b>＝闪卡 / 知识点 / 背诵计划 / 常识 / 公式<br><b>网课</b>＝网课进度 / 第 N 讲<br><b>轻任务</b>＝其余（临时清单、固定习惯等）</div>';
  [['morning','早上 8:00–12:00'],['afternoon','下午 12:00–18:00'],['evening','晚上 18:00–24:00']].forEach(function(sl){
   h+='<div style="margin-top:12px;"><div class="small muted" style="margin-bottom:6px;">'+sl[1]+'</div><div class="chips">'+types.map(function(ty){return '<button class="chip '+((p[sl[0]]||[]).indexOf(ty[0])>=0?'on':'')+'" data-act="toggle-pref" data-slot="'+sl[0]+'" data-v="'+ty[0]+'">'+ty[1]+'</button>'}).join('')+'</div></div>';
  });
@@ -1659,18 +1662,18 @@ function renderWork(){
   if(r.fixedId){
    var fon=!!fdone[r.fixedId],fc=r.study?'#0F6E56':'#B0B4B2';
    parts.arrange+='<div style="display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-top:.5px solid #EFEFE9;">'+
-    '<span class="tiny muted" style="width:44px;flex:none;">'+fmtMin(r.start)+'</span>'+
+    '<span class="tiny muted" style="width:26px;flex:none;text-align:right;">'+pad(Math.floor(r.start/60))+'</span>'+
     '<div style="flex:1;border-left:2px solid '+fc+';padding-left:9px;min-width:0;">'+
      '<div style="display:flex;justify-content:space-between;gap:6px;align-items:center;">'+
       (r.study?'<span class="check '+(fon?'on':'')+'" data-act="fixed-done" data-id="'+esc(r.fixedId)+'" title="打卡这段学习">'+(fon?'✓':'')+'</span>':'<span style="width:18px;flex:none;"></span>')+
       '<span class="grow" style="font-size:12px;'+(fon&&r.study?'color:var(--muted)':'')+'">'+esc(r.label)+'</span>'+
       '<span class="pill '+(r.study?'teal':'gray')+'">'+(r.study?'可打卡':'固定')+'</span>'+
-     '</div><div class="tiny muted">'+fmtMin(r.start)+' – '+fmtMin(r.end)+' · '+r.est+' 分钟'+(r.hint?' · '+esc(r.hint):'')+'</div>'+
+     '</div><div class="tiny muted">'+fmtSpan(r.est)+(r.hint?' · '+esc(r.hint):'')+'</div>'+
     '</div></div>';
    return;
   }
   var dn=isDone(t2,r.key),act=pd2.actual&&pd2.actual[r.key],color=r.type==='focus'?'#0F6E56':r.type==='memory'?'#185FA5':r.type==='course'?'#854F0B':'#5F5E5A';
-  parts.arrange+='<div style="display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-top:.5px solid #EFEFE9;"><span class="tiny muted" style="width:44px;flex:none;">'+fmtMin(r.start)+'</span><div style="flex:1;border-left:2px solid '+color+';padding-left:9px;min-width:0;"><div style="display:flex;justify-content:space-between;gap:6px;align-items:center;"><span class="check '+(dn?'on':'')+'" data-act="plan-done" data-key="'+esc(r.key)+'">'+(dn?'✓':'')+'</span><span class="grow" style="font-size:12px;'+(dn?' text-decoration:line-through;color:var(--muted)':'')+'">'+esc(r.label)+'</span><button class="toggle" data-act="'+(r.source==='背诵计划'?'go-recite':'plan-edit')+'" data-key="'+esc(r.key)+'">'+(r.source==='背诵计划'?'去背':'编辑')+'</button></div><div class="tiny muted">'+fmtMin(r.start)+' – '+fmtMin(r.end)+' · '+r.est+' 分钟'+(r.source?' · 来自'+esc(r.source):'')+(act!=null?' · 实际 '+act+' 分钟':'')+'</div></div></div>';
+  parts.arrange+='<div style="display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-top:.5px solid #EFEFE9;"><span class="tiny muted" style="width:26px;flex:none;text-align:right;">'+pad(Math.floor(r.start/60))+'</span><div style="flex:1;border-left:2px solid '+color+';padding-left:9px;min-width:0;"><div style="display:flex;justify-content:space-between;gap:6px;align-items:center;"><span class="check '+(dn?'on':'')+'" data-act="plan-done" data-key="'+esc(r.key)+'">'+(dn?'✓':'')+'</span><span class="grow" style="font-size:12px;'+(dn?' text-decoration:line-through;color:var(--muted)':'')+'">'+esc(r.label)+'</span><button class="toggle" data-act="'+(r.source==='背诵计划'?'go-recite':'plan-edit')+'" data-key="'+esc(r.key)+'">'+(r.source==='背诵计划'?'去背':'编辑')+'</button></div><div class="tiny muted">'+fmtSpan(r.est)+' · '+typeName(r.type)+(r.source?' · 来自'+esc(r.source):'')+(act!=null?' · 实际 '+act+' 分钟':'')+'</div></div></div>';
  });
  if(!rows.length)parts.arrange+='<div class="tiny muted">今天没有可排的任务</div>';
  if(plan.overflow.length)parts.arrange+='<div class="note" style="margin-top:8px;">还有 '+plan.overflow.length+' 项排不下，已顺延到明天</div>';
