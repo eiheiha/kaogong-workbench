@@ -1592,7 +1592,15 @@ function buildPlan(){
  if(cur)free.push(cur);
  free.forEach(function(b){b.used=b.start});
  var assigned=[],overflow=[],prefs=ST.prefs||defaultPrefs();
- tasks.forEach(function(task){var c=task.custom;if(c){var ci=0;for(var i=0;i<free.length;i++){if(c.start>=free[i].start)ci=i}var cb=free[ci],cs=Math.max(cb.start,Math.min(c.start,cb.end-task.est));assigned.push({task:task,block:ci,start:cs,end:cs+task.est});cb.used=Math.max(cb.used,cs+task.est)}});
+ tasks.forEach(function(task){
+  var c=task.custom;if(!c)return;
+  /* 固定时段占满全天时 free 为空，跳过定时任务的排程，不能取 free[0].start 让整个工作台崩掉 */
+  if(!free.length)return;
+  var ci=0;for(var i=0;i<free.length;i++){if(c.start>=free[i].start)ci=i}
+  var cb=free[ci];if(!cb)return;
+  var cs=Math.max(cb.start,Math.min(c.start,cb.end-task.est));
+  assigned.push({task:task,block:ci,start:cs,end:cs+task.est});cb.used=Math.max(cb.used,cs+task.est)
+ });
  function place(list,onlyPref){
   list.forEach(function(task){
    if(assigned.some(function(a){return a.task.key===task.key}))return;
@@ -2180,7 +2188,10 @@ function renderWork(){
  try{renderWorkInner();return}catch(err){err1=err;console.error('[renderWork]',err)}
  try{normalize();renderWorkInner();return}catch(err){err2=err;console.error('[renderWork after normalize]',err)}
  var pw=document.getElementById('page-work'),err=err2||err1;
- if(pw&&!pw.innerHTML.trim())pw.innerHTML='<div class="card" style="margin-top:10px"><h2>工作台暂时没能加载</h2><div class="tiny muted" style="margin:8px 0;">数据里有异常格式，已保护其他功能不受影响。可以先点下面按钮重试。</div><button class="btn primary" data-act="reroll-plan">重新渲染</button><div class="tiny muted" style="margin-top:10px;word-break:break-all;">'+esc(String(err&&(err.message||err)))+'</div></div>';
+ if(pw&&!pw.innerHTML.trim()){
+  var msg=String(err&&(err.message||err)),stk=String(err&&err.stack||'').split('\n').slice(1,4).map(function(s){return s.trim()}).join(' / ');
+  pw.innerHTML='<div class="card" style="margin-top:10px"><h2>工作台暂时没能加载</h2><div class="tiny muted" style="margin:8px 0;">数据里有异常格式，已保护其他功能不受影响。可以先点下面按钮重试。</div><button class="btn primary" data-act="reroll-plan">重新渲染</button><div class="tiny muted" style="margin-top:10px;word-break:break-all;">'+esc(msg)+(stk?'<br>'+esc(stk):'')+'</div></div>';
+ }
 }
 function renderWorkInner(){
  var t=today(),d=new Date(),wk=['日','一','二','三','四','五','六'][d.getDay()];
