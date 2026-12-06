@@ -432,8 +432,12 @@ function buildPlanPrompt(){
  else rps.forEach(function(p){var c=recitePlanCapacity(p);lines.push('- '+schemeDaysText(p)+' '+p.start+'-'+p.end+'：背'+(p.kind==='mistake'?'错题':'知识点')+' '+c.cap+' 项（这段会推送给我背诵，空出来）')});
  lines.push('=== 目标考试 ===');
  lines.push(ST.studyPlan?(ST.studyPlan.exam+' · 目标 '+ST.studyPlan.target):'未设置（按 '+target+' 估计）');
- lines.push('=== 网课进度（下次从第几讲）===');
- (ST.courses||[]).forEach(function(c,i){lines.push('- [c'+(i+1)+' id='+c.id+'] '+c.name+(c.teacher?'（'+c.teacher+'）':'')+'：共 '+(c.totalLessons||0)+' 讲，已看 '+((c.covered||[]).length)+' 讲，下次第 '+(c.mainNext||1)+' 讲，单讲 '+(c.minPerLesson||45)+' 分')});
+ lines.push('=== 网课进度（下次从第几讲；讲次日期/标题是课表原文，可写进任务描述方便找课）===');
+ (ST.courses||[]).forEach(function(c,i){
+  var ls=(c.lessons||[]).filter(function(y){return num(y.no)>0}).slice(0,40);
+  var detail=ls.length?('；讲次：'+ls.map(function(y){return num(y.no)+'='+[String(y.date||'').trim(),String(y.name||'').trim()].filter(Boolean).join(' ')}).join('，')):'';
+  lines.push('- [c'+(i+1)+' id='+c.id+'] '+c.name+(c.teacher?'（'+c.teacher+'）':'')+'：共 '+(c.totalLessons||0)+' 讲，已看 '+((c.covered||[]).length)+' 讲，下次第 '+(c.mainNext||1)+' 讲，单讲 '+(c.minPerLesson||45)+' 分'+detail);
+ });
  lines.push('=== 资料库专题（未搞定的）===');
  (ST.materials||[]).forEach(function(m,i){
   var un=(m.topics||[]).filter(function(x){return x.status!=='已搞定'});
@@ -508,6 +512,14 @@ function taskDedupeKey(x){
  if(r&&r.type)return d+'|'+[r.type,String(r.id||''),String(r.lesson||''),String(r.topicId||'')].join('|');
  return d+'|'+String((x&&x.text)||'').replace(/\s+/g,'').trim();
 }
+/* 课表上的讲次日期 + 讲次标题，一并带进任务文案，照着就能找到是哪一讲 */
+function lessonTag(c,lesson){
+ var ls=(c.lessons||[]).find(function(y){return num(y.no)===lesson});if(!ls)return '';
+ var d=String(ls.date||'').trim(),n=String(ls.name||'').trim();
+ n=n.replace(/^第\s*[0-9零一二三四五六七八九十百]+\s*讲[\s:：·、—-]*/,'');
+ var bits=[];if(d)bits.push(d);if(n)bits.push(n);
+ return bits.length?('（'+bits.join(' · ')+'）'):'';
+}
 /* 有 ref 的任务按当前课程/资料名和状态实时生成文案；课程删了就留旧文案 */
 function taskText(x){
  var s=String((x&&x.text)||''),r=x&&x.ref;
@@ -516,7 +528,7 @@ function taskText(x){
   var c=(ST.courses||[]).find(function(y){return y.id===r.id});if(!c)return s;
   var lesson=num(r.lesson)||0,done=(c.covered||[]).indexOf(lesson)>=0;
   var part=r.parts>1?('（'+(r.part||1)+'/'+r.parts+'）'):'';
-  return '网课 · '+(c.teacher?c.teacher+' · ':'')+c.name+' 第 '+lesson+' 讲 '+(num(x.est)||0)+' 分'+part+(done?' ✓已看':'');
+  return '网课 · '+(c.teacher?c.teacher+' · ':'')+c.name+' 第 '+lesson+' 讲'+lessonTag(c,lesson)+' '+(num(x.est)||0)+' 分'+part+(done?' ✓已看':'');
  }
  if(r.type==='material'){
   var m=(ST.materials||[]).find(function(y){return y.id===r.id});if(!m)return s;
