@@ -929,6 +929,20 @@ function subGroup(id,title,count,body,defFold){
  return '<div class="tgroup sub'+(folded?' fold':'')+'"><div class="tgh" data-act="task-group-fold" data-g="'+esc(id)+'"><span class="tgt">'+esc(title)+'</span><span class="tgn">'+esc(count)+'</span><span class="tga">▾</span></div><div class="tgb">'+(folded?'':body)+'</div></div>';
 }
 // 按模块字段分组，保持出现顺序
+/* 今日任务里的「闪卡 / 知识点」联动板块：不再逐条列内容（那些已在上方「今日安排」按时段推送），
+   只显示今日安排里该板块的推送时段、项数、完成数，点按钮跳回今日安排逐条打卡。打卡 key 沿用 r-/n-，不丢进度。 */
+function reciteLinkGroupHTML(kind,hubAt,cnt,doneCnt,t2){
+ var isFlash=kind==='flash';
+ var title=isFlash?'闪卡':'知识点',icon=isFlash?'🃏':'📚',color=isFlash?'teal':'purple';
+ var at=hubAt<1440?fmtMin(hubAt):'—';
+ var body='';
+ if(!cnt)body='<div class="tiny muted" style="padding:4px 0;">今天没有到期的'+(isFlash?'错题':'知识点')+'推送</div>';
+ else{
+  body='<div class="tiny muted" style="padding:2px 0 6px;">今天到期 <b>'+cnt+'</b> '+(isFlash?'道':'条')+' · 已完成 <b>'+doneCnt+'</b> · 推送时段 '+at+' 起，逐条内容在上方「今日安排」。</div>';
+  body+='<button class="btn wide" data-act="work-jump" data-m="arrange">去今日安排逐条背 →</button>';
+ }
+ return taskGroup('link-'+kind,title,icon,color,at+' · '+cnt+(isFlash?'道':'条')+' · '+doneCnt+'✓',body,true);
+}
 function groupByMod(list,getMod){
  var m={},order=[];
  list.forEach(function(x){var k=String(getMod(x)||'').trim()||'未分模块';if(!m[k]){m[k]=[];order.push(k)}m[k].push(x)});
@@ -2334,30 +2348,12 @@ function renderWorkInner(){
  parts.milestone=milestoneCard();
  parts.metrics='<div class="grid3" style="margin-bottom:10px"><div class="metric"><div class="l">今日任务</div><div class="v">'+total+'</div></div><div class="metric"><div class="l">距最近考试</div><div class="v">'+(nc?dayDiff(t,nc.date):'—')+'</div></div><div class="metric"><div class="l">本周套卷</div><div class="v">'+weekPapers+'</div></div></div>';
  parts.tasks='<div class="card"><div class="head"><h2>今日任务</h2><span class="small muted">完成 '+(+doneN.toFixed(1))+' / '+total+'</span></div>';
- parts.tasks+='<div class="tiny muted" style="margin:-4px 0 8px;">点分组标题可收起 / 展开 · 默认打散背，可切回按模块</div>';
- parts.tasks+='<div class="chips" style="margin:-2px 0 8px"><button class="chip '+(UI.reciteView!=='module'?'on':'')+'" data-act="recite-view" data-v="mixed">打散背</button><button class="chip '+(UI.reciteView==='module'?'on':'')+'" data-act="recite-view" data-v="module">按模块</button></div>';
- // 分组1a：闪卡（两级：按模块细分 → 具体打卡），默认收起
- var flashBody='';
- if(!due.length)flashBody+='<div class="tiny muted" style="padding:4px 0;">今天没有到期的错题</div>';
- if(UI.reciteView==='module')groupByMod(due,function(x){return x.m.module}).forEach(function(g){
-  var inner='';
-  g.list.forEach(function(x){var dn=isDone(t,'r'+x.m.id),late=x.date<t;inner+='<button class="qa" data-act="open-flash" data-id="'+x.m.id+'" style="margin-bottom:6px"><span class="check '+(dn?'on':'')+'">'+(dn?'✓':'')+'</span><span class="grow"><span style="font-size:12px;'+(dn?' text-decoration:line-through;color:var(--muted)':'')+'">'+(x.m.qNo?'第'+esc(x.m.qNo)+'题':'错题')+'</span><span class="tiny muted" style="display:block">'+esc(x.m.sourceName||'')+' · '+cnDate(x.date)+' 到期</span></span><span class="pill '+(late?'amber':'teal')+'">'+(dn?'已完成':late?'逾期':'待复盘')+'</span></button>'});
-  flashBody+=subGroup('flash:'+g.name,g.name+'的闪卡',g.list.length+' 项',inner,true);
- });
- else due.forEach(function(x){var dn=isDone(t,'r'+x.m.id),late=x.date<t;flashBody+='<button class="qa" data-act="open-flash" data-id="'+x.m.id+'" style="margin-bottom:6px"><span class="check '+(dn?'on':'')+'">'+(dn?'✓':'')+'</span><span class="grow"><span style="font-size:12px;'+(dn?' text-decoration:line-through;color:var(--muted)':'')+'">['+esc(x.m.module||'未分模块')+'] '+(x.m.qNo?'第'+esc(x.m.qNo)+'题':'错题')+'</span><span class="tiny muted" style="display:block">'+esc(x.m.sourceName||'')+' · '+cnDate(x.date)+' 到期</span></span><span class="pill '+(late?'amber':'teal')+'">'+(dn?'已完成':late?'逾期':'待复盘')+'</span></button>'});
- if(fq.rest)flashBody+='<div class="tiny muted" style="padding:2px 0 4px;">另有 '+fq.rest+' 道到期顺延到明天（上限可在「我的」改）</div>';
- parts.tasks+=taskGroup('flash','闪卡','🃏','teal',due.length+' 项',flashBody,true);
- // 分组1b：知识点（两级：按模块细分 → 具体打卡），默认收起
- var knowBody='';
- if(!notes.length)knowBody+='<div class="tiny muted" style="padding:4px 0;">今天没有到期的知识点</div>';
- if(UI.reciteView==='module')groupByMod(notes,function(x){return x.n.module}).forEach(function(g){
-  var inner='';
-  g.list.forEach(function(x){var dn=isDone(t,'n'+x.n.id);inner+='<button class="qa" data-act="open-note-flash" data-id="'+x.n.id+'" style="margin-bottom:6px"><span class="check '+(dn?'on':'')+'">'+(dn?'✓':'')+'</span><span class="grow"><span style="font-size:12px;'+(dn?' text-decoration:line-through;color:var(--muted)':'')+'">'+esc(x.n.term)+'</span><span class="tiny muted" style="display:block">'+esc(x.n.meaning||'').slice(0,24)+'</span></span><span class="pill '+(dn?'gray':x.date<t?'amber':'teal')+'">'+(dn?'已完成':x.date<t?'逾期':'待复习')+'</span></button>'});
-  knowBody+=subGroup('note:'+g.name,g.name+'的知识点',g.list.length+' 项',inner,true);
- });
- else notes.forEach(function(x){var dn=isDone(t,'n'+x.n.id);knowBody+='<button class="qa" data-act="open-note-flash" data-id="'+x.n.id+'" style="margin-bottom:6px"><span class="check '+(dn?'on':'')+'">'+(dn?'✓':'')+'</span><span class="grow"><span style="font-size:12px;'+(dn?' text-decoration:line-through;color:var(--muted)':'')+'">['+esc(x.n.module||'未分模块')+'] '+esc(x.n.term)+'</span><span class="tiny muted" style="display:block">'+esc(x.n.meaning||'').slice(0,24)+'</span></span><span class="pill '+(dn?'gray':x.date<t?'amber':'teal')+'">'+(dn?'已完成':x.date<t?'逾期':'待复习')+'</span></button>'});
- if(nq.rest)knowBody+='<div class="tiny muted" style="padding:2px 0;">另有 '+nq.rest+' 条知识点到期，顺延到明天</div>';
- parts.tasks+=taskGroup('note','知识点','📚','purple',notes.length+' 项',knowBody,true);
+ parts.tasks+='<div class="tiny muted" style="margin:-4px 0 8px;">闪卡 / 知识点已按上方「今日安排」的时段推送，这里只做概览，点板块去安排里逐条背。</div>';
+ // 闪卡 / 知识点：联动今日安排的聚合节点，只显示时段+项数+完成数，不再逐条列内容
+ var flashDone=due.filter(function(x){return isDone(t,'r'+x.m.id)}).length;
+ var noteDone=notes.filter(function(x){return isDone(t,'n'+x.n.id)}).length;
+ parts.tasks+=reciteLinkGroupHTML('flash',flashHubAt,due.length,flashDone,t);
+ parts.tasks+=reciteLinkGroupHTML('note',noteHubAt,notes.length,noteDone,t);
  // 分组2：固定习惯
  var habitBody='';
  if(!habits.length)habitBody='<div class="tiny muted" style="padding:4px 0;">暂无，去下方「管理周期任务」添加</div>';
