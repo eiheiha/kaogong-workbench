@@ -203,7 +203,7 @@ function load(){
  }
  ST=blankData();ST.papers=[seedPaper()];normalize();save();
 }
-function normalize(){ST.tiers=ST.tiers||JSON.parse(JSON.stringify(TIER_DEF));ST.mistakes=ST.mistakes||[];ST.notes=ST.notes||[];ST.tasks=ST.tasks||[];ST.studyPlan=ST.studyPlan||null;ST.habits=ST.habits||[];ST.countdowns=ST.countdowns||[];ST.resources=ST.resources||[];ST.materials=ST.materials||[];ST.courses=ST.courses||[];ST.schedule=ST.schedule||defaultSchedule();ST.prefs=ST.prefs||defaultPrefs();ST.dayPlan=ST.dayPlan||{};ST.scheduleSchemes=ST.scheduleSchemes||[];ST.milestones=ST.milestones||[];ST.taskDone=ST.taskDone||{};ST.weekFocus=ST.weekFocus||{};ST.fixedDone=ST.fixedDone||{};ST.sbRecent=ST.sbRecent||[];
+function normalize(){ST.tiers=ST.tiers||JSON.parse(JSON.stringify(TIER_DEF));ST.mistakes=ST.mistakes||[];ST.notes=ST.notes||[];ST.tasks=ST.tasks||[];ST.studyPlan=ST.studyPlan||null;ST.habits=ST.habits||[];ST.countdowns=ST.countdowns||[];ST.resources=ST.resources||[];ST.materials=ST.materials||[];ST.courses=ST.courses||[];ST.schedule=ST.schedule||defaultSchedule();ST.prefs=ST.prefs||defaultPrefs();ST.dayPlan=ST.dayPlan||{};ST.scheduleSchemes=ST.scheduleSchemes||[];ST.milestones=ST.milestones||[];ST.taskDone=ST.taskDone||{};ST.weekFocus=ST.weekFocus||{};ST.fixedDone=ST.fixedDone||{};ST.sbRecent=ST.sbRecent||[];ST.typeColors=ST.typeColors||defaultTypeColors();
  if(!ST.scheduleSchemes.length)ST.scheduleSchemes.push({id:uid(),name:'默认方案',days:[],enabled:true,fixed:JSON.parse(JSON.stringify(ST.schedule.fixed||defaultSchedule().fixed))});
  ST.scheduleSchemes.forEach(function(sc){if(sc.enabled==null)sc.enabled=true;sc.days=sc.days||[];sc.fixed=sc.fixed||[]});
  ST.milestones.forEach(function(ms){ms.dailyLog=ms.dailyLog||{};if(ms.deadline&&ms.deadline<today()){ms.deadline=addDays(today(),7);var left=Math.max(0,(ms.total||0)-(ms.done||0));ms.daily=Math.max(1,Math.ceil(left/7))}});
@@ -710,6 +710,9 @@ function typeOfTask(label,module){
  return 'light';
 }
 function typeName(t){return t==='focus'?'高专注':t==='memory'?'背诵积累':t==='course'?'网课':'轻任务'}
+var COLOR_CHOICES=[['#C05746','砖红'],['#E08A3C','琥珀橙'],['#D4B23C','芥末黄'],['#5E9E5E','草绿'],['#2E86AB','湖蓝'],['#8B5FA8','薰衣草紫'],['#C77B9E','藕粉'],['#7C8C96','雾灰']];
+function defaultTypeColors(){return {focus:'#C05746',memory:'#2E86AB',course:'#8B5FA8',light:'#7C8C96',study:'#E08A3C'}}
+function typeColor(t){var c=ST.typeColors||defaultTypeColors();return c[t]||defaultTypeColors()[t]||'#5F5E5A'}
 function planData(){var t=today();ST.dayPlan=ST.dayPlan||{};ST.dayPlan[t]=ST.dayPlan[t]||{est:{},assign:{},removed:{},custom:[],actual:{}};return ST.dayPlan[t]}
 function activeSchemes(){var wd=weekday(today());return (ST.scheduleSchemes||[]).filter(function(x){return x.enabled!==false&&(!x.days||!x.days.length||x.days.indexOf(wd)>=0)})}
 function activeScheme(){var a=activeSchemes();return a[0]||(ST.scheduleSchemes||[])[0]||null}
@@ -1403,6 +1406,15 @@ function prefsSheet(){
  [['morning','早上 8:00–12:00'],['afternoon','下午 12:00–18:00'],['evening','晚上 18:00–24:00']].forEach(function(sl){
   h+='<div style="margin-top:12px;"><div class="small muted" style="margin-bottom:6px;">'+sl[1]+'</div><div class="chips">'+types.map(function(ty){return '<button class="chip '+((p[sl[0]]||[]).indexOf(ty[0])>=0?'on':'')+'" data-act="toggle-pref" data-slot="'+sl[0]+'" data-v="'+ty[0]+'">'+ty[1]+'</button>'}).join('')+'</div></div>';
  });
+ h+='<div class="divider"></div><div class="small muted" style="margin:10px 0 4px;">时间轴竖线颜色 · 同类事情同色，点色块更换</div>';
+ [['focus','高专注'],['memory','背诵积累'],['course','网课'],['light','轻任务'],['study','可打卡学习段']].forEach(function(k){
+  var cur=typeColor(k[0]);
+  h+='<div class="row" style="padding:5px 0;align-items:center;"><span class="small" style="width:80px;flex:none;">'+k[1]+'</span><span class="grow">'+
+   COLOR_CHOICES.map(function(c){
+    var on=String(cur).toLowerCase()===c[0].toLowerCase();
+    return '<button data-act="set-type-color" data-v="'+k[0]+'" data-c="'+c[0]+'" title="'+c[1]+'" style="width:20px;height:20px;padding:0;border-radius:50%;background:'+c[0]+';border:2px solid '+(on?'var(--text)':'transparent')+';margin-right:6px;cursor:pointer;vertical-align:middle;"></button>';
+   }).join('')+'</span></div>';
+ });
  h+='<button class="btn primary wide" data-act="save-prefs">保存偏好</button>';
  showSheet(h);
 }
@@ -1641,9 +1653,27 @@ function renderWork(){
  var t2=today(),pd2=planData(),fixed2=currentFixed(),fdone=fixedDoneMap(t2);
  var rows=[];
  plan.assigned.forEach(function(a){rows.push({start:a.start,end:a.end,label:a.task.label,key:a.task.key,est:a.task.est,type:a.task.type,source:a.task.source})});
- /* 固定时段不再单独折叠，和任务一起按时间轴排；跨午夜时段带配对标注 */
+ /* 跨午夜时段合并成一条：晚段(23:00-24:00 或结束小于开始)与同名凌晨段(00:00-xx)合成「23:00 – 次日 06:30」 */
+ var fixedRows=[],skipMate={},mateEnd={};
+ /* 第一遍先找出所有配对的凌晨段，避免遍历顺序导致凌晨段先被写入 */
  fixed2.forEach(function(f){
-  rows.push({start:minOf(f.start),end:minOf(f.end),label:f.label,est:Math.max(1,minOf(f.end)-minOf(f.start)),type:'fixed',source:'固定时段',fixedId:f.id,study:!!f.study,hint:crossNightHint(f,fixed2)});
+  var en=minOf(f.end),late=en>=1440||(en>0&&en<minOf(f.start));
+  if(!late)return;
+  var mate=fixed2.find(function(x){return x.id!==f.id&&x.label===f.label&&minOf(x.start)===0&&minOf(x.end)>0&&minOf(x.end)<1440});
+  if(mate){skipMate[mate.id]=1;mateEnd[f.id]=minOf(mate.end)}
+ });
+ fixed2.forEach(function(f){
+  if(skipMate[f.id])return;
+  var st=minOf(f.start),en=minOf(f.end),late=en>=1440||(en>0&&en<st);
+  if(late){
+   var endMin=mateEnd[f.id]!=null?mateEnd[f.id]:en;
+   fixedRows.push({startMin:st,label:f.label,endHint:fmtMin(endMin),est:Math.max(1,1440-st+endMin),study:!!f.study,id:f.id});
+   return;
+  }
+  fixedRows.push({startMin:st,label:f.label,endHint:'',est:Math.max(1,en-st),study:!!f.study,id:f.id});
+ });
+ fixedRows.forEach(function(f){
+  rows.push({start:f.startMin,end:f.startMin+f.est,label:f.label,est:f.est,type:'fixed',source:'固定时段',fixedId:f.id,study:f.study,hint:f.endHint});
  });
  rows.sort(function(x,y){return x.start-y.start});
  // 闪卡 / 知识点不再逐条铺在时间轴上，聚合成「总节点 → 模块 → 细分 → 逐道」的可展开树
@@ -1660,20 +1690,20 @@ function renderWork(){
    return;
   }
   if(r.fixedId){
-   var fon=!!fdone[r.fixedId],fc=r.study?'#0F6E56':'#B0B4B2';
+   var fon=!!fdone[r.fixedId],fc=r.study?typeColor('study'):typeColor('light');
    parts.arrange+='<div style="display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-top:.5px solid #EFEFE9;">'+
-    '<span class="tiny muted" style="width:26px;flex:none;text-align:right;">'+pad(Math.floor(r.start/60))+'</span>'+
-    '<div style="flex:1;border-left:2px solid '+fc+';padding-left:9px;min-width:0;">'+
+    '<span class="tiny muted" style="width:44px;flex:none;">'+fmtMin(r.start)+'</span>'+
+    '<div style="flex:1;border-left:3px solid '+fc+';padding-left:9px;min-width:0;">'+
      '<div style="display:flex;justify-content:space-between;gap:6px;align-items:center;">'+
       (r.study?'<span class="check '+(fon?'on':'')+'" data-act="fixed-done" data-id="'+esc(r.fixedId)+'" title="打卡这段学习">'+(fon?'✓':'')+'</span>':'<span style="width:18px;flex:none;"></span>')+
       '<span class="grow" style="font-size:12px;'+(fon&&r.study?'color:var(--muted)':'')+'">'+esc(r.label)+'</span>'+
       '<span class="pill '+(r.study?'teal':'gray')+'">'+(r.study?'可打卡':'固定')+'</span>'+
-     '</div><div class="tiny muted">'+fmtSpan(r.est)+(r.hint?' · '+esc(r.hint):'')+'</div>'+
+     '</div><div class="tiny muted">'+(r.hint?fmtMin(r.start)+' – 次日 '+r.hint:fmtMin(r.start)+' – '+fmtMin(r.end))+' · '+fmtSpan(r.est)+'</div>'+
     '</div></div>';
    return;
   }
-  var dn=isDone(t2,r.key),act=pd2.actual&&pd2.actual[r.key],color=r.type==='focus'?'#0F6E56':r.type==='memory'?'#185FA5':r.type==='course'?'#854F0B':'#5F5E5A';
-  parts.arrange+='<div style="display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-top:.5px solid #EFEFE9;"><span class="tiny muted" style="width:26px;flex:none;text-align:right;">'+pad(Math.floor(r.start/60))+'</span><div style="flex:1;border-left:2px solid '+color+';padding-left:9px;min-width:0;"><div style="display:flex;justify-content:space-between;gap:6px;align-items:center;"><span class="check '+(dn?'on':'')+'" data-act="plan-done" data-key="'+esc(r.key)+'">'+(dn?'✓':'')+'</span><span class="grow" style="font-size:12px;'+(dn?' text-decoration:line-through;color:var(--muted)':'')+'">'+esc(r.label)+'</span><button class="toggle" data-act="'+(r.source==='背诵计划'?'go-recite':'plan-edit')+'" data-key="'+esc(r.key)+'">'+(r.source==='背诵计划'?'去背':'编辑')+'</button></div><div class="tiny muted">'+fmtSpan(r.est)+' · '+typeName(r.type)+(r.source?' · 来自'+esc(r.source):'')+(act!=null?' · 实际 '+act+' 分钟':'')+'</div></div></div>';
+  var dn=isDone(t2,r.key),act=pd2.actual&&pd2.actual[r.key],color=typeColor(r.type);
+  parts.arrange+='<div style="display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-top:.5px solid #EFEFE9;"><span class="tiny muted" style="width:44px;flex:none;">'+fmtMin(r.start)+'</span><div style="flex:1;border-left:3px solid '+color+';padding-left:9px;min-width:0;"><div style="display:flex;justify-content:space-between;gap:6px;align-items:center;"><span class="check '+(dn?'on':'')+'" data-act="plan-done" data-key="'+esc(r.key)+'">'+(dn?'✓':'')+'</span><span class="grow" style="font-size:12px;'+(dn?' text-decoration:line-through;color:var(--muted)':'')+'">'+esc(r.label)+'</span><button class="toggle" data-act="'+(r.source==='背诵计划'?'go-recite':'plan-edit')+'" data-key="'+esc(r.key)+'">'+(r.source==='背诵计划'?'去背':'编辑')+'</button></div><div class="tiny muted">'+fmtMin(r.start)+' – '+fmtMin(r.end)+' · '+fmtSpan(r.est)+' · '+typeName(r.type)+(r.source?' · 来自'+esc(r.source):'')+(act!=null?' · 实际 '+fmtSpan(act):'')+'</div></div></div>';
  });
  if(!rows.length)parts.arrange+='<div class="tiny muted">今天没有可排的任务</div>';
  if(plan.overflow.length)parts.arrange+='<div class="note" style="margin-top:8px;">还有 '+plan.overflow.length+' 项排不下，已顺延到明天</div>';
@@ -2562,7 +2592,7 @@ function refreshExportPreview(){
   h+='<div class="tiny muted" style="margin-bottom:4px">预览前 '+Math.min(5,list.length)+' 题：</div>';
   list.slice(0,5).forEach(function(m,i){
    var rs=reasonsOf(m),r0=rs[0]||{};
-   h+='<div style="border-left:2px solid var(--teal);padding:4px 0 4px 8px;margin-bottom:5px;font-size:12px;line-height:1.5"><b>'+(i+1)+'. '+esc(m.module||'未分模块')+(m.subModule?' · '+esc(m.subModule):'')+(m.qNo?' 第'+esc(m.qNo)+'题':'')+'</b><div class="tiny muted">'+esc(sourceOfMistake(m))+(r0.reasonCode?' · '+esc(r0.reasonCode):'')+' · '+esc(masteryOf(m))+'</div><div class="tiny" style="color:var(--muted2)">'+esc(String(m.content||m.sourceDetail||'（图片题，见题目截图）').slice(0,44))+'</div></div>';
+   h+='<div style="border-left:3px solid var(--teal);padding:4px 0 4px 8px;margin-bottom:5px;font-size:12px;line-height:1.5"><b>'+(i+1)+'. '+esc(m.module||'未分模块')+(m.subModule?' · '+esc(m.subModule):'')+(m.qNo?' 第'+esc(m.qNo)+'题':'')+'</b><div class="tiny muted">'+esc(sourceOfMistake(m))+(r0.reasonCode?' · '+esc(r0.reasonCode):'')+' · '+esc(masteryOf(m))+'</div><div class="tiny" style="color:var(--muted2)">'+esc(String(m.content||m.sourceDetail||'（图片题，见题目截图）').slice(0,44))+'</div></div>';
   });
  }
  box.innerHTML=h;
@@ -3596,6 +3626,7 @@ else if(a==='schemes-sheet'){schemesSheet()}
  else if(a==='fixed-done'){toggleFixedDone(id)}
  else if(a==='prefs-sheet'){prefsSheet()}
  else if(a==='toggle-pref'){togglePref(el.getAttribute('data-slot'),v)}
+ else if(a==='set-type-color'){ST.typeColors=ST.typeColors||defaultTypeColors();ST.typeColors[el.getAttribute('data-v')]=el.getAttribute('data-c');save();prefsSheet();renderWork();toast('竖线颜色已更新')}
  else if(a==='save-prefs'){ST.prefs=ST.prefs||defaultPrefs();save();hideSheet();toast('偏好已保存');renderWork()}
  else if(a==='fixed-ai-sheet'){fixedAiSheet()}
  else if(a==='fixed-ai-copy-prompt'){
