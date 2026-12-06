@@ -153,7 +153,8 @@ function load(){
  ST=blankData();ST.papers=[seedPaper()];normalize();save();
 }
 function normalize(){ST.tiers=ST.tiers||JSON.parse(JSON.stringify(TIER_DEF));ST.mistakes=ST.mistakes||[];ST.notes=ST.notes||[];ST.tasks=ST.tasks||[];ST.studyPlan=ST.studyPlan||null;ST.habits=ST.habits||[];ST.countdowns=ST.countdowns||[];ST.resources=ST.resources||[];ST.materials=ST.materials||[];ST.courses=ST.courses||[];ST.schedule=ST.schedule||defaultSchedule();ST.prefs=ST.prefs||defaultPrefs();ST.dayPlan=ST.dayPlan||{};ST.scheduleSchemes=ST.scheduleSchemes||[];ST.milestones=ST.milestones||[];ST.taskDone=ST.taskDone||{};ST.weekFocus=ST.weekFocus||{};ST.fixedDone=ST.fixedDone||{};
- if(!ST.scheduleSchemes.length)ST.scheduleSchemes.push({id:uid(),name:'默认方案',days:[],fixed:JSON.parse(JSON.stringify(ST.schedule.fixed||defaultSchedule().fixed))});
+ if(!ST.scheduleSchemes.length)ST.scheduleSchemes.push({id:uid(),name:'默认方案',days:[],enabled:true,fixed:JSON.parse(JSON.stringify(ST.schedule.fixed||defaultSchedule().fixed))});
+ ST.scheduleSchemes.forEach(function(sc){if(sc.enabled==null)sc.enabled=true;sc.days=sc.days||[];sc.fixed=sc.fixed||[]});
  ST.milestones.forEach(function(ms){ms.dailyLog=ms.dailyLog||{};if(ms.deadline&&ms.deadline<today()){ms.deadline=addDays(today(),7);var left=Math.max(0,(ms.total||0)-(ms.done||0));ms.daily=Math.max(1,Math.ceil(left/7))}});
  ST.mistakes.forEach(function(m){m.answerImgId=m.answerImgId||'';m.review5=m.review5||{}});ST.courses.forEach(function(c){if(c.teacher==null)c.teacher='';if(c.minPerLesson==null)c.minPerLesson=45});ST.settings=ST.settings||{target:70,dailyLimit:5,noteLimit:3};if(ST.settings.dailyLimit==null)ST.settings.dailyLimit=5;if(ST.settings.noteLimit==null)ST.settings.noteLimit=3;ST.notes.forEach(function(n){if(!n.srs)n.srs={due:n.due||today(),interval:0,reps:0,lapses:0};if(!n.srs.due)n.srs.due=n.due||today();n.links=n.links||[];n.rounds=n.rounds||[]});ST.tier=ST.tier||'70';ST.mistakes.forEach(function(m){if(!m.srs)m.srs={due:m.due||m.baseDate||today(),interval:0,reps:0,lapses:0};if(!m.srs.due)m.srs.due=m.due||m.baseDate||today();if(m.answer==null)m.answer=m.reasonDetail||'';m.rounds=m.rounds||[];if(!Array.isArray(m.reasons))m.reasons=(m.category||m.reasonCode||m.reasonDetail||m.fixMethod||m.concrete)?[{category:m.category||'',reasonCode:m.reasonCode||'',reasonDetail:m.reasonDetail||'',fixMethod:m.fixMethod||'',concrete:m.concrete||''}]:[]});
  if(!ST.seededMaterial){var names=['引言（P001）','第一章 基期（P003）','第二章 现期（P037）','第三章 增长量（P072）','第四章 一般增长率（P110）','第五章 间隔增长率、年均增长率（P149）','第六章 乘积增长率、混合增长率（P185）','第七章 比重（P222）','第八章 平均数（P274）','第九章 倍数（P315）','第十章 切入点与易错点（P355）'];ST.materials.push({id:uid(),name:'资料分析专项',topics:names.map(function(x){return {id:uid(),name:x,status:'未开始'}}),lastNote:'',createdAt:Date.now()});ST.seededMaterial=true}
@@ -257,33 +258,35 @@ var PROMPT_MATERIALS=[
  '（在这里粘贴）'
 ].join('\n');
 var PROMPT_COURSES=[
- '请按下面的 JSON 格式，把我的网课学习进度整理成可打卡的课程清单。',
+ '请按下面的 JSON 格式，把我的网课课表/学习进度整理成可打卡的课程清单。',
  '只输出 JSON，不要解释。',
  '',
  '格式：',
  '{',
  '  "type": "kaogong-courses",',
- '  "version": 1,',
+ '  "version": 2,',
  '  "courses": [',
  '    {',
  '      "name": "课程名称（必填，如：超格判断推理系统课）",',
  '      "teacher": "老师（可选，如：超格-老于）",',
  '      "totalLessons": 30,',
+ '      "minPerLesson": 45,',
  '      "covered": [1,2,3,5],',
- '      "mainNext": 6,',
- '      "minPerLesson": 45',
+ '      "lessons": [',
+ '        {"no":1,"date":"5月11日","name":"资料速算技巧加减乘"},',
+ '        {"no":2,"date":"5月12日","name":"判断推理入门"}',
+ '      ]',
  '    }',
  '  ]',
  '}',
  '',
  '要求：',
- '1. name、totalLessons 必须有；covered 是我已经学过/打卡过的讲次编号数组，mainNext 是主线下次从第几讲开始。',
- '2. 跳着看的讲次也要列进 covered；没学过的不要列。',
- '3. mainNext 填主线应接着看的讲次；minPerLesson 是单讲分钟数，不确定填 45。',
- '4. 每门课分开列；没给全的字段按上面规则推断，实在没有就留空或 0。',
- '5. 一次最多 20 门课。',
+ '1. name、totalLessons、minPerLesson 必须有。totalLessons 按课表实际讲数填；minPerLesson 是单讲时长（分钟），从课表推断，常见 40-50 分钟，看不出来就填 45。',
+ '2. lessons 尽量逐讲列出：no 是第几讲，date 是课表上的日期（如「5月11日」，没有就留空），name 是课表上的讲次标题，原样保留不要改写。',
+ '3. covered 是我已经学过/打卡过的讲次编号数组，跳着看的也要列进去，没学过的不要列；不要输出「主线下次从第几讲」，我会根据 covered 自己算。',
+ '4. 每门课分开列；一次最多 20 门课。',
  '',
- '我的网课进度：',
+ '我的网课课表 / 进度：',
  '（在这里粘贴）'
 ].join('\n');
 function buildPlanPrompt(){
@@ -653,9 +656,28 @@ function typeOfTask(label,module){
  return 'light';
 }
 function planData(){var t=today();ST.dayPlan=ST.dayPlan||{};ST.dayPlan[t]=ST.dayPlan[t]||{est:{},assign:{},removed:{},custom:[],actual:{}};return ST.dayPlan[t]}
-function activeScheme(){var wd=weekday(today()),found=ST.scheduleSchemes.find(function(x){return (x.days||[]).indexOf(wd)>=0});if(found)return found;return ST.scheduleSchemes.find(function(x){return !(x.days&&x.days.length)})||ST.scheduleSchemes[0]}
-function currentFixed(){var sc=activeScheme();return sc&&sc.fixed?sc.fixed:(ST.schedule&&ST.schedule.fixed)||defaultSchedule().fixed}
+function activeSchemes(){var wd=weekday(today());return (ST.scheduleSchemes||[]).filter(function(x){return x.enabled!==false&&(!x.days||!x.days.length||x.days.indexOf(wd)>=0)})}
+function activeScheme(){var a=activeSchemes();return a[0]||(ST.scheduleSchemes||[])[0]||null}
+function fixedOverlap(a,b){return minOf(a.start)<minOf(b.end)&&minOf(b.start)<minOf(a.end)}
+/* 今日实际生效的固定时间：所有已启用且周几匹配的方案叠加；同一时段冲突时列表靠上的方案优先 */
+function currentFixed(){
+ var act=activeSchemes();
+ if(!act.length)return (ST.scheduleSchemes||[]).length?[]:((ST.schedule&&ST.schedule.fixed)||defaultSchedule().fixed);
+ var out=[];
+ act.forEach(function(sc){(sc.fixed||[]).forEach(function(f){
+  if(!f||!f.start||!f.end)return;
+  if(out.some(function(g){return fixedOverlap(f,g)}))return;
+  out.push(f);
+ })});
+ out.sort(function(a,b){return minOf(a.start)-minOf(b.start)});
+ return out;
+}
 function setFixed(arr){var sc=activeScheme();if(sc)sc.fixed=arr;ST.schedule.fixed=arr}
+/* 编辑面板正在改的那套方案（与今日叠加结果分开，避免改到别的方案） */
+function editScheme(){var all=ST.scheduleSchemes||[],sc=all.find(function(x){return x.id===UI.fixedScheme});return sc||all[0]||null}
+function editFixed(){var sc=editScheme();return sc&&sc.fixed?sc.fixed:((ST.schedule&&ST.schedule.fixed)||defaultSchedule().fixed)}
+function setEditFixed(arr){var sc=editScheme();if(sc)sc.fixed=arr;ST.schedule.fixed=arr}
+function reIdFixed(arr){return (arr||[]).map(function(f){var o=JSON.parse(JSON.stringify(f));o.id=uid();return o})}
 function fixedDoneMap(d){ST.fixedDone=ST.fixedDone||{};ST.fixedDone[d]=ST.fixedDone[d]||{};return ST.fixedDone[d]}
 function toggleFixedDone(id){var m=fixedDoneMap(today());if(m[id])delete m[id];else m[id]=true;save();renderWork();toast(m[id]?'已打卡这段学习':'已取消打卡')}
 var PLAN_BANDS=[
@@ -1249,10 +1271,20 @@ function buildPlan(){
  return {free:free,assigned:assigned,overflow:overflow};
 }
 function schemesSheet(){
- var h='<h2>固定时间方案</h2><div class="note" style="margin-bottom:10px;">每套方案可勾选周几；没勾选的日子使用「默认方案」。</div>';
- ST.scheduleSchemes.forEach(function(sc){
-  var act=activeScheme(),using=act&&act.id===sc.id;
-  h+='<button class="qa" data-act="edit-scheme" data-id="'+sc.id+'"><span class="grow"><span style="font-size:13px;">'+esc(sc.name)+(using?' · 使用中':'')+'</span><span class="tiny muted" style="display:block;">'+((sc.days&&sc.days.length)?sc.days.map(function(d){return '周'+['一','二','三','四','五','六','日'][d-1]}).join(' '):'默认：未覆盖的日子')+' · '+((sc.fixed||[]).length)+' 段</span></span></button>';
+ var act=activeSchemes();
+ var h='<h2>固定时间方案</h2><div class="note" style="margin-bottom:10px;">勾选启用哪些方案；每套可指定周几（不选=每天都生效）。多套会叠加，同一时段冲突时列表靠上的优先；没勾选的方案只保存、不使用。</div>';
+ if(!ST.scheduleSchemes.length)h+='<div class="empty" style="padding:12px">还没有方案</div>';
+ ST.scheduleSchemes.forEach(function(sc,i){
+  var on=sc.enabled!==false,using=act.some(function(x){return x.id===sc.id});
+  h+='<div class="qa" style="align-items:center;">'+
+   '<span class="check '+(on?'on':'')+'" data-act="scheme-enable" data-id="'+sc.id+'">'+(on?'✓':'')+'</span>'+
+   '<button class="toggle grow" data-act="edit-scheme" data-id="'+sc.id+'" style="text-align:left;">'+
+    '<span style="font-size:13px;font-weight:600;">'+esc(sc.name)+(using?' <span class="pill teal">今天在用</span>':'')+'</span>'+
+    '<span class="tiny muted" style="display:block;">'+((sc.days&&sc.days.length)?sc.days.slice().sort().map(function(d){return '周'+['一','二','三','四','五','六','日'][d-1]}).join(' '):'每天')+' · '+((sc.fixed||[]).length)+' 段'+(on?'':' · 未启用')+'</span>'+
+   '</button>'+
+   '<button class="btn sm" data-act="scheme-move" data-id="'+sc.id+'" data-v="-1"'+(i===0?' disabled':'')+'>↑</button>'+
+   '<button class="btn sm" data-act="scheme-move" data-id="'+sc.id+'" data-v="1"'+(i===ST.scheduleSchemes.length-1?' disabled':'')+'>↓</button>'+
+  '</div>';
  });
  h+='<button class="btn primary wide" data-act="add-scheme">+ 新建方案</button>';
  showSheet(h);
@@ -1266,26 +1298,31 @@ function schemeEditSheet(id){
  flushSchemeName(id); // 重绘前先把输入框里改动过的名字写回，避免被冲掉
  var days=['一','二','三','四','五','六','日'];
  var h='<h2>'+esc(sc.name)+'</h2><div class="field"><label>方案名称</label><input id="sc-name" value="'+esc(sc.name)+'"></div>';
- h+='<div class="field"><label>适用周几（可多选）</label><div class="days">'+days.map(function(d,i){var v=i+1;return '<button class="daychip '+((sc.days||[]).indexOf(v)>=0?'on':'')+'" data-act="scheme-day" data-id="'+id+'" data-v="'+v+'">'+d+'</button>'}).join('')+'</div></div>';
+ h+='<button class="chip '+(sc.enabled!==false?'on':'')+'" data-act="scheme-enable" data-id="'+id+'" style="margin:10px 0">'+(sc.enabled!==false?'✓ 已启用 · 会参与今日安排':'未启用 · 只保存不使用')+'</button>';
+ h+='<div class="field"><label>适用周几（可多选，不选=每天）</label><div class="days">'+days.map(function(d,i){var v=i+1;return '<button class="daychip '+((sc.days||[]).indexOf(v)>=0?'on':'')+'" data-act="scheme-day" data-id="'+id+'" data-v="'+v+'">'+d+'</button>'}).join('')+'</div></div>';
  h+='<button class="btn wide" data-act="scheme-copy" data-id="'+id+'">复制当前固定时间到这套方案</button><button class="btn primary wide" data-act="scheme-save" data-id="'+id+'">保存方案</button>';
  if(sc.days&&sc.days.length)h+='<button class="btn danger wide" data-act="del-scheme" data-id="'+id+'">删除这套方案</button>';
  showSheet(h);
  var inp=document.getElementById('sc-name');if(inp)inp.addEventListener('change',function(){flushSchemeName(id)});
 }
 function scheduleSheet(){
- var f=currentFixed();
- var ac=activeScheme();var h='<h2>编辑固定时间</h2><div class="note">当前方案：<b>'+esc(ac?ac.name:'默认')+'</b> · 默认这些时段不排学习任务；想让某段自己学了打卡，就打开「计入学习」。</div><button class="btn wide" data-act="schemes-sheet" style="margin-bottom:10px;">管理方案（按周几）</button>';
+ var f=editFixed(),all=ST.scheduleSchemes||[],cur=editScheme();
+ var h='<h2>编辑固定时间</h2><div class="note">正在改：<b>'+esc(cur?cur.name:'默认')+'</b> · 这里只改这一套，不会动别的方案。今日安排会叠加所有「已启用 + 周几匹配」的方案，同一时段冲突时方案列表靠上的优先。默认时段不排任务；想让某段自己学了打卡，就打开「计入学习」。</div>';
+ if(all.length>1){
+  h+='<div class="small muted" style="margin-bottom:6px;">切换要编辑的方案</div><div class="chips" style="margin-bottom:10px;">'+all.map(function(sc){return '<button class="chip '+((cur&&sc.id===cur.id)?'on':'')+'" data-act="fixed-edit-scheme" data-id="'+sc.id+'">'+esc(sc.name)+(sc.enabled===false?' ·未启用':'')+'</button>'}).join('')+'</div>';
+ }
+ h+='<button class="btn wide" data-act="schemes-sheet" style="margin-bottom:10px;">管理方案（勾选启用 / 周几 / 优先级）</button>';
  f.forEach(function(x,i){h+='<div class="grid3" style="gap:6px;margin-top:10px;align-items:end;"><div class="field" style="margin:0;"><label>事项</label><input id="fx-l-'+i+'" value="'+esc(x.label)+'"></div><div class="field" style="margin:0;"><label>开始</label><input id="fx-s-'+i+'" type="time" value="'+esc(x.start)+'"></div><div class="field" style="margin:0;"><label>结束</label><input id="fx-e-'+i+'" type="time" value="'+esc(x.end)+'"></div></div><button class="chip '+(x.study?'on':'')+'" data-act="toggle-fixed-study" data-i="'+i+'" style="margin:6px 0 2px">'+(x.study?'✓ 计入学习 · 可打卡':'计入学习（打卡）')+'</button><button class="toggle" data-act="del-fixed" data-i="'+i+'">删除这段</button>'});
  h+='<button class="btn wide" data-act="add-fixed" style="margin-top:12px;">+ 加一段固定时间</button><button class="btn wide" data-act="fixed-ai-sheet" style="margin-top:6px;">AI 导入固定时间</button><button class="btn wide" data-act="prefs-sheet" style="margin-top:6px;">设置时段偏好</button><button class="btn wide" data-act="ai-import-sheet" style="margin-top:6px;">导入 AI 今日任务</button><button class="btn wide" data-act="restore-plan-items" style="margin-top:6px;">恢复今天跳过的任务</button><button class="btn primary wide" data-act="save-schedule">保存</button>';
  showSheet(h);
 }
-function addFixed(){var f=currentFixed();f.push({id:uid(),label:'固定事项',start:'12:00',end:'13:00'});setFixed(f);save();scheduleSheet()}
-function delFixed(i){var f=currentFixed();saveScheduleInputs();f.splice(parseInt(i,10),1);ST.schedule.fixed=f;save();scheduleSheet()}
+function addFixed(){var f=editFixed();saveScheduleInputs();f.push({id:uid(),label:'固定事项',start:'12:00',end:'13:00'});setEditFixed(f);save();scheduleSheet()}
+function delFixed(i){var f=editFixed();saveScheduleInputs();f.splice(parseInt(i,10),1);setEditFixed(f);save();scheduleSheet()}
 function saveScheduleInputs(){
- var f=currentFixed();
+ var f=editFixed();
  f.forEach(function(x,i){var l=document.getElementById('fx-l-'+i),a=document.getElementById('fx-s-'+i),b=document.getElementById('fx-e-'+i);if(l)x.label=l.value.trim()||'固定事项';if(a)x.start=a.value||'00:00';if(b)x.end=b.value||'01:00'});
 }
-function saveSchedule(){saveScheduleInputs();setFixed(currentFixed());save();hideSheet();toast('固定时间已保存');go('work')}
+function saveSchedule(){saveScheduleInputs();setEditFixed(editFixed());save();hideSheet();toast('固定时间已保存');go('work')}
 function prefsSheet(){
  var p=ST.prefs||defaultPrefs(),types=[['focus','高专注'],['memory','背诵积累'],['light','轻任务'],['course','网课']];
  var h='<h2>时段偏好</h2><div class="note">系统会优先把某类任务放到你勾选的时段。</div>';
@@ -1336,7 +1373,7 @@ function fixedAiApply(){
   else{out.push({id:uid(),label:label,start:fmtMin(r.st),end:'24:00',study:study});out.push({id:uid(),label:label,start:'00:00',end:fmtMin(r.en),study:study})}
  });
  if(!out.length){toast('没识别到时间段');return}
- setFixed(out);save();hideSheet();toast('已生成 '+out.length+' 段固定时间（'+out.filter(function(x){return x.study}).length+' 段可打卡）');go('work');
+ setEditFixed(out);save();hideSheet();toast('已生成 '+out.length+' 段固定时间（'+out.filter(function(x){return x.study}).length+' 段可打卡）');go('work');
 }
 function review5Sheet(id){
  var m=getMistake(id);if(!m)return;var r=m.review5||{};
@@ -1633,7 +1670,7 @@ function renderWork(){
   parts.materials+='<div style="margin-bottom:10px"><div class="mod-line"><button class="toggle" data-act="manage-material" data-id="'+r.id+'" style="font-size:12px;font-weight:600;">'+esc(r.name)+'</button><span style="font-weight:600">'+done+'/'+tp.length+' · '+pr+'%</span></div><div class="bar"><i style="width:'+pr+'%;background:'+(pr>=70?'#1D9E75':pr>=40?'#BA7517':'#B4B2A9')+'"></i></div><div class="tiny muted">'+(r.lastNote?'最近：'+esc(r.lastNote):'还没记最近位置')+' · <button class="toggle" data-act="del-material" data-id="'+r.id+'">删除</button></div></div>'
  });
  parts.materials+='</div>';
- parts.courses='<div class="card"><div class="head"><h2>网课进度 · 主线 + 回看</h2><div><button class="toggle" data-act="ai-import-kind" data-v="courses">AI 导入</button> · <button class="btn sm" data-act="course-sheet">+ 添加</button></div></div>';
+ parts.courses='<div class="card"><div class="head"><h2>网课进度 · 主线 + 回看</h2><div><button class="toggle" data-act="course-batch-sheet">批量删</button> · <button class="toggle" data-act="ai-import-kind" data-v="courses">AI 导入</button> · <button class="btn sm" data-act="course-sheet">+ 添加</button></div></div>';
  if(!ST.courses.length)parts.courses+='<div class="empty" style="padding:12px">主线记「下次从第几讲」，回头补的课单独记，不污染主线</div>';
  ST.courses.forEach(function(c){
   var cv=c.covered||[],tot=c.totalLessons||0,pr=tot?Math.round(cv.length/tot*100):0,pending=(c.reviews||[]).filter(function(x){return !x.done});
@@ -3153,21 +3190,59 @@ function importMaterials(list,over){
  });
  save();return {added:added,skip:skip};
 }
+/* 讲次清单：有 lessons 用 lessons，否则按总讲数生成占位行，保证逐讲竖排可打卡 */
+function lessonList(c){
+ var arr=Array.isArray(c.lessons)?c.lessons.slice():[];
+ if(arr.length)return arr.sort(function(a,b){return num(a.no)-num(b.no)});
+ var tot=Math.min(num(c.totalLessons)||0,80);
+ return Array.from({length:tot},function(_,i){return {no:i+1,date:'',name:''}});
+}
+function ensureLessons(c){if(!Array.isArray(c.lessons)||!c.lessons.length)c.lessons=lessonList(c);return c.lessons}
+/* 课表目录：每行如「5月11日 资料速算技巧加减乘」或「第2讲 5月12日 判断推理」 */
+function parseLessonLines(txt){
+ var out=[],seen={};
+ String(txt||'').split(/[\n\r]+/).forEach(function(line,idx){
+  var s=String(line||'').trim().replace(/^\s*[-•*)·]+/,'');if(!s)return;
+  var no=0,m;
+  m=s.match(/第\s*(\d{1,3})\s*讲/);
+  if(m){no=parseInt(m[1],10);s=s.replace(m[0],' ')}
+  else{m=s.match(/^(\d{1,3})\s*(?:[.．、)）：:]\s*|\s+)/);if(m){no=parseInt(m[1],10);s=s.replace(m[0],' ')}}
+  if(!no)no=idx+1;
+  var date='';
+  m=s.match(/20\d{2}\s*[-/.年]\s*\d{1,2}\s*[-/.月]\s*\d{1,2}\s*日?/)||s.match(/\d{1,2}\s*月\s*\d{1,2}\s*日?/)||s.match(/\d{1,2}\s*[/.]\s*\d{1,2}(?!\d)/);
+  if(m){date=m[0].trim();s=s.replace(m[0],' ')}
+  var name=s.replace(/^\s*[-—:：.．、)）\s]+/,'').trim();
+  if(seen[no])return;seen[no]=1;
+  out.push({no:no,date:date,name:name||('第'+no+'讲')});
+ });
+ return out.sort(function(a,b){return a.no-b.no});
+}
+function parseCourseLessons(arr){
+ if(!Array.isArray(arr))return[];
+ var out=[],seen={};
+ arr.forEach(function(l){
+  var no=num(l&&l.no);if(!no||seen[no])return;seen[no]=1;
+  out.push({no:no,date:String((l&&l.date)||''),name:String((l&&l.name)||'')});
+ });
+ return out.sort(function(a,b){return a.no-b.no});
+}
 function importCourses(list,over){
  var skip=[],added=0,exist={};
  ST.courses.forEach(function(c){exist[String(c.name||'').trim()]=c});
  list.forEach(function(c,i){
   var name=String(c.name||'').trim();
   if(!name){skip.push('第 '+(i+1)+' 条缺 name');return}
-  var total=Math.max(1,num(c.totalLessons)||1);
+  var lessons=parseCourseLessons(c.lessons);
+  var maxNo=lessons.length?lessons[lessons.length-1].no:0;
+  var total=Math.max(1,num(c.totalLessons)||1,maxNo);
   var covered=(Array.isArray(c.covered)?c.covered:[]).map(function(x){return num(x)}).filter(function(n){return n>0&&n<=total});
   var next=num(c.mainNext)||Math.min(total,(covered.length?Math.max.apply(null,covered):0)+1);
   if(exist[name]){
-   if(over){var old=exist[name];old.totalLessons=total;old.covered=covered.slice();old.mainNext=Math.min(total,next);old.teacher=String(c.teacher||'');old.minPerLesson=num(c.minPerLesson)||45}
+   if(over){var old=exist[name];old.totalLessons=total;old.covered=covered.slice();old.mainNext=Math.min(total,next);old.teacher=String(c.teacher||'');old.minPerLesson=num(c.minPerLesson)||45;if(lessons.length)old.lessons=lessons}
    else skip.push('「'+name+'」已存在');
    added++;return;
   }
-  ST.courses.push({id:uid(),name:name,teacher:String(c.teacher||''),minPerLesson:num(c.minPerLesson)||45,totalLessons:total,mainNext:Math.min(total,next),covered:covered.slice(),reviews:[],createdAt:Date.now()});
+  ST.courses.push({id:uid(),name:name,teacher:String(c.teacher||''),minPerLesson:num(c.minPerLesson)||45,totalLessons:total,mainNext:Math.min(total,next),covered:covered.slice(),lessons:lessons,reviews:[],createdAt:Date.now()});
   exist[name]=1;added++;
  });
  save();return {added:added,skip:skip};
@@ -3211,13 +3286,38 @@ function manageMaterial(id){
 function courseSheet(){
  showSheet('<h2>添加网课</h2><div class="note">主线按顺序记，回头补的课单独记在「回看」里。填了老师和单讲时长，计划里会显示「超格-老于 · 第1讲 · 3小时」，一讲太长会自动拆到几天。</div><div class="field" style="margin-top:12px"><label>课程名称</label><input id="co-name" placeholder="如：超格判断推理系统课"></div><div class="grid2"><div class="field"><label>老师（可选）</label><input id="co-teacher" placeholder="如：超格-老于"></div><div class="field"><label>单讲时长（分钟）</label><input id="co-min" type="number" value="45"></div></div><div class="grid2"><div class="field"><label>总讲数</label><input id="co-total" type="number" value="30"></div><div class="field"><label>下次从第几讲</label><input id="co-next" type="number" value="1"></div></div><button class="btn primary wide" data-act="save-course">添加课程</button>');
 }
+function courseBatchSheet(){
+ UI.coursePick=UI.coursePick||{};
+ var h='<h2>批量删除网课</h2><div class="note">勾选要删的课程，一次删掉；没勾选的只放在这儿不动。</div>';
+ if(!ST.courses.length)h+='<div class="empty" style="padding:12px">还没有网课</div>';
+ ST.courses.forEach(function(c){
+  var on=!!UI.coursePick[c.id];
+  h+='<div class="row" style="padding:8px 0;border-top:.5px solid #EFEFE9;"><span class="check '+(on?'on':'')+'" data-act="course-pick" data-id="'+c.id+'">'+(on?'✓':'')+'</span><span class="grow">'+esc(c.name)+'</span><span class="tiny muted">已覆盖 '+((c.covered||[]).length)+' 讲</span></div>';
+ });
+ var n=Object.keys(UI.coursePick).filter(function(k){return UI.coursePick[k]}).length;
+ h+='<button class="btn danger wide" data-act="course-batch-del" style="margin-top:12px;">删除所选（'+n+'）</button>';
+ showSheet(h);
+}
+function lessonEditSheet(cid,no){
+ var c=ST.courses.find(function(x){return x.id===cid});if(!c)return;
+ var arr=ensureLessons(c),l=arr.find(function(x){return num(x.no)===no})||{no:no,date:'',name:''};
+ showSheet('<h2>第 '+no+' 讲</h2><div class="field"><label>课程时间（如：5月11日）</label><input id="ls-date" value="'+esc(l.date||'')+'" placeholder="5月11日"></div><div class="field"><label>讲次名称</label><input id="ls-name" value="'+esc(l.name||'')+'" placeholder="资料速算技巧加减乘"></div><button class="btn primary wide" data-act="save-lesson" data-id="'+cid+'" data-v="'+no+'">保存讲次</button>');
+}
 function manageCourse(id){
  var c=ST.courses.find(function(x){return x.id===id});if(!c)return;
  var tot=Math.min(c.totalLessons||0,80);
  var h='<h2>'+esc(c.name)+'</h2><div class="grid2"><div class="field"><label>总讲数</label><input id="co-total-edit" type="number" value="'+(c.totalLessons||0)+'"></div><div class="field"><label>主线下次从第几讲</label><input id="co-next-edit" type="number" value="'+(c.mainNext||1)+'"></div></div><div class="grid2"><div class="field"><label>老师</label><input id="co-teacher-edit" value="'+esc(c.teacher||'')+'" placeholder="如：超格-老于"></div><div class="field"><label>单讲时长（分钟）</label><input id="co-min-edit" type="number" value="'+(c.minPerLesson||45)+'"></div></div><button class="btn wide" data-act="save-course-main" data-id="'+id+'">保存课程信息</button>';
- var cp=tot?Math.round((c.covered||[]).length/tot*100):0;
- h+='<div class="divider"></div><div class="small muted" style="margin-bottom:7px;">打卡进度 '+((c.covered||[]).length)+' / '+tot+' · '+cp+'%</div><div class="bar" style="margin-bottom:8px;"><i style="width:'+cp+'%;background:#1D9E75;"></i></div><div class="small muted" style="margin-bottom:7px;">已覆盖讲次（跳着看的也打勾）</div><div class="days">'+Array.from({length:tot},function(_,i){var v=i+1;return '<button class="daychip '+((c.covered||[]).indexOf(v)>=0?'on':'')+'" data-act="toggle-cover" data-id="'+id+'" data-v="'+v+'">'+v+'</button>'}).join('')+'</div>';
- h+='<div class="field" style="margin-top:12px;"><label>从目录批量生成讲次</label><textarea id="co-batch" style="min-height:70px" placeholder="每行一个讲次，或粘贴拍照识别的目录"></textarea></div><button class="btn wide" data-act="import-course-lessons" data-id="'+id+'">批量生成讲次</button>';
+ var cp=tot?Math.round((c.covered||[]).length/tot*100):0,ls=lessonList(c);
+ h+='<div class="divider"></div><div class="small muted" style="margin-bottom:7px;">打卡进度 '+((c.covered||[]).length)+' / '+tot+' · '+cp+'%</div><div class="bar" style="margin-bottom:8px;"><i style="width:'+cp+'%;background:#1D9E75;"></i></div><div class="small muted" style="margin:10px 0 4px;">已覆盖讲次（点左边方框打卡，打勾会变色）</div>';
+ if(!ls.length)h+='<div class="empty" style="padding:10px">先填总讲数，或在下面粘贴课表批量生成讲次</div>';
+ ls.forEach(function(l){
+  var lno=num(l.no),on=(c.covered||[]).indexOf(lno)>=0;
+  h+='<div class="row" style="padding:8px 0;border-top:.5px solid #EFEFE9;align-items:flex-start;">'+
+   '<span class="check '+(on?'on':'')+'" data-act="toggle-cover" data-id="'+id+'" data-v="'+lno+'">'+(on?'✓':'')+'</span>'+
+   '<div class="grow"><div style="font-size:12px;font-weight:600;">第 '+lno+' 讲'+(l.name?' · '+esc(l.name):'')+'</div><div class="tiny muted">'+(l.date?esc(l.date):'未填日期')+'</div></div>'+
+   '<button class="btn sm" data-act="edit-lesson" data-id="'+id+'" data-v="'+lno+'">改</button></div>';
+ });
+ h+='<div class="field" style="margin-top:12px;"><label>从课表批量生成讲次</label><textarea id="co-batch" style="min-height:80px" placeholder="每行一讲，如：&#10;5月11日 资料速算技巧加减乘&#10;第2讲 5月12日 判断推理入门"></textarea></div><button class="btn wide" data-act="import-course-lessons" data-id="'+id+'">批量生成讲次</button>';
  h+='<div class="divider"></div><div class="head" style="margin-bottom:8px;"><h3>回看记录</h3><span class="tiny muted">'+(c.reviews||[]).filter(function(x){return !x.done}).length+' 条待回看</span></div>';
  (c.reviews||[]).slice().reverse().forEach(function(r,i){h+='<div class="row" style="padding:6px 0;border-top:.5px solid #EFEFE9;"><span class="check '+(r.done?'on':'')+'" data-act="toggle-rewatch" data-id="'+id+'" data-rid="'+r.id+'">'+(r.done?'✓':'')+'</span><div class="grow"><div class="'+(r.done?'done':'')+'" style="font-size:12px;">第 '+esc(r.lesson)+' 讲 · '+esc(r.position||'')+'</div><div class="tiny muted">'+esc(r.reason||'')+' · '+cnDate(r.date)+'</div></div><button class="toggle" data-act="note-from-rewatch" data-id="'+id+'" data-rid="'+r.id+'">记知识点</button><button class="toggle" data-act="del-rewatch" data-id="'+id+'" data-rid="'+r.id+'">删</button></div>'});
  h+='<div class="field" style="margin-top:10px;"><label>新增回看</label><div class="grid3"><input id="rw-lesson" type="number" placeholder="第几讲"><input id="rw-pos" placeholder="时间点"><input id="rw-date" type="date" value="'+today()+'"></div></div><div class="field"><input id="rw-reason" placeholder="为什么回头看，如：图推交叉关系没懂"></div><button class="btn wide" data-act="add-rewatch" data-id="'+id+'">加一条回看</button>';
@@ -3324,10 +3424,22 @@ document.addEventListener('click',function(e){
  else if(a==='timer-to-mistake'){var tm2=UI.timer;if(!tm2)return;tm2.records.filter(function(x){return x.over}).forEach(function(r){ST.mistakes.push({id:uid(),examType:'xingce',sourceType:'自由来源',sourceName:'限时训练',sourceDetail:'第'+r.no+'题',module:tm2.mod,subModule:'',qNo:String(r.no),content:'限时训练超时题',answer:'',category:'',reasonCode:'',reasonDetail:'',fixMethod:'',concrete:'',baseDate:today(),due:today(),srs:{due:today(),interval:0,reps:0,lapses:0},rounds:[],imgId:'',createdAt:Date.now()})});save();toast('超时题已记入错题本');hideSheet();go('mistakes')}
  else if(a==='timer-to-note'){var tm3=UI.timer;if(!tm3)return;noteForm(null,{type:'timer',id:'timer',label:tm3.mod+' 限时训练'})}
 else if(a==='schemes-sheet'){schemesSheet()}
- else if(a==='add-scheme'){var ns={id:uid(),name:'新方案',days:[],fixed:JSON.parse(JSON.stringify(currentFixed()))};ST.scheduleSchemes.push(ns);save();schemeEditSheet(ns.id)}
+ else if(a==='add-scheme'){var ns={id:uid(),name:'新方案',days:[],enabled:false,fixed:reIdFixed(currentFixed())};ST.scheduleSchemes.push(ns);save();schemeEditSheet(ns.id)}
  else if(a==='edit-scheme'){schemeEditSheet(id)}
+ else if(a==='scheme-enable'){
+  var se=ST.scheduleSchemes.find(function(x){return x.id===id});if(!se)return;
+  se.enabled=se.enabled===false;save();
+  if(document.getElementById('sc-name'))schemeEditSheet(id);else schemesSheet();
+  renderWork();toast(se.enabled?'方案已启用':'已停用，仅保存不使用');return;
+ }
+ else if(a==='scheme-move'){
+  var ord=ST.scheduleSchemes,mi=ord.findIndex(function(x){return x.id===id}),mj=mi+parseInt(v,10);
+  if(mi<0||mj<0||mj>=ord.length)return;
+  ord.splice(mj,0,ord.splice(mi,1)[0]);save();schemesSheet();renderWork();toast('优先级已调整');return;
+ }
+ else if(a==='fixed-edit-scheme'){saveScheduleInputs();UI.fixedScheme=id;save();scheduleSheet();return}
  else if(a==='scheme-day'){var sd=ST.scheduleSchemes.find(function(x){return x.id===id}),dv=parseInt(v,10),ix=(sd.days||[]).indexOf(dv);sd.days=sd.days||[];if(ix>=0)sd.days.splice(ix,1);else sd.days.push(dv);save();schemeEditSheet(id)}
- else if(a==='scheme-copy'){var scp=ST.scheduleSchemes.find(function(x){return x.id===id});scp.fixed=JSON.parse(JSON.stringify(currentFixed()));save();toast('已复制');schemeEditSheet(id)}
+ else if(a==='scheme-copy'){var scp=ST.scheduleSchemes.find(function(x){return x.id===id});scp.fixed=reIdFixed(currentFixed());save();toast('已复制当前生效的固定时间');schemeEditSheet(id)}
  else if(a==='scheme-save'){var scv=ST.scheduleSchemes.find(function(x){return x.id===id});scv.name=document.getElementById('sc-name').value.trim()||'方案';save();hideSheet();schemesSheet()}
  else if(a==='del-scheme'){ST.scheduleSchemes=ST.scheduleSchemes.filter(function(x){return x.id!==id});save();hideSheet();schemesSheet()}
  else if(a==='schedule-sheet'){scheduleSheet()}
@@ -3336,8 +3448,8 @@ else if(a==='schemes-sheet'){schemesSheet()}
  else if(a==='add-fixed'){addFixed()}
  else if(a==='del-fixed'){delFixed(el.getAttribute('data-i'))}
  else if(a==='toggle-fixed-study'){
-  saveScheduleInputs();var f=currentFixed(),fx=f[parseInt(el.getAttribute('data-i'),10)];
-  if(fx){fx.study=!fx.study;setFixed(f);save();scheduleSheet()}
+  saveScheduleInputs();var f=editFixed(),fx=f[parseInt(el.getAttribute('data-i'),10)];
+  if(fx){fx.study=!fx.study;setEditFixed(f);save();scheduleSheet()}
  }
  else if(a==='fixed-done'){toggleFixedDone(id)}
  else if(a==='prefs-sheet'){prefsSheet()}
@@ -3391,11 +3503,32 @@ else if(a==='schemes-sheet'){schemesSheet()}
  else if(a==='save-material-note'){var mr3=ST.materials.find(function(x){return x.id===id});mr3.lastNote=document.getElementById('ma-note').value.trim();save();hideSheet();renderWork();toast('位置已保存')}
  else if(a==='del-material'){confirmBox('删除这份资料？',function(){ST.materials=ST.materials.filter(function(x){return x.id!==id});save();hideSheet();renderWork()})}
  else if(a==='course-sheet'){courseSheet()}
- else if(a==='save-course'){var cn2=document.getElementById('co-name').value.trim();if(!cn2){toast('请填课程名称');return}ST.courses.push({id:uid(),name:cn2,teacher:document.getElementById('co-teacher').value.trim(),minPerLesson:num(document.getElementById('co-min').value)||45,totalLessons:num(document.getElementById('co-total').value)||1,mainNext:num(document.getElementById('co-next').value)||1,covered:[],reviews:[],createdAt:Date.now()});save();hideSheet();renderWork();toast('已添加')}
+ else if(a==='save-course'){var cn2=document.getElementById('co-name').value.trim();if(!cn2){toast('请填课程名称');return}ST.courses.push({id:uid(),name:cn2,teacher:document.getElementById('co-teacher').value.trim(),minPerLesson:num(document.getElementById('co-min').value)||45,totalLessons:num(document.getElementById('co-total').value)||1,mainNext:num(document.getElementById('co-next').value)||1,covered:[],lessons:[],reviews:[],createdAt:Date.now()});save();hideSheet();renderWork();toast('已添加')}
  else if(a==='manage-course'){manageCourse(id)}
  else if(a==='save-course-main'){var c1=ST.courses.find(function(x){return x.id===id});c1.totalLessons=num(document.getElementById('co-total-edit').value)||1;c1.mainNext=num(document.getElementById('co-next-edit').value)||1;c1.teacher=document.getElementById('co-teacher-edit').value.trim();c1.minPerLesson=num(document.getElementById('co-min-edit').value)||45;save();manageCourse(id);renderWork();toast('课程信息已保存')}
  else if(a==='toggle-cover'){var c2=ST.courses.find(function(x){return x.id===id}),n2=parseInt(v,10),ix2=c2.covered.indexOf(n2);if(ix2>=0)c2.covered.splice(ix2,1);else c2.covered.push(n2);c2.covered.sort(function(a,b){return a-b});save();manageCourse(id);renderWork()}
- else if(a==='import-course-lessons'){var ci=ST.courses.find(function(x){return x.id===id}),txt=document.getElementById('co-batch').value,nums=[];String(txt).split(/[\n\r、,，\s]+/).forEach(function(s){var mm=String(s).match(/(\d+)/);if(mm)nums.push(parseInt(mm[1],10))});if(!nums.length){toast('没识别到讲次');return}nums=nums.filter(function(n,i){return nums.indexOf(n)===i&&n>0}).sort(function(a,b){return a-b});ci.totalLessons=Math.max(ci.totalLessons||0,nums[nums.length-1]);ci.covered=nums.slice();ci.mainNext=Math.min(ci.totalLessons,nums[nums.length-1]+1);save();manageCourse(id);renderWork();toast('生成 '+ci.totalLessons+' 讲，已打卡 '+nums.length+' 讲')}
+ else if(a==='import-course-lessons'){
+  var ci=ST.courses.find(function(x){return x.id===id}),lessons=parseLessonLines(document.getElementById('co-batch').value);
+  if(!lessons.length){toast('没识别到讲次');return}
+  var nums=lessons.map(function(x){return x.no}),mx=Math.max.apply(null,nums);
+  ci.lessons=lessons;ci.totalLessons=Math.max(num(ci.totalLessons)||0,lessons.length,mx);
+  ci.covered=nums.slice();ci.mainNext=Math.min(ci.totalLessons,mx+1);
+  save();manageCourse(id);renderWork();toast('生成 '+ci.totalLessons+' 讲，已打卡 '+nums.length+' 讲');return;
+ }
+ else if(a==='edit-lesson'){lessonEditSheet(id,parseInt(v,10))}
+ else if(a==='save-lesson'){
+  var c7=ST.courses.find(function(x){return x.id===id}),no7=parseInt(v,10),arr7=ensureLessons(c7),l7=arr7.find(function(x){return num(x.no)===no7});
+  if(!l7){l7={no:no7,date:'',name:''};arr7.push(l7);arr7.sort(function(a,b){return num(a.no)-num(b.no)})}
+  l7.date=document.getElementById('ls-date').value.trim();l7.name=document.getElementById('ls-name').value.trim();
+  save();manageCourse(id);renderWork();toast('讲次已保存');return;
+ }
+ else if(a==='course-batch-sheet'){UI.coursePick={};courseBatchSheet()}
+ else if(a==='course-pick'){UI.coursePick=UI.coursePick||{};UI.coursePick[id]=!UI.coursePick[id];courseBatchSheet();return}
+ else if(a==='course-batch-del'){
+  var delIds=Object.keys(UI.coursePick||{}).filter(function(k){return UI.coursePick[k]});
+  if(!delIds.length){toast('还没勾选课程');return}
+  confirmBox('删除选中的 '+delIds.length+' 门网课？',function(){ST.courses=ST.courses.filter(function(x){return delIds.indexOf(x.id)<0});save();hideSheet();renderWork();toast('已删除 '+delIds.length+' 门')});return;
+ }
  else if(a==='add-rewatch'){var c3=ST.courses.find(function(x){return x.id===id}),ls=num(document.getElementById('rw-lesson').value);if(!ls){toast('请填第几讲');return}c3.reviews.push({id:uid(),lesson:ls,position:document.getElementById('rw-pos').value.trim(),reason:document.getElementById('rw-reason').value.trim(),date:document.getElementById('rw-date').value||today(),done:false});save();manageCourse(id);renderWork();toast('回看已记录')}
  else if(a==='toggle-rewatch'){var c4=ST.courses.find(function(x){return x.id===id}),rv=c4.reviews.find(function(x){return x.id===el.getAttribute('data-rid')});rv.done=!rv.done;save();manageCourse(id);renderWork()}
  else if(a==='del-rewatch'){var c5=ST.courses.find(function(x){return x.id===id});c5.reviews=c5.reviews.filter(function(x){return x.id!==el.getAttribute('data-rid')});save();manageCourse(id);renderWork()}
