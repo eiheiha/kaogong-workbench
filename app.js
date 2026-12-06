@@ -216,9 +216,10 @@ function load(){
  ST=blankData();ST.papers=[seedPaper()];normalize();save();
 }
 /* 资料库/网课两个并列分类维度：模块（固定大类）+ 标签（用户自定义，可多贴） */
-var MODULES=['资料分析','数量关系','判断推理','言语理解','常识判断','申论','其他'];
+var MODULES=['资料分析','数量关系','判断推理','言语理解','政治理论','常识判断','申论','其他'];
 var TAG_COLORS=['#C05746','#E08A3C','#D4B23C','#5E9E5E','#2E86AB','#8B5FA8','#C77B9E','#7C8C96'];
-var MODULE_KW=[['资料分析',/资料分析|资料|速算|增长率|比重|现期|基期/],['数量关系',/数量关系|数量|数学运算|工程|行程/],['常识判断',/常识判断|常识|时政|法律|人文|科技常识/],['判断推理',/判断推理|图推|图形推理|逻辑判断|定义判断|类比判断|类比推理/],['言语理解',/言语理解|言语|逻辑填空|片段阅读|语句表达/],['申论',/申论|大作文|小题|材料作文/]];
+/* 政治理论放在常识判断前面：含「时政」的政治资料先归政治理论，避免被常识抢走 */
+var MODULE_KW=[['资料分析',/资料分析|资料|速算|增长率|比重|现期|基期/],['数量关系',/数量关系|数量|数学运算|工程|行程/],['政治理论',/政治理论|政治|时政|马哲|毛概|习近平|二十大|党史|党建/],['常识判断',/常识判断|常识|时政|法律|人文|科技常识/],['判断推理',/判断推理|图推|图形推理|逻辑判断|定义判断|类比判断|类比推理/],['言语理解',/言语理解|言语|逻辑填空|片段阅读|语句表达/],['申论',/申论|大作文|小题|材料作文/]];
 function guessModule(name){var s=String(name||'');for(var i=0;i<MODULE_KW.length;i++){if(MODULE_KW[i][1].test(s))return MODULE_KW[i][0]}return '其他'}
 /* 标签库：用户自建，{id,name,color}。每条资料/网课用 tags:[id] 贴多个标签；旧 tag 字符串兼容 */
 function tagLib(){return ST.tagLib||(ST.tagLib=[])}
@@ -4135,7 +4136,7 @@ function manageMaterial(id){
  var r=ST.materials.find(function(x){return x.id===id});if(!r)return;
  var tp=r.topics||[],done=tp.filter(function(x){return x.status==='已搞定'}).length;
  var pr=Math.round(tp.length?done/tp.length*100:0);
- var h='<h2>'+esc(r.name)+'</h2><div class="note teal" style="margin-bottom:10px;">打卡进度 '+done+' / '+tp.length+' · '+pr+'%</div><div class="bar" style="margin-bottom:12px;"><i style="width:'+pr+'%;background:#1D9E75;"></i></div>';
+ var h='<h2>'+esc(r.name)+'</h2><div class="field"><label>资料名称</label><input id="ma-name-edit" value="'+esc(r.name)+'" placeholder="改名字后点保存"></div><button class="btn sm wide" data-act="save-material-name" data-id="'+id+'">保存名称</button><div class="note teal" style="margin:10px 0;">打卡进度 '+done+' / '+tp.length+' · '+pr+'%</div><div class="bar" style="margin-bottom:12px;"><i style="width:'+pr+'%;background:#1D9E75;"></i></div>';
  /* 没打卡的在前、已搞定的排后面，各自按原顺序，方便一次看完待学专题 */
  var tpl=tp.map(function(x,i){return {x:x,i:i}}).sort(function(a,b){
   var ao=(a.x.status==='已搞定')?1:0,bo=(b.x.status==='已搞定')?1:0;
@@ -4143,7 +4144,7 @@ function manageMaterial(id){
  });
  h+='<div class="small muted" style="margin:2px 0 4px;">专题清单 · 没打卡的在前（点左边方框打卡，打勾后自动排到后面）</div>';
  if(!tp.length)h+='<div class="empty" style="padding:10px">还没加专题，拍目录或粘贴文字批量生成</div>';
- tpl.forEach(function(o){var x=o.x,i2=o.i;h+='<div class="row" style="padding:7px 0;border-top:.5px solid #EFEFE9;"><span class="check '+(x.status==='已搞定'?'on':'')+'" data-act="toggle-topic-done" data-id="'+id+'" data-i="'+i2+'">'+(x.status==='已搞定'?'✓':'')+'</span><span class="grow'+(x.status==='已搞定'?' done':'')+'">'+esc(x.name)+'</span><button class="toggle" data-act="mark-topic-doing" data-id="'+id+'" data-i="'+i2+'">'+(x.status==='在看'?'在看':'标在看')+'</button></div>'});
+ tpl.forEach(function(o){var x=o.x,i2=o.i;h+='<div class="row" style="padding:7px 0;border-top:.5px solid #EFEFE9;"><span class="check '+(x.status==='已搞定'?'on':'')+'" data-act="toggle-topic-done" data-id="'+id+'" data-i="'+i2+'">'+(x.status==='已搞定'?'✓':'')+'</span><span class="grow'+(x.status==='已搞定'?' done':'')+'">'+esc(x.name)+'</span><button class="toggle" data-act="mark-topic-doing" data-id="'+id+'" data-i="'+i2+'">'+(x.status==='在看'?'在看':'标在看')+'</button><button class="toggle" data-act="edit-topic" data-id="'+id+'" data-i="'+i2+'">改</button><button class="toggle" data-act="del-topic" data-id="'+id+'" data-i="'+i2+'" style="color:var(--red)">删</button></div>'});
  h+='<div class="divider"></div><div class="field"><label>从目录批量生成专题</label><textarea id="tp-batch" style="min-height:70px" placeholder="每行一个，或粘贴拍照识别出来的目录"></textarea></div><button class="btn wide" data-act="import-topics" data-id="'+id+'">批量生成专题</button>';
  h+='<div class="field" style="margin-top:12px"><label>新增单个专题</label><input id="tp-name" placeholder="如：逻辑判断"></div><button class="btn wide" data-act="add-topic" data-id="'+id+'">添加专题</button>';
  UI.tagPick=UI.tagPick||{};UI.tagPick['editMat_'+id]=itemTags(r);
@@ -4183,7 +4184,7 @@ function manageCourse(id){
  var c=ST.courses.find(function(x){return x.id===id});if(!c)return;
  var tot=Math.min(c.totalLessons||0,80);
  UI.tagPick=UI.tagPick||{};UI.tagPick['editCourse_'+id]=itemTags(c);
- var h='<h2>'+esc(c.name)+'</h2><div class="field"><label>模块</label><select id="co-module-edit">'+moduleOptions(c.module||guessModule(c.name))+'</select></div>'+tagPickerHTML('editCourse_'+id,itemTags(c))+'<div class="grid2"><div class="field"><label>总讲数</label><input id="co-total-edit" type="number" value="'+(c.totalLessons||0)+'"></div><div class="field"><label>主线下次从第几讲</label><input id="co-next-edit" type="number" value="'+(c.mainNext||1)+'"></div></div><div class="grid2"><div class="field"><label>老师</label><input id="co-teacher-edit" value="'+esc(c.teacher||'')+'" placeholder="如：超格-老于"></div><div class="field"><label>单讲时长（分钟）</label><input id="co-min-edit" type="number" value="'+(c.minPerLesson||45)+'"></div></div><button class="btn wide" data-act="save-course-main" data-id="'+id+'">保存课程信息</button>';
+ var h='<h2>'+esc(c.name)+'</h2><div class="field"><label>课程名称</label><input id="co-name-edit" value="'+esc(c.name)+'" placeholder="改名字后点保存"></div><button class="btn sm wide" data-act="save-course-name" data-id="'+id+'">保存名称</button><div class="field"><label>模块</label><select id="co-module-edit">'+moduleOptions(c.module||guessModule(c.name))+'</select></div>'+tagPickerHTML('editCourse_'+id,itemTags(c))+'<div class="grid2"><div class="field"><label>总讲数</label><input id="co-total-edit" type="number" value="'+(c.totalLessons||0)+'"></div><div class="field"><label>主线下次从第几讲</label><input id="co-next-edit" type="number" value="'+(c.mainNext||1)+'"></div></div><div class="grid2"><div class="field"><label>老师</label><input id="co-teacher-edit" value="'+esc(c.teacher||'')+'" placeholder="如：超格-老于"></div><div class="field"><label>单讲时长（分钟）</label><input id="co-min-edit" type="number" value="'+(c.minPerLesson||45)+'"></div></div><button class="btn wide" data-act="save-course-main" data-id="'+id+'">保存课程信息</button>';
  var cp=tot?Math.round((c.covered||[]).length/tot*100):0;
  /* 未打卡的排前面、已打卡的排后面，各自按讲次号升序，方便一次看完待学讲次 */
  var ls=lessonList(c).slice().sort(function(a,b){
@@ -4197,7 +4198,7 @@ function manageCourse(id){
   h+='<div class="row" style="padding:8px 0;border-top:.5px solid #EFEFE9;align-items:flex-start;">'+
    '<span class="check '+(on?'on':'')+'" data-act="toggle-cover" data-id="'+id+'" data-v="'+lno+'">'+(on?'✓':'')+'</span>'+
    '<div class="grow"><div style="font-size:12px;font-weight:600;">第 '+lno+' 讲'+(l.name?' · '+esc(l.name):'')+'</div><div class="tiny muted">'+(l.date?esc(l.date):'未填日期')+'</div></div>'+
-   '<button class="btn sm" data-act="edit-lesson" data-id="'+id+'" data-v="'+lno+'">改</button></div>';
+   '<button class="btn sm" data-act="edit-lesson" data-id="'+id+'" data-v="'+lno+'">改</button><button class="btn sm danger" data-act="del-lesson" data-id="'+id+'" data-v="'+lno+'">删</button></div>';
  });
  h+='<div class="field" style="margin-top:12px;"><label>从课表批量生成讲次</label><textarea id="co-batch" style="min-height:80px" placeholder="每行一讲，如：&#10;5月11日 资料速算技巧加减乘&#10;第2讲 5月12日 判断推理入门"></textarea></div><button class="btn wide" data-act="import-course-lessons" data-id="'+id+'">批量生成讲次</button>';
  h+='<div class="divider"></div><div class="head" style="margin-bottom:8px;"><h3>回看记录</h3><span class="tiny muted">'+(c.reviews||[]).filter(function(x){return !x.done}).length+' 条待回看</span></div>';
@@ -4429,12 +4430,27 @@ else if(a==='schemes-sheet'){schemesSheet()}
  else if(a==='mark-topic-doing'){var md=ST.materials.find(function(x){return x.id===id}),td=md.topics[parseInt(el.getAttribute('data-i'),10)];td.status=td.status==='在看'?'未开始':'在看';save();manageMaterial(id);renderWork()}
  else if(a==='import-topics'){var mi=ST.materials.find(function(x){return x.id===id}),lines=generateList(document.getElementById('tp-batch').value);if(!lines.length){toast('没识别到条目');return}lines.forEach(function(x){mi.topics.push({id:uid(),name:x,status:'未开始'})});save();manageMaterial(id);renderWork();toast('生成 '+lines.length+' 个专题')}
  else if(a==='add-topic'){var mr2=ST.materials.find(function(x){return x.id===id}),tn=document.getElementById('tp-name').value.trim();if(!tn){toast('请填专题名');return}mr2.topics.push({id:uid(),name:tn,status:'未开始'});save();manageMaterial(id);renderWork()}
+ else if(a==='save-material-name'){var mnm=ST.materials.find(function(x){return x.id===id}),mni=document.getElementById('ma-name-edit'),nmv=mni&&mni.value.trim();if(!mnm||!nmv){toast('请填资料名称');return}mnm.name=nmv;save();manageMaterial(id);renderWork();toast('名称已保存')}
+ else if(a==='edit-topic'){
+  var etm=ST.materials.find(function(x){return x.id===id}),eti=parseInt(el.getAttribute('data-i'),10),etx=etm&&etm.topics[eti];if(!etx)return;
+  showSheet('<h2>改专题名</h2><div class="field"><label>专题名称</label><input id="tp-edit-name" value="'+esc(etx.name)+'"></div><button class="btn primary wide" data-act="save-topic-name" data-id="'+id+'" data-i="'+eti+'">保存</button><button class="btn wide" data-act="topic-edit-cancel" data-id="'+id+'">取消</button>');
+ }
+ else if(a==='topic-edit-cancel'){manageMaterial(id)}
+ else if(a==='save-topic-name'){
+  var stm=ST.materials.find(function(x){return x.id===id}),sti=parseInt(el.getAttribute('data-i'),10),stx=stm&&stm.topics[sti],snv=document.getElementById('tp-edit-name').value.trim();
+  if(!stx||!snv){toast('请填专题名');return}stx.name=snv;save();manageMaterial(id);renderWork();toast('专题已改名');
+ }
+ else if(a==='del-topic'){
+  var dtm=ST.materials.find(function(x){return x.id===id}),dti=parseInt(el.getAttribute('data-i'),10),dtx=dtm&&dtm.topics[dti];if(!dtx)return;
+  confirmBox('删除专题「'+dtx.name+'」？打卡进度也会一起移除。',function(){var d=ST.materials.find(function(x){return x.id===id});if(d&&d.topics[dti])d.topics.splice(dti,1);save();manageMaterial(id);renderWork();toast('专题已删除')});
+ }
  else if(a==='save-material-meta'){var mr2=ST.materials.find(function(x){return x.id===id});var me2=document.getElementById('ma-module-edit');if(me2)mr2.module=me2.value;mr2.tags=((UI.tagPick&&UI.tagPick['editMat_'+id])||[]).slice();save();manageMaterial(id);renderWork();toast('分类已保存')}
  else if(a==='save-material-note'){var mr3=ST.materials.find(function(x){return x.id===id});mr3.lastNote=document.getElementById('ma-note').value.trim();save();hideSheet();renderWork();toast('位置已保存')}
  else if(a==='del-material'){confirmBox('删除这份资料？',function(){ST.materials=ST.materials.filter(function(x){return x.id!==id});save();hideSheet();renderWork()})}
  else if(a==='course-sheet'){courseSheet()}
  else if(a==='save-course'){var cn2=document.getElementById('co-name').value.trim();if(!cn2){toast('请填课程名称');return}var cmo=document.getElementById('co-module').value||guessModule(cn2),ctags=(UI.tagPick&&UI.tagPick.newCourse)||[];ST.courses.push({id:uid(),name:cn2,teacher:document.getElementById('co-teacher').value.trim(),minPerLesson:num(document.getElementById('co-min').value)||45,totalLessons:num(document.getElementById('co-total').value)||1,mainNext:num(document.getElementById('co-next').value)||1,covered:[],lessons:[],module:cmo,tags:ctags.slice(),reviews:[],createdAt:Date.now()});save();hideSheet();renderWork();toast('已添加')}
  else if(a==='manage-course'){manageCourse(id)}
+ else if(a==='save-course-name'){var cnm=ST.courses.find(function(x){return x.id===id}),cni=document.getElementById('co-name-edit'),cnv=cni&&cni.value.trim();if(!cnm||!cnv){toast('请填课程名称');return}cnm.name=cnv;save();manageCourse(id);renderWork();toast('名称已保存')}
  else if(a==='save-course-main'){var c1=ST.courses.find(function(x){return x.id===id});c1.totalLessons=num(document.getElementById('co-total-edit').value)||1;c1.mainNext=num(document.getElementById('co-next-edit').value)||1;c1.teacher=document.getElementById('co-teacher-edit').value.trim();c1.minPerLesson=num(document.getElementById('co-min-edit').value)||45;var me=document.getElementById('co-module-edit');if(me)c1.module=me.value;c1.tags=((UI.tagPick&&UI.tagPick['editCourse_'+id])||[]).slice();save();manageCourse(id);renderWork();toast('课程信息已保存')}
  else if(a==='toggle-cover'){var c2=ST.courses.find(function(x){return x.id===id}),n2=parseInt(v,10),ix2=c2.covered.indexOf(n2);if(ix2>=0)c2.covered.splice(ix2,1);else c2.covered.push(n2);c2.covered.sort(function(a,b){return a-b});save();manageCourse(id);renderWork()}
  else if(a==='import-course-lessons'){
@@ -4446,6 +4462,17 @@ else if(a==='schemes-sheet'){schemesSheet()}
   save();manageCourse(id);renderWork();toast('生成 '+ci.totalLessons+' 讲，已打卡 '+nums.length+' 讲');return;
  }
  else if(a==='edit-lesson'){lessonEditSheet(id,parseInt(v,10))}
+ else if(a==='del-lesson'){
+  var dlc=ST.courses.find(function(x){return x.id===id}),dno=parseInt(v,10);if(!dlc)return;
+  confirmBox('删除第 '+dno+' 讲？这讲的打卡和回看记录也会一起移除。',function(){
+   var c=ST.courses.find(function(x){return x.id===id});if(!c)return;
+   c.lessons=(c.lessons||[]).filter(function(x){return num(x.no)!==dno});
+   c.covered=(c.covered||[]).filter(function(x){return num(x)!==dno});
+   c.reviews=(c.reviews||[]).filter(function(x){return num(x.lesson)!==dno});
+   if(num(c.mainNext)>dno)c.mainNext=dno;
+   save();manageCourse(id);renderWork();toast('第 '+dno+' 讲已删除');
+  });
+ }
  else if(a==='save-lesson'){
   var c7=ST.courses.find(function(x){return x.id===id}),no7=parseInt(v,10),arr7=ensureLessons(c7),l7=arr7.find(function(x){return num(x.no)===no7});
   if(!l7){l7={no:no7,date:'',name:''};arr7.push(l7);arr7.sort(function(a,b){return num(a.no)-num(b.no)})}
