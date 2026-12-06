@@ -1300,6 +1300,10 @@ function schemeEditSheet(id){
  var h='<h2>'+esc(sc.name)+'</h2><div class="field"><label>方案名称</label><input id="sc-name" value="'+esc(sc.name)+'"></div>';
  h+='<button class="chip '+(sc.enabled!==false?'on':'')+'" data-act="scheme-enable" data-id="'+id+'" style="margin:10px 0">'+(sc.enabled!==false?'✓ 已启用 · 会参与今日安排':'未启用 · 只保存不使用')+'</button>';
  h+='<div class="field"><label>适用周几（可多选，不选=每天）</label><div class="days">'+days.map(function(d,i){var v=i+1;return '<button class="daychip '+((sc.days||[]).indexOf(v)>=0?'on':'')+'" data-act="scheme-day" data-id="'+id+'" data-v="'+v+'">'+d+'</button>'}).join('')+'</div></div>';
+ h+='<div class="divider"></div><div class="small muted" style="margin-bottom:6px;">这套方案的固定时间（'+((sc.fixed||[]).length)+' 段）</div>';
+ if(!(sc.fixed||[]).length)h+='<div class="note" style="margin-bottom:8px;">这套还没有固定时间。点下面按钮新建时间段；也可以直接复制当前正在用的固定时间。</div>';
+ else h+='<div class="tiny muted" style="line-height:1.7;margin-bottom:8px;">'+sc.fixed.map(function(f){return esc(fmtMin(minOf(f.start)))+'–'+esc(fmtMin(minOf(f.end)))+' '+esc(f.label||'固定事项')+(f.study?' ✓可打卡':'')}).join('<br>')+'</div>';
+ h+='<button class="btn wide" data-act="scheme-edit-fixed" data-id="'+id+'">'+(sc.fixed&&sc.fixed.length?'编辑这套的固定时间':'新建这套的固定时间')+'</button>';
  h+='<button class="btn wide" data-act="scheme-copy" data-id="'+id+'">复制当前固定时间到这套方案</button><button class="btn primary wide" data-act="scheme-save" data-id="'+id+'">保存方案</button>';
  if(sc.days&&sc.days.length)h+='<button class="btn danger wide" data-act="del-scheme" data-id="'+id+'">删除这套方案</button>';
  showSheet(h);
@@ -1311,7 +1315,8 @@ function scheduleSheet(){
  if(all.length>1){
   h+='<div class="small muted" style="margin-bottom:6px;">切换要编辑的方案</div><div class="chips" style="margin-bottom:10px;">'+all.map(function(sc){return '<button class="chip '+((cur&&sc.id===cur.id)?'on':'')+'" data-act="fixed-edit-scheme" data-id="'+sc.id+'">'+esc(sc.name)+(sc.enabled===false?' ·未启用':'')+'</button>'}).join('')+'</div>';
  }
- h+='<button class="btn wide" data-act="schemes-sheet" style="margin-bottom:10px;">管理方案（勾选启用 / 周几 / 优先级）</button>';
+ h+='<button class="btn wide" data-act="schemes-sheet" style="margin-bottom:6px;">管理方案（勾选启用 / 周几 / 优先级）</button>';
+ if(cur)h+='<button class="btn wide" data-act="scheme-back" data-id="'+cur.id+'" style="margin-bottom:10px;">← 返回「'+esc(cur.name)+'」方案设置</button>';
  f.forEach(function(x,i){h+='<div class="grid3" style="gap:6px;margin-top:10px;align-items:end;"><div class="field" style="margin:0;"><label>事项</label><input id="fx-l-'+i+'" value="'+esc(x.label)+'"></div><div class="field" style="margin:0;"><label>开始</label><input id="fx-s-'+i+'" type="time" value="'+esc(x.start)+'"></div><div class="field" style="margin:0;"><label>结束</label><input id="fx-e-'+i+'" type="time" value="'+esc(x.end)+'"></div></div><button class="chip '+(x.study?'on':'')+'" data-act="toggle-fixed-study" data-i="'+i+'" style="margin:6px 0 2px">'+(x.study?'✓ 计入学习 · 可打卡':'计入学习（打卡）')+'</button><button class="toggle" data-act="del-fixed" data-i="'+i+'">删除这段</button>'});
  h+='<button class="btn wide" data-act="add-fixed" style="margin-top:12px;">+ 加一段固定时间</button><button class="btn wide" data-act="fixed-ai-sheet" style="margin-top:6px;">AI 导入固定时间</button><button class="btn wide" data-act="prefs-sheet" style="margin-top:6px;">设置时段偏好</button><button class="btn wide" data-act="ai-import-sheet" style="margin-top:6px;">导入 AI 今日任务</button><button class="btn wide" data-act="restore-plan-items" style="margin-top:6px;">恢复今天跳过的任务</button><button class="btn primary wide" data-act="save-schedule">保存</button>';
  showSheet(h);
@@ -3424,7 +3429,7 @@ document.addEventListener('click',function(e){
  else if(a==='timer-to-mistake'){var tm2=UI.timer;if(!tm2)return;tm2.records.filter(function(x){return x.over}).forEach(function(r){ST.mistakes.push({id:uid(),examType:'xingce',sourceType:'自由来源',sourceName:'限时训练',sourceDetail:'第'+r.no+'题',module:tm2.mod,subModule:'',qNo:String(r.no),content:'限时训练超时题',answer:'',category:'',reasonCode:'',reasonDetail:'',fixMethod:'',concrete:'',baseDate:today(),due:today(),srs:{due:today(),interval:0,reps:0,lapses:0},rounds:[],imgId:'',createdAt:Date.now()})});save();toast('超时题已记入错题本');hideSheet();go('mistakes')}
  else if(a==='timer-to-note'){var tm3=UI.timer;if(!tm3)return;noteForm(null,{type:'timer',id:'timer',label:tm3.mod+' 限时训练'})}
 else if(a==='schemes-sheet'){schemesSheet()}
- else if(a==='add-scheme'){var ns={id:uid(),name:'新方案',days:[],enabled:false,fixed:reIdFixed(currentFixed())};ST.scheduleSchemes.push(ns);save();schemeEditSheet(ns.id)}
+ else if(a==='add-scheme'){var ns={id:uid(),name:'新方案',days:[],enabled:false,fixed:[]};ST.scheduleSchemes.push(ns);UI.fixedScheme=ns.id;save();schemeEditSheet(ns.id)}
  else if(a==='edit-scheme'){schemeEditSheet(id)}
  else if(a==='scheme-enable'){
   var se=ST.scheduleSchemes.find(function(x){return x.id===id});if(!se)return;
@@ -3438,6 +3443,8 @@ else if(a==='schemes-sheet'){schemesSheet()}
   ord.splice(mj,0,ord.splice(mi,1)[0]);save();schemesSheet();renderWork();toast('优先级已调整');return;
  }
  else if(a==='fixed-edit-scheme'){saveScheduleInputs();UI.fixedScheme=id;save();scheduleSheet();return}
+ else if(a==='scheme-edit-fixed'){flushSchemeName(id);UI.fixedScheme=id;save();scheduleSheet();return}
+ else if(a==='scheme-back'){saveScheduleInputs();var bid=el.getAttribute('data-id')||UI.fixedScheme;save();if(bid)schemeEditSheet(bid);else schemesSheet();return}
  else if(a==='scheme-day'){var sd=ST.scheduleSchemes.find(function(x){return x.id===id}),dv=parseInt(v,10),ix=(sd.days||[]).indexOf(dv);sd.days=sd.days||[];if(ix>=0)sd.days.splice(ix,1);else sd.days.push(dv);save();schemeEditSheet(id)}
  else if(a==='scheme-copy'){var scp=ST.scheduleSchemes.find(function(x){return x.id===id});scp.fixed=reIdFixed(currentFixed());save();toast('已复制当前生效的固定时间');schemeEditSheet(id)}
  else if(a==='scheme-save'){var scv=ST.scheduleSchemes.find(function(x){return x.id===id});scv.name=document.getElementById('sc-name').value.trim()||'方案';save();hideSheet();schemesSheet()}
