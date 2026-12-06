@@ -65,7 +65,7 @@ var TIER_DEF={
  '75':{politics:{c:15,t:15},common:{c:8,t:null},verbal:{c:23,t:27},math:{c:5,t:10},judge:{c:30,t:33},data:{c:17,t:27}},
  '80':{politics:{c:16,t:15},common:{c:8,t:null},verbal:{c:24,t:27},math:{c:7,t:15},judge:{c:31,t:33},data:{c:18,t:25}}
 };
-var ST,UI={tab:'work',paperType:'xingce',anaType:'xingce',source:'全部',anaPaper:'',mistakeFilter:'全部',subAdd:{},subAna:{},editPaper:null,editMistake:null,tierDraft:null,habitDraft:null,mindId:'',draftMods:null,flashRevealed:false,flashList:[],flashIdx:0,noteRevealed:false,noteList:[],noteIdx:0,noteDraft:null,noteFilter:'全部',groupMistake:false,groupNote:false,batchMode:false,batchSel:{},batchVisible:[],foldGroups:{},taskFold:{},reciteMs:'',reciteIdx:0,reciteShow:false,recitePrompted:false,exportForm:null};
+var ST,UI={tab:'work',paperType:'xingce',anaType:'xingce',source:'全部',anaPaper:'',mistakeFilter:'全部',subAdd:{},subAna:{},editPaper:null,editMistake:null,tierDraft:null,habitDraft:null,mindId:'',draftMods:null,flashRevealed:false,flashList:[],flashIdx:0,noteRevealed:false,noteList:[],noteIdx:0,noteDraft:null,noteFilter:'全部',groupMistake:false,groupNote:false,batchMode:false,batchSel:{},batchVisible:[],foldGroups:{},taskFold:{},planDay:{},reciteMs:'',reciteIdx:0,reciteShow:false,recitePrompted:false,exportForm:null};
 
 function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;')}
 function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,7)}
@@ -385,33 +385,15 @@ function closeImgViewer(){
  try{if(screen.orientation&&screen.orientation.unlock)screen.orientation.unlock()}catch(e){}
 }
 function ivSetMode(m){IV.mode=m;IV.z=1;var st=document.getElementById('ivstage');st.scrollTop=0;st.scrollLeft=0;ivLayout()}
-/* 点「横屏」：先试全屏 + 屏幕方向锁；手机/浏览器不支持时把图片本身转 90° */
+/* 点「横屏」：直接把图片转 90°。看图器本身已是全屏覆盖层，不再调用系统全屏，
+   避免 iOS 弹出「如需退出全屏模式，请从顶部拖动…」的系统提示挡住画面。 */
 function ivRotateImage(){
  IV.rot=IV.rot?0:90;
  var rb=document.getElementById('iv-rot');if(rb)rb.textContent=IV.rot?'↺ 转回':'↻ 横屏';
  var st=document.getElementById('ivstage');st.scrollTop=0;st.scrollLeft=0;ivLayout();
  toast(IV.rot?'图片已旋转 90°，上下拖动看全文':'已转回正向');
 }
-function ivLandscape(){
- if(IV.rot){ivRotateImage();return}
- var v=document.getElementById('imgv');
- function fallback(){ivRotateImage()}
- function afterFull(){
-  try{
-   if(screen.orientation&&screen.orientation.lock){
-    var pr=screen.orientation.lock('landscape');
-    if(pr&&pr.then)pr.then(function(){toast('已横屏，点「铺满宽」字更大')}).catch(fallback);
-    else fallback();
-   }else fallback();
-  }catch(e){fallback()}
- }
- try{
-  var req=v.requestFullscreen||v.webkitRequestFullscreen;
-  if(!req){fallback();return}
-  var pr2=req.call(v);IV.full=true;
-  if(pr2&&pr2.then)pr2.then(afterFull).catch(fallback);else afterFull();
- }catch(e){fallback()}
-}
+function ivLandscape(){ivRotateImage()}
 function ivSetZoom(z){IV.z=Math.max(.5,Math.min(5,z));var st=document.getElementById('ivstage'),cx=st.scrollLeft+st.clientWidth/2,cy=st.scrollTop+st.clientHeight/2;ivLayout();st.scrollLeft=Math.max(0,cx-st.clientWidth/2);st.scrollTop=Math.max(0,cy-st.clientHeight/2)}
 function initImgViewer(){
  var st=document.getElementById('ivstage');if(!st)return;
@@ -731,6 +713,28 @@ var WHOLE_METHODS={
  math:'数量：不追求全对，抓基础分不拖后腿；赋值法、方程法、代入排除练熟，遇到同类题快速上手，难题直接跳过。',
  shenlun:'申论：不死背模板，依托材料作答；概括找准问题/措施/成效条理写清；对策落地分层；公文熟通知、倡议书格式，要点全部来自材料。'
 };
+/* 具体行动池：任务标题只写「做什么 / 多少题 / 多少分 / 哪一类」，方法条文留在「方法速查」里，
+   不再塞进任务名。每个模块多套动作按天轮换，避免 7 天复制粘贴。 */
+var ACTION_POOL={
+ data:['资料分析 · 增长率 / 增长量 10 题限时 15 分','资料分析 · 比重 / 平均数 10 题限时 15 分','资料分析 · 混合运算 10 题限时 15 分','资料分析 · 倍数 / 比值 10 题限时 15 分','资料分析 · 隔年增长 10 题限时 15 分','资料分析 · 综合判断 10 题限时 15 分','资料分析 · 速算专项 15 题限时 20 分'],
+ judge:['判断推理 · 图形推理 15 题限时 18 分','判断推理 · 定义判断 15 题限时 18 分','判断推理 · 类比推理 15 题限时 15 分','判断推理 · 逻辑判断（加强削弱）12 题限时 20 分','判断推理 · 一拖五 1 组限时 12 分','判断推理 · 图推数量规律 12 题限时 15 分','判断推理 · 混合小测 20 题限时 25 分'],
+ verbal:['言语理解 · 逻辑填空 20 题限时 18 分','言语理解 · 片段阅读 15 题限时 20 分','言语理解 · 语句排序 / 衔接 12 题限时 15 分','言语理解 · 标题填入 / 意图判断 15 题限时 18 分','言语理解 · 逻辑填空生词回炉 20 题','言语理解 · 主题句划练 15 题限时 18 分','言语理解 · 混合小测 25 题限时 25 分'],
+ math:['数量关系 · 工程 / 效率 8 题限时 15 分','数量关系 · 行程问题 8 题限时 15 分','数量关系 · 排列组合 8 题限时 15 分','数量关系 · 经济利润 8 题限时 15 分','数量关系 · 几何 / 容斥 8 题限时 15 分','数量关系 · 代入排除练手 10 题','数量关系 · 高频题型混合 10 题限时 20 分'],
+ politics:['政治理论 · 考点速记 20 题 + 错题标注','政治理论 · 时政表述 20 题 + 错因归类','政治理论 · 限时 25 题 + 回看错题'],
+ common:['常识判断 · 文史高频 20 题 + 笔记 5 条','常识判断 · 科技生活 20 题 + 笔记 5 条','常识判断 · 法律国情 20 题 + 笔记 5 条'],
+ shenlun:['申论 · 概括归纳真题 1 题（300 字内）','申论 · 提出对策真题 1 题 + 对照要点','申论 · 综合分析真题 1 题 + 改写','申论 · 公文（通知 / 倡议书）1 题','申论 · 文章写作提纲 1 篇（列 5 段要点）','申论 · 小题 3 道限时练','申论 · 整卷限时作答 + 批改']
+};
+function actOf(mod,dayIdx){var a=ACTION_POOL[mod]||ACTION_POOL.common;return a[dayIdx%a.length]}
+/* 旧计划任务标题净化：去掉拼在括号里的大段方法条文，让历史计划也不再是"方法论列表" */
+function cleanTaskText(t){
+ var s=String(t||'');
+ s=s.replace(/（[^）]{25,}）/g,'');            // 去掉超长括号（整段方法）
+ s=s.replace(/方法\s*\/\s*速算\s*\/\s*排除法/g,'').replace(/方法\s*\/\s*速算/g,'');
+ s=s.replace(/\s{2,}/g,' ').trim();
+ return s||'专项练习';
+}
+/* 错题复盘轮换角度：即便只有几道错题，7 天也做不同的事 */
+var REVIEW_ANGLES=['只重做这 1 道并写出最优解','归类错因（盲区 / 粗心 / 方法）后重做','隔天回炉：先盖答案再做','把这题讲给自己听 1 遍','同题型再找 2 道练手','对照解析标出卡住的那一步','整理进错题本并设 3 天后复习'];
 var WHOLE_SUBJECTS=[{key:'xingce',name:'行测',total:450},{key:'common',name:'常识时政（行测内模块）',total:200},{key:'shenlun',name:'申论',total:250}];
 var WHOLE_STAGE_INFO={
  base:{name:'启动打底',desc:'12 月启动打底：行测主攻资料 / 判断 / 言语，听课学方法 + 基础题，暂不硬啃数量；申论跟课搭框架、多看参考答案学找点，不用大量动笔；稳住节奏。'},
@@ -917,32 +921,30 @@ function planBuildWhole(cfg){
   var bx=Math.max(0,budget.xingce);
   if(bx>0){
    var p=wholeSplit(bx,[30,120,30]),wkFocus=focusForWeek(date,cfg.focus||[]),tipMod=pickWholeMod(st.key,seqIdx++,wkFocus,weak),modName=(XC.find(function(m){return m.key===tipMod})||{}).name||tipMod;
-   var tip=st.key==='sprint'?'套卷按真实节奏做完再复盘':(WHOLE_METHODS[tipMod]||'');
-   if(p[0]>=10)tasks.push(newTask(date,{text:'行测技巧 · '+modName+'方法 / 速算 / 排除法（'+tip+'）',est:p[0],mod:'course',modName:'行测技巧',sub:'xingce',stage:st.key},slot++));
-   if(st.key==='sprint'&&p[1]>=10)tasks.push(newTask(date,{text:'全真模考 · 上午 9:00–11:00 行测套卷（近 5 年陕西省考真题 · 涂卡计时 · 到点停笔）',est:p[1],mod:'mock',modName:'模考',sub:'xingce',stage:st.key},slot++));
-   else if(st.key!=='sprint'&&p[1]>=10)tasks.push(newTask(date,{text:(st.key==='base'?'基础':'强化')+' · '+modName+'专项 '+p[1]+' 分（'+tip+'）',est:p[1],mod:tipMod,modName:modName,sub:'xingce',stage:st.key},slot++));
+   // 行动全部具体化：题量 + 限时 + 对象；方法条文只在「方法速查」里查，不再进任务名
+   if(p[0]>=10)tasks.push(newTask(date,{text:actOf(tipMod,dayIdx),est:p[0],mod:'course',modName:'行测技巧',sub:'xingce',stage:st.key},slot++));
+   if(st.key==='sprint'&&p[1]>=10)tasks.push(newTask(date,{text:'全真模考 · 上午 9:00–11:00 完成 1 套行测真题（涂卡计时，到点停笔）',est:p[1],mod:'mock',modName:'模考',sub:'xingce',stage:st.key},slot++));
+   else if(st.key!=='sprint'&&p[1]>=10)tasks.push(newTask(date,{text:actOf(tipMod,dayIdx+3),est:p[1],mod:tipMod,modName:modName,sub:'xingce',stage:st.key},slot++));
    var rpM=rpMistakes.length?rpMistakes[dayIdx%rpMistakes.length]:null;
-   var rpText=rpM?('复盘本题：'+String(rpM.content).slice(0,40)+(rpM.qNo?'（第'+rpM.qNo+'题）':'')+' · 记题干 + 最优解'):'梳理错因（知识盲区 / 审题粗心 / 方法不对），只记题干 + 最优解';
+   var rpLabel=rpM?(rpM.qNo?'第 '+rpM.qNo+' 题':'这道「'+String(rpM.content).slice(0,12)+'」'):'1 道 '+modName+' 错题';
+   var rpText=(rpM?'复盘 '+rpLabel:'从错题本挑 '+rpLabel)+'：'+REVIEW_ANGLES[dayIdx%REVIEW_ANGLES.length];
    if(p[2]>=10)tasks.push(newTask(date,{text:'错题复盘 · '+rpText,est:p[2],mod:'review',modName:'复盘',sub:'xingce',stage:st.key},slot++));
   }
   var bc=Math.max(0,budget.common);
   if(bc>0){
    var pc=wholeSplit(bc,st.key==='sprint'?[1,1,1]:[1,1]);
    var ct=COMMON_TOPICS[dayIdx%COMMON_TOPICS.length];
-   if(pc[0]>=10)tasks.push(newTask(date,{text:'常识时政 · '+ct+'：刷题记忆关键词（看过答案留印象）',est:pc[0],mod:'common',modName:'常识时政',sub:'xingce',subMod:'common',stage:st.key},slot++));
-   if(pc[1]>=10)tasks.push(newTask(date,{text:'常识时政 · '+ct+'：时政题库 + 碎片时间听新闻',est:pc[1],mod:'common',modName:'常识时政',sub:'xingce',subMod:'common',stage:st.key},slot++));
-   if(pc[2]>=10)tasks.push(newTask(date,{text:'常识时政 · 限时小测 + 错题关键词回炉（'+ct+'）',est:pc[2],mod:'common',modName:'常识时政',sub:'xingce',subMod:'common',stage:st.key},slot++));
+   if(pc[0]>=10)tasks.push(newTask(date,{text:'常识时政 · '+ct+' 题库 15 题，错题摘 3 个关键词',est:pc[0],mod:'common',modName:'常识时政',sub:'xingce',subMod:'common',stage:st.key},slot++));
+   if(pc[1]>=10)tasks.push(newTask(date,{text:'常识时政 · 听新闻 10 分钟，记 2 条'+ct+'要点',est:pc[1],mod:'common',modName:'常识时政',sub:'xingce',subMod:'common',stage:st.key},slot++));
+   if(pc[2]>=10)tasks.push(newTask(date,{text:'常识时政 · '+ct+' 限时小测 15 题 + 回炉昨日错题',est:pc[2],mod:'common',modName:'常识时政',sub:'xingce',subMod:'common',stage:st.key},slot++));
   }
   var bs=Math.max(0,budget.shenlun);
   if(bs>0){
    var ps=wholeSplit(bs,[40,60,50]);
-   var slTopic=SL_TOPICS[dayIdx%SL_TOPICS.length];
-   var tpl=st.key==='base'?['申论听课 · 跟课梳理'+slTopic+'的答题逻辑','申论看参考答案 · 学'+slTopic+'的找点思路，暂不大量动笔','申论积累 · 摘抄'+slTopic+'的规范表述']
-     :st.key==='strong'?['申论听课 · 按'+slTopic+'复盘框架与加工思路','申论小题 3 道 · 专练'+slTopic+'，自己总结找点加工','申论批改 · 对照答案改卷，归纳'+slTopic+'答题思路']
-     :['申论听课 · '+slTopic+'高频考点与格式速过','申论整卷限时 · 严格依托材料作答（重点：'+slTopic+'）','申论复盘 · 对照要点批改，'+slTopic+'巩固'];
-   if(ps[0]>=10)tasks.push(newTask(date,{text:tpl[0],est:ps[0],mod:'shenlun',modName:'申论',sub:'shenlun',stage:st.key},slot++));
-   if(ps[1]>=10)tasks.push(newTask(date,{text:tpl[1]+'（'+WHOLE_METHODS.shenlun+'）',est:ps[1],mod:'shenlun',modName:'申论',sub:'shenlun',stage:st.key},slot++));
-   if(ps[2]>=10)tasks.push(newTask(date,{text:tpl[2],est:ps[2],mod:'shenlun',modName:'申论',sub:'shenlun',stage:st.key},slot++));
+   var slAct=actOf('shenlun',dayIdx),slType=SL_TOPICS[dayIdx%SL_TOPICS.length];
+   if(ps[0]>=10)tasks.push(newTask(date,{text:'申论 · 精读 '+slType+' 参考答案 1 篇，标出 5 个得分点',est:ps[0],mod:'shenlun',modName:'申论',sub:'shenlun',stage:st.key},slot++));
+   if(ps[1]>=10)tasks.push(newTask(date,{text:slAct,est:ps[1],mod:'shenlun',modName:'申论',sub:'shenlun',stage:st.key},slot++));
+   if(ps[2]>=10)tasks.push(newTask(date,{text:'申论 · 批改今天的'+slType+'这道题，按参考答案补漏并写 3 条改进',est:ps[2],mod:'shenlun',modName:'申论',sub:'shenlun',stage:st.key},slot++));
   }
   // 每周复盘日：加复盘 + 结合背诵里程碑
   if(isReviewDay){
@@ -1039,11 +1041,20 @@ function planCard(){
   days.push({date:dt,list:list,mins:mins,wd:['日','一','二','三','四','五','六'][new Date(dt+'T00:00:00').getDay()]});
  }
  if(days.length){
-  h+='<div class="divider" style="margin:10px 0 6px"></div><div class="small" style="font-weight:600;margin-bottom:6px;">接下来 7 天</div>';
+  h+='<div class="divider" style="margin:10px 0 6px"></div><div class="small" style="font-weight:600;margin-bottom:6px;">接下来 7 天 <span class="tiny muted" style="font-weight:400">· 点日期展开当天事项</span></div>';
   days.forEach(function(day){
-   h+='<div style="margin-bottom:8px;padding:8px 9px;border:1px solid #E8E8E2;border-radius:8px'+(day.date===todayT?';background:#F4FBF8;border-color:#9DD9C4':'')+'">';
-   h+='<div class="row" style="justify-content:space-between;margin-bottom:5px"><b style="font-size:12px">'+(day.date===todayT?'今天':day.date===addDays(todayT,1)?'明天':'周'+day.wd)+' '+cnDate(day.date)+'</b><span class="tiny muted">'+day.list.length+' 项 · 预计 '+Math.round(day.mins/60*10)/10+' 小时</span></div>';
-   day.list.forEach(function(x){var dn=isDone(x.date,'t'+x.id);h+='<div class="row" style="padding:2px 0"><span class="'+(dn?'done':'')+'" style="flex:1;font-size:12px">'+(dn?'✓ ':'· ')+esc(x.text)+'</span><span class="tiny muted">'+(num(x.est)||0)+' 分</span></div>'});
+   var open=UI.planDay&&UI.planDay[day.date]!=null?UI.planDay[day.date]:(day.date===todayT);
+   h+='<div style="margin-bottom:6px;border:1px solid #E8E8E2;border-radius:8px'+(day.date===todayT?';background:#F4FBF8;border-color:#9DD9C4':'')+'">';
+   h+='<div class="row" data-act="plan-day-fold" data-v="'+day.date+'" style="justify-content:space-between;padding:8px 9px;cursor:pointer"><b style="font-size:12px">'+(day.date===todayT?'今天':day.date===addDays(todayT,1)?'明天':'周'+day.wd)+' '+cnDate(day.date)+'</b><span class="tiny muted">'+day.list.length+' 项 · '+Math.round(day.mins/60*10)/10+' 小时 <span style="display:inline-block;transition:transform .15s;'+(open?'transform:rotate(90deg)':'')+'">▸</span></span></div>';
+   if(open){
+    var byMod={};day.list.forEach(function(x){var k=x.modName||'任务';(byMod[k]=byMod[k]||[]).push(x)});
+    h+='<div style="padding:0 9px 8px">';
+    Object.keys(byMod).forEach(function(k){
+     h+='<div class="tiny muted" style="margin:6px 0 3px;font-weight:600">'+esc(k)+'</div>';
+     byMod[k].forEach(function(x){var dn=isDone(x.date,'t'+x.id),txt=cleanTaskText(x.text);if(txt.length>30)txt=txt.slice(0,30)+'…';h+='<div class="row" style="padding:2px 0"><span class="'+(dn?'done':'')+'" style="flex:1;font-size:12px">'+(dn?'✓ ':'· ')+esc(txt)+'</span><span class="tiny muted">'+(num(x.est)||0)+' 分</span></div>'});
+    });
+    h+='</div>';
+   }
    h+='</div>';
   });
  }
@@ -1163,7 +1174,7 @@ function collectTasks(){
  dueMistakes().forEach(function(x){push('r'+x.m.id,(x.m.module||'错题')+' · 闪卡',5,'到期闪卡')});
  noteQueue().list.forEach(function(x){push('n'+x.n.id,x.n.term+' · 知识点',3,'到期知识点')});
  ST.habits.filter(function(h){return habitDueOn(h,t)}).forEach(function(x){push('h'+x.id,x.text,10,'固定习惯')});
- ST.tasks.filter(function(x){return x.date===t}).forEach(function(x){push('t'+x.id,x.text,x.est||15,x.source||'临时清单')});
+ ST.tasks.filter(function(x){return x.date===t}).forEach(function(x){push('t'+x.id,cleanTaskText(x.text),x.est||15,x.source||'临时清单')});
  ST.materials.forEach(function(m){var tp=(m.topics||[]).find(function(x){return x.status==='在看'});if(!tp)return;if(ST.tasks.some(function(x){return x.date===t&&x.planId&&x.ref&&x.ref.type==='material'&&x.ref.id===m.id}))return;push('m'+m.id,m.name+' · '+tp.name,20,'学习资料')});
  ST.courses.forEach(function(c){if(ST.tasks.some(function(x){return x.date===t&&x.planId&&x.ref&&x.ref.type==='course'&&x.ref.id===c.id}))return;push('c'+c.id,c.name+' · 第'+(c.mainNext||1)+'讲',25,'网课进度')});
  (pd.custom||[]).forEach(function(c){if(pd.removed[c.key])return;tasks.push({key:c.key,label:c.label,est:c.est,type:c.type||'focus',source:'今日安排',custom:c})});
@@ -1390,7 +1401,7 @@ function renderRecite(){
  if(n)h+='<div class="small">'+esc(n.meaning||'（没填含义）')+'</div>';
  if(m&&m.answerImgId)h+='<img id="recite-ansimg" class="zoomimg" style="width:100%;max-height:260px;object-fit:contain;border-radius:10px;background:#F1EFE8;margin-top:8px;display:none;cursor:zoom-in" alt="解析（点开看大图）">';
  h+='</div>';
- h+=UI.reciteShow?'<div class="grid2" style="margin-top:10px"><button class="btn danger" data-act="recite-rate" data-v="no">不会</button><button class="btn primary" data-act="recite-rate" data-v="yes">会了</button></div>':'<button class="btn primary wide" data-act="recite-show" style="margin-top:10px">显示答案</button>';
+ h+=UI.reciteShow?'<div class="grid2" style="margin-top:10px"><button class="btn" data-act="recite-hide">再遮住</button><button class="btn" data-act="recite-show">显示答案</button></div><div class="grid2" style="margin-top:8px"><button class="btn danger" data-act="recite-rate" data-v="no">不会</button><button class="btn primary" data-act="recite-rate" data-v="yes">会了</button></div>':'<button class="btn primary wide" data-act="recite-show" style="margin-top:10px">显示答案</button>';
  h+='<div class="tiny muted" style="margin-top:8px">第 '+((UI.reciteIdx||0)+1)+' / '+q.list.length+' 项 · 还能背 '+q.left+' 项</div></div>';
  page.innerHTML=h;
  if(m)loadStemImg(m,'recite-stem');
@@ -3222,6 +3233,7 @@ document.addEventListener('click',function(e){
   toast('已恢复方法论配比 180 / 60 / 90');
  }
  else if(a==='plan-methods'){UI.methods=!UI.methods;renderWork()}
+ else if(a==='plan-day-fold'){UI.planDay=UI.planDay||{};UI.planDay[v]=!UI.planDay[v];renderWork()}
  else if(a==='plan-ms-sheet'){planMilestoneSheet()}
  else if(a==='plan-save-goal'){planSaveGoal(parseInt(el.getAttribute('data-i'),10)||0)}
  else if(a==='plan-resync'){planResync()}
@@ -3380,6 +3392,7 @@ else if(a==='schemes-sheet'){schemesSheet()}
   else if(a==='go-recite'){var rmid=id||(el.getAttribute('data-key')||'').replace(/^b/,'');if(rmid)UI.reciteMs=rmid;UI.reciteIdx=0;UI.reciteShow=false;go('recite')}
  else if(a==='recite-ms'){UI.reciteMs=id;UI.reciteIdx=0;UI.reciteShow=false;renderRecite()}
  else if(a==='recite-show'){UI.reciteShow=true;renderRecite()}
+ else if(a==='recite-hide'){UI.reciteShow=false;renderRecite()}
  else if(a==='recite-rate'){reciteRateCurrent(v==='yes')}
  else if(a==='go-work'){go('work')}
  else if(a==='ms-new'){var mtype=el.getAttribute('data-type'),mlist=mtype==='note'?ST.notes.filter(function(n){return UI.noteFilter==='全部'||n.module===UI.noteFilter}):ST.mistakes.filter(function(x){return UI.mistakeFilter==='全部'||x.sourceType===UI.mistakeFilter});milestoneSheet(mtype,(mtype==='note'?UI.noteFilter:UI.mistakeFilter)+(mtype==='note'?' · 知识点':' · 错题'),mlist.length)}
