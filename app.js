@@ -85,13 +85,14 @@ function workNavHTML(parts){
  return h+'</div>';
 }
 function workNavHighlight(){
- var nav=document.getElementById('worknav');if(!nav)return;
- var chips=nav.querySelectorAll('.wnchip[data-m]'),best='',bestD=1e9;
+ var chips=document.querySelectorAll('#sidebar .sb-item[data-m]');if(!chips.length)return;
+ var best='',bestD=1e9;
  chips.forEach(function(c){
   var m=document.getElementById('wmod-'+c.getAttribute('data-m'));if(!m)return;
   var d=Math.abs(m.getBoundingClientRect().top-8);
   if(d<bestD){bestD=d;best=c.getAttribute('data-m')}
  });
+ if(best)UI.sbCur=best;
  chips.forEach(function(c){c.classList.toggle('on',c.getAttribute('data-m')===best)});
 }
 function workOrderSheet(){
@@ -103,6 +104,59 @@ function workOrderSheet(){
  h+='<button class="btn wide" data-act="work-order-reset" style="margin-top:12px">恢复默认顺序</button>';
  h+='<button class="btn primary wide" data-act="sheet-close" style="margin-top:6px">完成</button>';
  showSheet(h);
+}
+/* ============ 左侧竖排侧边栏（分组 / 最近 / 新建任务） ============ */
+var SB_PAGES=[['work','工作台','🏠'],['add','记卷','✍️'],['analysis','分析','📈'],['mistakes','错题','📕'],['recite','背诵','🔁'],['notes','知识','📚'],['me','我的','⚙️']];
+function sbRecent(){return Array.isArray(ST.sbRecent)?ST.sbRecent:[]}
+function sbPushRecent(kind,id){
+ var r=sbRecent().filter(function(x){return !(x.k===kind&&x.id===id)});
+ r.unshift({k:kind,id:id,at:Date.now()});ST.sbRecent=r.slice(0,6);save();
+}
+function renderSidebar(){
+ var host=document.getElementById('sb-body');if(!host)return;
+ var h='<button class="sb-newbtn" data-act="sb-new">＋ 新建任务</button>';
+ // 最近访问（页面 + 板块）
+ var rec=sbRecent(),shown=0;
+ if(rec.length){
+  var rl='<div class="sb-sec"><div class="sb-sect"><span>最近</span></div>';
+  rec.forEach(function(x){
+   if(shown>=5)return;
+   var nm='',ic='',act='',attr='';
+   if(x.k==='tab'){var pg=SB_PAGES.find(function(p){return p[0]===x.id});if(!pg)return;nm=pg[1];ic=pg[2];act='sb-tab';attr='data-tab="'+x.id+'"'}
+   else{var m=WORK_MODS.find(function(q){return q.id===x.id});if(!m)return;nm=m.name;ic=m.icon;act='sb-jump';attr='data-m="'+x.id+'"'}
+   rl+='<button class="sb-item'+(act==='sb-tab'&&UI.tab===x.id?' on':'')+'" data-act="'+act+'" '+attr+'><span class="ico">'+ic+'</span><span class="grow">'+esc(nm)+'</span></button>';shown++;
+  });
+  if(shown)host.innerHTML=rl+'</div>';else host.innerHTML='';
+ } else host.innerHTML='';
+ h+=host.innerHTML;host.innerHTML='';
+ // 功能分组
+ h+='<div class="sb-sec"><div class="sb-sect"><span>功能</span><span class="grow"></span></div>';
+ SB_PAGES.forEach(function(p){h+='<button class="sb-item'+(UI.tab===p[0]?' on':'')+'" data-act="sb-tab" data-tab="'+p[0]+'"><span class="ico">'+p[2]+'</span><span class="grow">'+p[1]+'</span></button>'});
+ h+='</div>';
+ // 工作台板块分组（可排序）
+ h+='<div class="sb-sec"><div class="sb-sect"><span>工作台板块</span><span class="grow"></span><button class="toggle" data-act="work-order-sheet">⇅ 排序</button></div>';
+ workOrder().forEach(function(id){
+  var m=WORK_MODS.find(function(x){return x.id===id});if(!m)return;
+  h+='<button class="sb-item'+(UI.tab==='work'&&UI.sbCur===id?' on':'')+'" data-act="sb-jump" data-m="'+id+'"><span class="ico">'+m.icon+'</span><span class="grow">'+esc(m.name)+'</span></button>';
+ });
+ h+='</div>';
+ host.innerHTML=h;
+}
+function sbNewSheet(){
+ showSheet('<h2>新建任务</h2><div class="tiny muted" style="margin:-6px 0 12px">快捷创建，存到本机。</div>'+
+  '<button class="btn wide" data-act="sb-quick" data-v="paper">✍️ 记一套卷</button>'+
+  '<button class="btn wide" data-act="sb-quick" data-v="mistake">📕 记一道错题</button>'+
+  '<button class="btn wide" data-act="sb-quick" data-v="note">📚 记一条知识</button>'+
+  '<button class="btn wide" data-act="sb-quick" data-v="countdown">⏳ 添加倒计时</button>'+
+  '<button class="btn wide" data-act="sb-quick" data-v="plan">📋 制定备考计划</button>'+
+  '<button class="btn wide" data-act="sb-quick" data-v="fixed">🕒 编辑固定时间</button>');
+}
+function toggleSidebar(force){
+ var narrow=window.innerWidth<=820;
+ var b=document.body;
+ if(narrow){var on=force==null?!b.classList.contains('sb-open'):force;b.classList.toggle('sb-open',on)}
+ else{var col=force==null?!b.classList.contains('sb-collapsed'):force;b.classList.toggle('sb-collapsed',col);ST.sbCollapsed=col;save()}
+ if(window.innerWidth>820)renderSidebar();
 }
 function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;')}
 function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,7)}
@@ -152,7 +206,7 @@ function load(){
  }
  ST=blankData();ST.papers=[seedPaper()];normalize();save();
 }
-function normalize(){ST.tiers=ST.tiers||JSON.parse(JSON.stringify(TIER_DEF));ST.mistakes=ST.mistakes||[];ST.notes=ST.notes||[];ST.tasks=ST.tasks||[];ST.studyPlan=ST.studyPlan||null;ST.habits=ST.habits||[];ST.countdowns=ST.countdowns||[];ST.resources=ST.resources||[];ST.materials=ST.materials||[];ST.courses=ST.courses||[];ST.schedule=ST.schedule||defaultSchedule();ST.prefs=ST.prefs||defaultPrefs();ST.dayPlan=ST.dayPlan||{};ST.scheduleSchemes=ST.scheduleSchemes||[];ST.milestones=ST.milestones||[];ST.taskDone=ST.taskDone||{};ST.weekFocus=ST.weekFocus||{};ST.fixedDone=ST.fixedDone||{};
+function normalize(){ST.tiers=ST.tiers||JSON.parse(JSON.stringify(TIER_DEF));ST.mistakes=ST.mistakes||[];ST.notes=ST.notes||[];ST.tasks=ST.tasks||[];ST.studyPlan=ST.studyPlan||null;ST.habits=ST.habits||[];ST.countdowns=ST.countdowns||[];ST.resources=ST.resources||[];ST.materials=ST.materials||[];ST.courses=ST.courses||[];ST.schedule=ST.schedule||defaultSchedule();ST.prefs=ST.prefs||defaultPrefs();ST.dayPlan=ST.dayPlan||{};ST.scheduleSchemes=ST.scheduleSchemes||[];ST.milestones=ST.milestones||[];ST.taskDone=ST.taskDone||{};ST.weekFocus=ST.weekFocus||{};ST.fixedDone=ST.fixedDone||{};ST.sbRecent=ST.sbRecent||[];
  if(!ST.scheduleSchemes.length)ST.scheduleSchemes.push({id:uid(),name:'默认方案',days:[],enabled:true,fixed:JSON.parse(JSON.stringify(ST.schedule.fixed||defaultSchedule().fixed))});
  ST.scheduleSchemes.forEach(function(sc){if(sc.enabled==null)sc.enabled=true;sc.days=sc.days||[];sc.fixed=sc.fixed||[]});
  ST.milestones.forEach(function(ms){ms.dailyLog=ms.dailyLog||{};if(ms.deadline&&ms.deadline<today()){ms.deadline=addDays(today(),7);var left=Math.max(0,(ms.total||0)-(ms.done||0));ms.daily=Math.max(1,Math.ceil(left/7))}});
@@ -445,6 +499,7 @@ function initImgViewer(){
 }
 function confirmBox(msg,cb){showSheet('<h2>请确认</h2><div class="note" style="margin-bottom:14px">'+esc(msg)+'</div><button class="btn danger wide" data-act="confirm-yes">确认</button><button class="btn wide" data-act="sheet-close">取消</button>');document.getElementById('sheet')._cb=cb}
 function go(tab){UI.tab=tab;document.querySelectorAll('.page').forEach(function(el){el.classList.remove('on')});document.getElementById('page-'+tab).classList.add('on');renderNav();render();try{window.scrollTo(0,0)}catch(e){}
+ sbPushRecent('tab',tab);renderSidebar();if(window.innerWidth<=820)toggleSidebar(false);
  if(tab==='work'&&!UI.recitePrompted){UI.recitePrompted=true;var pn=ST.milestones.reduce(function(a,ms){return a+reciteQueue(ms).need},0);if(pn)setTimeout(function(){showSheet('<h2>今天还有 '+pn+' 项背诵</h2><div class="note" style="margin-bottom:12px;">已按「到期 + 薄弱优先」挑好具体错题和知识点，点进去就能背。</div><button class="btn primary wide" data-act="go-recite">开始背诵</button><button class="btn wide" data-act="sheet-close">稍后再说</button>')},120)}}
 function renderNav(){
  var items=[['work','工作台','M3 10.5 12 3l9 7.5V21H3z'],['add','记卷','M12 5v14M5 12h14'],['analysis','分析','M4 20V10M10 20V4M16 20v-7M22 20H2'],['mistakes','错题','M6 3h9l4 4v14H6zM15 3v5h4M9 12h7M9 16h7'],['recite','背诵','M4 4h7v16H4zM13 4h7v16h-7zM6 8h3M15 8h3'],['notes','知识','M4 5h16v14H4zM8 9h8M8 13h6'],['me','我的','M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4 3.6-6 8-6s8 2 8 6']];
@@ -1284,6 +1339,7 @@ function schemesSheet(){
    '</button>'+
    '<button class="btn sm" data-act="scheme-move" data-id="'+sc.id+'" data-v="-1"'+(i===0?' disabled':'')+'>↑</button>'+
    '<button class="btn sm" data-act="scheme-move" data-id="'+sc.id+'" data-v="1"'+(i===ST.scheduleSchemes.length-1?' disabled':'')+'>↓</button>'+
+   '<button class="btn sm" data-act="del-scheme" data-id="'+sc.id+'" title="删除这套方案"'+(ST.scheduleSchemes.length<=1?' disabled':'')+' style="color:var(--red);border-color:#F0CFCF">×</button>'+
   '</div>';
  });
  h+='<button class="btn primary wide" data-act="add-scheme">+ 新建方案</button>';
@@ -1305,7 +1361,7 @@ function schemeEditSheet(id){
  else h+='<div class="tiny muted" style="line-height:1.7;margin-bottom:8px;">'+sc.fixed.map(function(f){return esc(fmtMin(minOf(f.start)))+'–'+esc(fmtMin(minOf(f.end)))+' '+esc(f.label||'固定事项')+(f.study?' ✓可打卡':'')}).join('<br>')+'</div>';
  h+='<button class="btn wide" data-act="scheme-edit-fixed" data-id="'+id+'">'+(sc.fixed&&sc.fixed.length?'编辑这套的固定时间':'新建这套的固定时间')+'</button>';
  h+='<button class="btn wide" data-act="scheme-copy" data-id="'+id+'">复制当前固定时间到这套方案</button><button class="btn primary wide" data-act="scheme-save" data-id="'+id+'">保存方案</button>';
- if(sc.days&&sc.days.length)h+='<button class="btn danger wide" data-act="del-scheme" data-id="'+id+'">删除这套方案</button>';
+ if(ST.scheduleSchemes.length>1)h+='<button class="btn danger wide" data-act="del-scheme" data-id="'+id+'">删除这套方案</button>';
  showSheet(h);
  var inp=document.getElementById('sc-name');if(inp)inp.addEventListener('change',function(){flushSchemeName(id)});
 }
@@ -1682,7 +1738,6 @@ function renderWork(){
   parts.courses+='<div style="margin-bottom:10px"><div class="mod-line"><button class="toggle" data-act="manage-course" data-id="'+c.id+'" style="font-size:12px;font-weight:600;">'+esc(c.name)+'</button><span style="font-weight:600">'+cv.length+'/'+tot+' · '+pr+'%</span></div><div class="bar"><i style="width:'+pr+'%;background:'+(pr>=70?'#1D9E75':pr>=40?'#BA7517':'#B4B2A9')+'"></i></div><div class="tiny muted">'+(c.teacher?esc(c.teacher)+' · ':'')+'单讲 '+(c.minPerLesson||45)+' 分 · 下次从第 '+esc(c.mainNext||1)+' 讲 · 待回看 '+pending.length+' 条 · <button class="toggle" data-act="del-course" data-id="'+c.id+'">删除</button></div></div>'
  });
  parts.courses+='</div>';
-  h+=workNavHTML(parts);
  workOrder().forEach(function(id){if(parts[id])h+='<div class="wmod" id="wmod-'+id+'">'+parts[id]+'</div>'});
  h+='<button class="btn primary wide" data-act="new-paper">记一套卷</button>';
  document.getElementById('page-work').innerHTML=h;
@@ -2021,7 +2076,32 @@ function renderAnalysis(){
   SL.forEach(function(s){var d=p.shenlun[s.key]||{},r=pct(d.score,d.full);h+='<div style="margin-bottom:10px"><div class="mod-line"><span>'+s.name+'</span><span style="font-weight:600">'+fmtNum(d.score)+' / '+fmtNum(d.full,0)+'　'+fmtPct(r)+'</span></div><div class="bar"><i style="width:'+Math.round((r||0)*100)+'%;background:'+(r!=null&&r<.6?'#BA7517':'#1D9E75')+'"></i></div><div class="tiny muted">用时 '+(d.time!=null?d.time:'—')+' 分钟</div></div>'});
   h+='</div>';
  }
- if(ST.mistakes.length){var cnt={};ST.mistakes.forEach(function(x){cnt[x.category||'未分类']=(cnt[x.category||'未分类']||0)+1});h+='<div class="card"><h2 style="margin-bottom:9px">错因分布 · 全部错题</h2>'+Object.keys(cnt).map(function(k){return '<div class="row" style="margin-bottom:5px"><span class="grow small">'+esc(k.replace(/（.*/,''))+'</span><span class="pill gray">'+cnt[k]+' 题</span></div>'}).join('')+'</div>'}
+ if(ST.mistakes.length){
+  var big={},sub={};
+  ST.mistakes.forEach(function(m){
+   var rs=reasonsOf(m);if(!rs.length)rs=[{category:'未分类',reasonCode:''}];
+   rs.forEach(function(r){
+    var cat=r.category||'未分类',code=r.reasonCode||'';
+    if(!big[cat])big[cat]={};big[cat][m.id]=1;
+    var sk=code||cat+'|未细分';if(!sub[sk])sub[sk]={};sub[sk][m.id]=1;
+   });
+  });
+  var keys=Object.keys(big).sort(function(a,b){var ia=CATS.indexOf(a),ib=CATS.indexOf(b);return (ia<0?99:ia)-(ib<0?99:ib)});
+  var rh='<div class="card"><h2 style="margin-bottom:4px">错因分布 · 全部错题</h2><div class="tiny muted" style="margin-bottom:9px">按一级错因归类，下面列出各细分错因的错题数</div>';
+  keys.forEach(function(k,i){
+   var n=Object.keys(big[k]).length,ci=CATS.indexOf(k),pre=ci>=0?String(ci+1)+'.':'';
+   rh+='<div style="margin-bottom:'+(i<keys.length-1?9:0)+'px"><div class="row"><span class="grow small" style="font-weight:600">'+esc(k.replace(/（.*/,''))+'</span><span class="pill gray">'+n+' 题</span></div>';
+   var codes=Object.keys(sub).filter(function(c){return c.indexOf(k+'|')===0||(pre&&c.indexOf(pre)===0)});
+   codes.sort(function(a,b){var ia=DICT.findIndex(function(d){return d[0]===a}),ib=DICT.findIndex(function(d){return d[0]===b});return (ia<0?99:ia)-(ib<0?99:ib)});
+   codes.forEach(function(code){
+    var d=DICT.find(function(x){return x[0]===code});
+    var nm=code.indexOf('|')>=0?'未细分':(d?(code+' '+d[1]):code),cn=Object.keys(sub[code]).length;
+    rh+='<div class="row" style="margin:3px 0 0 16px"><span class="grow tiny muted">'+esc(nm)+'</span><span class="tiny muted">'+cn+' 题</span></div>';
+   });
+   rh+='</div>';
+  });
+  h+=rh+'</div>';
+ }
  h+=trendCard(list);
  document.getElementById('page-analysis').innerHTML=h;
 }
@@ -3293,7 +3373,9 @@ function courseSheet(){
 }
 function courseBatchSheet(){
  UI.coursePick=UI.coursePick||{};
+ var picked=ST.courses.filter(function(c){return UI.coursePick[c.id]}).length,allOn=ST.courses.length>0&&picked===ST.courses.length;
  var h='<h2>批量删除网课</h2><div class="note">勾选要删的课程，一次删掉；没勾选的只放在这儿不动。</div>';
+ if(ST.courses.length)h+='<button class="btn wide" data-act="course-batch-all">'+'☑ '+(allOn?'全不选':'全选全部 '+ST.courses.length+' 门')+'</button>';
  if(!ST.courses.length)h+='<div class="empty" style="padding:12px">还没有网课</div>';
  ST.courses.forEach(function(c){
   var on=!!UI.coursePick[c.id];
@@ -3332,10 +3414,32 @@ function manageCourse(id){
 
 document.addEventListener('click',function(e){
  var nav=e.target.closest('#nav button');if(nav){go(nav.getAttribute('data-tab'));return}
+ if(e.target.id==='sb-mask'){toggleSidebar(false);return}
  var zim=e.target.closest('img.zoomimg');if(zim&&zim.src){openImgViewer(zim.src);return}
  var el=e.target.closest('[data-act]');if(!el)return;
  var a=el.getAttribute('data-act'),id=el.getAttribute('data-id'),v=el.getAttribute('data-v');
- if(a==='work-jump'){
+ if(a==='sb-toggle'){toggleSidebar();return}
+ else if(a==='sb-tab'){go(el.getAttribute('data-tab'));return}
+ else if(a==='sb-jump'){
+  var sm=el.getAttribute('data-m');
+  if(UI.tab!=='work'){go('work')}
+  var sjm=document.getElementById('wmod-'+sm);if(sjm)setTimeout(function(){sjm.scrollIntoView({behavior:'smooth',block:'start'})},30);
+  UI.sbCur=sm;sbPushRecent('mod',sm);renderSidebar();
+  document.querySelectorAll('#sidebar .sb-item[data-m]').forEach(function(b){b.classList.toggle('on',b.getAttribute('data-m')===sm)});
+  if(window.innerWidth<=820)toggleSidebar(false);
+  return;
+ }
+ else if(a==='sb-new'){sbNewSheet();return}
+ else if(a==='sb-quick'){
+  if(v==='paper'){hideSheet();go('add')}
+  else if(v==='mistake'){hideSheet();go('mistakes');mistakeForm(null)}
+  else if(v==='note'){hideSheet();go('notes');noteForm(null,null)}
+  else if(v==='countdown'){hideSheet();go('work');UI.editCountdown=null;countdownSheet()}
+  else if(v==='plan'){hideSheet();go('work');planSheet()}
+  else if(v==='fixed'){hideSheet();go('work');scheduleSheet()}
+  return;
+ }
+ else if(a==='work-jump'){
   var jm=document.getElementById('wmod-'+el.getAttribute('data-m'));if(jm)jm.scrollIntoView({behavior:'smooth',block:'start'});
   document.querySelectorAll('#worknav .wnchip[data-m]').forEach(function(b){b.classList.toggle('on',b===el)});
   return;
@@ -3344,10 +3448,10 @@ document.addEventListener('click',function(e){
  else if(a==='work-order-move'){
   var ord=workOrder(),mid=el.getAttribute('data-m'),ix=ord.indexOf(mid),dir=parseInt(v,10),j=ix+dir;
   if(ix<0||j<0||j>=ord.length)return;
-  ord.splice(j,0,ord.splice(ix,1)[0]);ST.workOrder=ord;save();renderWork();workOrderSheet();toast('顺序已保存');return;
+  ord.splice(j,0,ord.splice(ix,1)[0]);ST.workOrder=ord;save();renderWork();renderSidebar();workOrderSheet();toast('顺序已保存');return;
  }
  else if(a==='work-order-reset'){
-  ST.workOrder=WORK_MODS.map(function(m){return m.id});save();renderWork();workOrderSheet();toast('已恢复默认顺序');return;
+  ST.workOrder=WORK_MODS.map(function(m){return m.id});save();renderWork();renderSidebar();workOrderSheet();toast('已恢复默认顺序');return;
  }
  else if(a==='iv-close'){closeImgViewer();return}
  else if(a==='iv-mode'){ivSetMode(v);return}
@@ -3448,7 +3552,13 @@ else if(a==='schemes-sheet'){schemesSheet()}
  else if(a==='scheme-day'){var sd=ST.scheduleSchemes.find(function(x){return x.id===id}),dv=parseInt(v,10),ix=(sd.days||[]).indexOf(dv);sd.days=sd.days||[];if(ix>=0)sd.days.splice(ix,1);else sd.days.push(dv);save();schemeEditSheet(id)}
  else if(a==='scheme-copy'){var scp=ST.scheduleSchemes.find(function(x){return x.id===id});scp.fixed=reIdFixed(currentFixed());save();toast('已复制当前生效的固定时间');schemeEditSheet(id)}
  else if(a==='scheme-save'){var scv=ST.scheduleSchemes.find(function(x){return x.id===id});scv.name=document.getElementById('sc-name').value.trim()||'方案';save();hideSheet();schemesSheet()}
- else if(a==='del-scheme'){ST.scheduleSchemes=ST.scheduleSchemes.filter(function(x){return x.id!==id});save();hideSheet();schemesSheet()}
+ else if(a==='del-scheme'){
+  if(ST.scheduleSchemes.length<=1){toast('至少保留一套方案');return}
+  var willDel=ST.scheduleSchemes.find(function(x){return x.id===id});
+  ST.scheduleSchemes=ST.scheduleSchemes.filter(function(x){return x.id!==id});
+  if(UI.fixedScheme===id)UI.fixedScheme=ST.scheduleSchemes[0].id;
+  save();hideSheet();schemesSheet();toast('已删除「'+(willDel?willDel.name:'方案')+'」');return;
+ }
  else if(a==='schedule-sheet'){scheduleSheet()}
  else if(a==='restore-plan-items'){var pd9=planData();pd9.removed={};save();toast('已恢复');renderWork()}
  else if(a==='save-schedule'){saveSchedule()}
@@ -3530,6 +3640,10 @@ else if(a==='schemes-sheet'){schemesSheet()}
   save();manageCourse(id);renderWork();toast('讲次已保存');return;
  }
  else if(a==='course-batch-sheet'){UI.coursePick={};courseBatchSheet()}
+ else if(a==='course-batch-all'){
+  var allOn=ST.courses.length>0&&ST.courses.every(function(c){return UI.coursePick[c.id]});
+  UI.coursePick={};if(!allOn)ST.courses.forEach(function(c){UI.coursePick[c.id]=true});courseBatchSheet();return;
+ }
  else if(a==='course-pick'){UI.coursePick=UI.coursePick||{};UI.coursePick[id]=!UI.coursePick[id];courseBatchSheet();return}
  else if(a==='course-batch-del'){
   var delIds=Object.keys(UI.coursePick||{}).filter(function(k){return UI.coursePick[k]});
@@ -3718,4 +3832,6 @@ window.addEventListener('scroll',function(){
  WNAV_TICK=true;requestAnimationFrame(function(){WNAV_TICK=false;workNavHighlight()});
 },{passive:true});
 load();applyVariantTotals();rolloverTasks();renderNav();render();initImgViewer();
+if(window.innerWidth>820&&ST.sbCollapsed)document.body.classList.add('sb-collapsed');
+renderSidebar();
 if('serviceWorker' in navigator&&location.protocol!=='file:')window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js').catch(function(){})});
