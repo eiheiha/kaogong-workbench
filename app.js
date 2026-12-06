@@ -730,6 +730,19 @@ function editScheme(){var all=ST.scheduleSchemes||[],sc=all.find(function(x){ret
 function editFixed(){var sc=editScheme();return sc&&sc.fixed?sc.fixed:((ST.schedule&&ST.schedule.fixed)||defaultSchedule().fixed)}
 function setEditFixed(arr){var sc=editScheme();if(sc)sc.fixed=arr;ST.schedule.fixed=arr}
 function reIdFixed(arr){return (arr||[]).map(function(f){var o=JSON.parse(JSON.stringify(f));o.id=uid();return o})}
+/* 跨午夜时段：晚段(到24:00)与凌晨段(从00:00)按同名配对，在时间轴上互相标注 */
+function crossNightHint(f,all){
+ var st=minOf(f.start),en=minOf(f.end),list=all||[];
+ if(en>=1440&&st>0){
+  var mate=list.find(function(x){return x.id!==f.id&&x.label===f.label&&minOf(x.start)===0});
+  if(mate)return '跨夜 · 接明天 '+fmtMin(minOf(mate.end));
+ }
+ if(st===0){
+  var mate2=list.find(function(x){return x.id!==f.id&&x.label===f.label&&minOf(x.end)>=1440});
+  if(mate2)return '跨夜 · 昨晚 '+fmtMin(minOf(mate2.start))+' 开始';
+ }
+ return '';
+}
 function fixedDoneMap(d){ST.fixedDone=ST.fixedDone||{};ST.fixedDone[d]=ST.fixedDone[d]||{};return ST.fixedDone[d]}
 function toggleFixedDone(id){var m=fixedDoneMap(today());if(m[id])delete m[id];else m[id]=true;save();renderWork();toast(m[id]?'已打卡这段学习':'已取消打卡')}
 var PLAN_BANDS=[
@@ -1370,7 +1383,7 @@ function scheduleSheet(){
  }
  h+='<button class="btn wide" data-act="schemes-sheet" style="margin-bottom:6px;">管理方案（勾选启用 / 周几 / 优先级）</button>';
  if(cur)h+='<button class="btn wide" data-act="scheme-back" data-id="'+cur.id+'" style="margin-bottom:10px;">← 返回「'+esc(cur.name)+'」方案设置</button>';
- f.forEach(function(x,i){h+='<div class="grid3" style="gap:6px;margin-top:10px;align-items:end;"><div class="field" style="margin:0;"><label>事项</label><input id="fx-l-'+i+'" value="'+esc(x.label)+'"></div><div class="field" style="margin:0;"><label>开始</label><input id="fx-s-'+i+'" type="time" value="'+esc(x.start)+'"></div><div class="field" style="margin:0;"><label>结束</label><input id="fx-e-'+i+'" type="time" value="'+esc(x.end)+'"></div></div><button class="chip '+(x.study?'on':'')+'" data-act="toggle-fixed-study" data-i="'+i+'" style="margin:6px 0 2px">'+(x.study?'✓ 计入学习 · 可打卡':'计入学习（打卡）')+'</button><button class="toggle" data-act="del-fixed" data-i="'+i+'">删除这段</button>'});
+ f.forEach(function(x,i){var lv=(x.label&&x.label!=='固定事项')?esc(x.label):'';h+='<div class="grid3" style="gap:6px;margin-top:10px;align-items:end;"><div class="field" style="margin:0;"><label>事项</label><input id="fx-l-'+i+'" value="'+lv+'" placeholder="固定事项"></div><div class="field" style="margin:0;"><label>开始</label><input id="fx-s-'+i+'" type="time" value="'+esc(x.start)+'"></div><div class="field" style="margin:0;"><label>结束</label><input id="fx-e-'+i+'" type="time" value="'+esc(x.end)+'"></div></div><button class="chip '+(x.study?'on':'')+'" data-act="toggle-fixed-study" data-i="'+i+'" style="margin:6px 0 2px">'+(x.study?'✓ 计入学习 · 可打卡':'计入学习（打卡）')+'</button><button class="toggle" data-act="del-fixed" data-i="'+i+'">删除这段</button>'});
  h+='<button class="btn wide" data-act="add-fixed" style="margin-top:12px;">+ 加一段固定时间</button><button class="btn wide" data-act="fixed-ai-sheet" style="margin-top:6px;">AI 导入固定时间</button><button class="btn wide" data-act="prefs-sheet" style="margin-top:6px;">设置时段偏好</button><button class="btn wide" data-act="ai-import-sheet" style="margin-top:6px;">导入 AI 今日任务</button><button class="btn wide" data-act="restore-plan-items" style="margin-top:6px;">恢复今天跳过的任务</button><button class="btn primary wide" data-act="save-schedule">保存</button>';
  showSheet(h);
 }
@@ -1621,21 +1634,15 @@ function renderWork(){
  var h='<div class="head"><div><h1>工作台</h1><div class="small muted">'+(d.getMonth()+1)+'月'+d.getDate()+'日 周'+wk+'</div></div><span class="pill teal">连续 '+streak()+' 天</span></div>';
  if(pendingN)h+='<div class="note" style="margin-bottom:10px">今天还有 <b>'+pendingN+'</b> 项背诵没完成 · <button class="toggle" data-act="go-recite">去背错题和知识点</button></div>';
  parts.arrange='<div class="card"><div class="head" style="margin-bottom:8px;"><h2>今日安排</h2><div><button class="toggle" data-act="ai-import-sheet">导入 AI</button> · <button class="toggle" data-act="schedule-sheet">固定时间</button> · <button class="toggle" data-act="reroll-plan">重排</button></div></div>';
- parts.arrange+='<div class="tiny muted" style="margin:-2px 0 8px;">这里排的就是下方「今日任务」；学习资料和网课进度会自动加入，可在下方点「不安排」移除。</div>';
- var t2=today(),pd2=planData(),fixed2=currentFixed();
+ parts.arrange+='<div class="tiny muted" style="margin:-2px 0 8px;">学习资料、网课进度和固定时段都按时间排在这里；可打卡的学习段点左边方框记录，下方「今日任务」可点「不安排」移除自动加入的任务。</div>';
+ var t2=today(),pd2=planData(),fixed2=currentFixed(),fdone=fixedDoneMap(t2);
  var rows=[];
  plan.assigned.forEach(function(a){rows.push({start:a.start,end:a.end,label:a.task.label,key:a.task.key,est:a.task.est,type:a.task.type,source:a.task.source})});
+ /* 固定时段不再单独折叠，和任务一起按时间轴排；跨午夜时段带配对标注 */
+ fixed2.forEach(function(f){
+  rows.push({start:minOf(f.start),end:minOf(f.end),label:f.label,est:Math.max(1,minOf(f.end)-minOf(f.start)),type:'fixed',source:'固定时段',fixedId:f.id,study:!!f.study,hint:crossNightHint(f,fixed2)});
+ });
  rows.sort(function(x,y){return x.start-y.start});
- if(fixed2.length){
-  var fdone=fixedDoneMap(t2),studyCnt=fixed2.filter(function(f){return f.study}).length;
-  var fixedBody=fixed2.map(function(f){
-   var ck=f.study?'<span class="check '+(fdone[f.id]?'on':'')+'" data-act="fixed-done" data-id="'+esc(f.id)+'" title="打卡这段学习">'+(fdone[f.id]?'✓':'')+'</span>':'';
-   var tag=f.study?'<span class="pill teal">计入学习</span>':'';
-   return '<div style="display:flex;gap:8px;align-items:center;padding:5px 0;border-top:.5px solid #EFEFE9;">'+ck+'<span class="tiny muted" style="width:44px;flex:none;">'+fmtMin(minOf(f.start))+'</span><span class="small muted grow">'+esc(f.label)+' · '+fmtMin(minOf(f.end))+'</span>'+tag+'</div>';
-  }).join('');
-  var fixedTitle=studyCnt?'固定时段 · '+studyCnt+' 段可打卡学习':'固定时段 · 不计入学习';
-  parts.arrange+=taskGroup('plan-fixed',fixedTitle,'🕒','gray',fixed2.length+' 段',fixedBody,true);
- }
  // 闪卡 / 知识点不再逐条铺在时间轴上，聚合成「总节点 → 模块 → 细分 → 逐道」的可展开树
  var flashRows=rows.filter(function(r){return r.source==='到期闪卡'}),noteRows=rows.filter(function(r){return r.source==='到期知识点'});
  var flashHubAt=flashRows.length?flashRows[0].start:1e9,noteHubAt=noteRows.length?noteRows[0].start:1e9;
@@ -1647,6 +1654,19 @@ function renderWork(){
   }
   if(r.source==='到期知识点'){
    if(!noteHubDone){noteHubDone=true;parts.arrange+=flashNoteHubHTML('note',noteRows,t2)}
+   return;
+  }
+  if(r.fixedId){
+   var fon=!!fdone[r.fixedId],fc=r.study?'#0F6E56':'#B0B4B2';
+   parts.arrange+='<div style="display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-top:.5px solid #EFEFE9;">'+
+    '<span class="tiny muted" style="width:44px;flex:none;">'+fmtMin(r.start)+'</span>'+
+    '<div style="flex:1;border-left:2px solid '+fc+';padding-left:9px;min-width:0;">'+
+     '<div style="display:flex;justify-content:space-between;gap:6px;align-items:center;">'+
+      (r.study?'<span class="check '+(fon?'on':'')+'" data-act="fixed-done" data-id="'+esc(r.fixedId)+'" title="打卡这段学习">'+(fon?'✓':'')+'</span>':'<span style="width:18px;flex:none;"></span>')+
+      '<span class="grow" style="font-size:12px;'+(fon&&r.study?'color:var(--muted)':'')+'">'+esc(r.label)+'</span>'+
+      '<span class="pill '+(r.study?'teal':'gray')+'">'+(r.study?'可打卡':'固定')+'</span>'+
+     '</div><div class="tiny muted">'+fmtMin(r.start)+' – '+fmtMin(r.end)+' · '+r.est+' 分钟'+(r.hint?' · '+esc(r.hint):'')+'</div>'+
+    '</div></div>';
    return;
   }
   var dn=isDone(t2,r.key),act=pd2.actual&&pd2.actual[r.key],color=r.type==='focus'?'#0F6E56':r.type==='memory'?'#185FA5':r.type==='course'?'#854F0B':'#5F5E5A';
