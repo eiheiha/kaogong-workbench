@@ -1812,7 +1812,7 @@ function groupedListHTML(items,kind,itemFn,keyKind,view){
  if(view==='tag'){
   tagLib().forEach(function(t){
    var arr=items.filter(function(x){return itemTags(x).indexOf(t.id)>=0});
-   if(arr.length)groups.push({k:'t-'+t.id,label:esc(t.name),color:t.color,arr:arr,isTag:true});
+   if(arr.length)groups.push({k:'t-'+t.id,label:esc(t.name),color:t.color,arr:arr,isTag:true,tagId:t.id});
   });
   var untagged=items.filter(function(x){return !itemTags(x).length});
   if(untagged.length)groups.push({k:'untagged',label:'未打标签',color:'#B4B2A9',arr:untagged,isTag:true});
@@ -1828,14 +1828,18 @@ function groupedListHTML(items,kind,itemFn,keyKind,view){
   var cls=g.isTag?'grp-tag':'grp-mod';
   var dot=g.isTag?'<span style="width:9px;height:9px;border-radius:50%;background:'+g.color+';flex:none;display:inline-block;"></span>':'';
   var style=g.isTag&&g.color?' style="border-left-color:'+g.color+'"':'';
-  h+='<div class="'+cls+'"'+style+' data-act="fold-grp" data-k="'+fk+'">'+(oFold?'▾':'▸')+' '+dot+' '+g.label+'<span class="gcnt">'+g.arr.length+' · '+(oFold?'收起':'展开')+'</span></div>';
+  /* 记住这组的条目 id，「批量」按钮可整组预选 */
+  UI.groupItems=UI.groupItems||{};UI.groupItems[fk]=g.arr.map(function(x){return x.id});
+  var ops=g.isTag&&g.tagId?'<button class="toggle" data-act="tag-rename" data-id="'+g.tagId+'" style="margin-left:6px;">改标签</button>':'';
+  ops+='<button class="toggle" data-act="batch-tag-group" data-k="'+keyKind+'" data-g="'+fk+'" style="margin-left:6px;">批量</button>';
+  h+='<div class="'+cls+'"'+style+' data-act="fold-grp" data-k="'+fk+'">'+(oFold?'▾':'▸')+' '+dot+' '+g.label+'<span class="gcnt">'+g.arr.length+' · '+(oFold?'收起':'展开')+'</span>'+ops+'</div>';
   if(!oFold)return;
   h+='<div class="grp-items">';g.arr.forEach(function(x){h+=itemFn(x)});h+='</div>';
  });
  return h;
 }
 function cardView(kind){ST.cardView=ST.cardView||{};return ST.cardView[kind]||'module'}
-function cardViewSwitch(kind){var v=cardView(kind);return '<div style="display:inline-flex;margin:4px 0 8px;gap:4px;"><button class="btn sm '+(v==='module'?'primary':'')+'" data-act="card-view" data-k="'+kind+'" data-v="module">按模块</button><button class="btn sm '+(v==='tag'?'primary':'')+'" data-act="card-view" data-k="'+kind+'" data-v="tag">按标签</button></div>'}
+function cardViewSwitch(kind){var v=cardView(kind);return '<div style="display:flex;align-items:center;flex-wrap:wrap;margin:4px 0 8px;gap:4px;"><button class="btn sm '+(v==='module'?'primary':'')+'" data-act="card-view" data-k="'+kind+'" data-v="module">按模块</button><button class="btn sm '+(v==='tag'?'primary':'')+'" data-act="card-view" data-k="'+kind+'" data-v="tag">按标签</button><button class="toggle" data-act="batch-tag-sheet" data-v="'+kind+'" style="margin-left:auto;">批量打标签</button></div>'}
 function renderWork(){
  var t=today(),d=new Date(),wk=['日','一','二','三','四','五','六'][d.getDay()];
  planAutoAdjust();
@@ -3658,10 +3662,44 @@ function tagLibSheet(){
  if(!lib.length)h+='<div class="empty" style="padding:14px">还没有标签，点下面新建一个，比如「真题速刷」「2027冲刺」</div>';
  lib.forEach(function(t){
   var used=ST.materials.filter(function(x){return itemTags(x).indexOf(t.id)>=0}).length+ST.courses.filter(function(x){return itemTags(x).indexOf(t.id)>=0}).length;
-  h+='<div style="padding:9px 0;border-top:.5px solid #EFEFE9;"><div class="row" style="gap:8px;"><span style="width:12px;height:12px;border-radius:50%;background:'+t.color+';flex:none;"></span><span class="grow" style="font-size:13px;font-weight:600;">'+esc(t.name)+'</span><span class="tiny muted">'+used+' 项</span><button class="toggle" data-act="tag-rename" data-id="'+t.id+'">改名</button></div>'+
+  h+='<div style="padding:9px 0;border-top:.5px solid #EFEFE9;"><div class="row" style="gap:8px;"><span style="width:12px;height:12px;border-radius:50%;background:'+t.color+';flex:none;"></span><span class="grow" style="font-size:13px;font-weight:600;">'+esc(t.name)+'</span><span class="tiny muted">'+used+' 项</span><button class="toggle" data-act="tag-rename" data-id="'+t.id+'">编辑</button></div>'+
    '<div class="row" style="gap:6px;margin-top:6px;">'+TAG_COLORS.map(function(c){return '<button data-act="tag-color" data-id="'+t.id+'" data-c="'+c+'" title="改颜色" style="width:18px;height:18px;padding:0;border-radius:50%;background:'+c+';border:2px solid '+(t.color===c?'var(--text)':'transparent')+';cursor:pointer;"></button>'}).join('')+'<button class="toggle" data-act="tag-del" data-id="'+t.id+'" style="margin-left:auto;color:#A32D2D;">删除</button></div></div>';
  });
  h+='<div class="field" style="margin-top:12px"><label>新建标签</label><input id="tag-new-name" placeholder="如：真题速刷"></div><button class="btn primary wide" data-act="tag-create">新建标签</button>';
+ showSheet(h);
+}
+/* 标签编辑：名字和颜色集中在一个面板里改，改完所有贴了它的内容一起变 */
+function tagEditSheet(id){
+ var t=tagById(id);if(!t)return;
+ UI.tagEditColor=t.color;
+ var used=ST.materials.filter(function(x){return itemTags(x).indexOf(id)>=0}).length+ST.courses.filter(function(x){return itemTags(x).indexOf(id)>=0}).length;
+ var h='<h2>编辑标签</h2><div class="note">名字和颜色会同步到所有贴了它的资料、网课。改完立刻生效。</div>';
+ h+='<div class="field" style="margin-top:10px;"><label>标签名</label><input id="tag-edit-name" value="'+esc(t.name)+'" placeholder="如：真题速刷"></div>';
+ h+='<div class="field"><label>颜色</label><div id="tag-edit-colors" style="display:flex;flex-wrap:wrap;gap:9px;margin-top:5px;">'+TAG_COLORS.map(function(c){return '<button data-act="tag-edit-color" data-id="'+id+'" data-c="'+c+'" title="选这个颜色" style="width:27px;height:27px;padding:0;border-radius:50%;background:'+c+';border:2px solid '+(t.color===c?'var(--text)':'transparent')+';cursor:pointer;"></button>'}).join('')+'</div></div>';
+ h+='<div class="tiny muted">已贴在 '+used+' 条内容上</div>';
+ h+='<button class="btn primary wide" data-act="tag-edit-save" data-id="'+id+'" style="margin-top:12px;">保存标签</button><button class="btn danger wide" data-act="tag-del" data-id="'+id+'" style="margin-top:8px;">删除标签</button>';
+ showSheet(h);
+}
+/* 批量打标签：勾选多条资料/网课，一次贴上或取下多个标签 */
+function batchTagSheet(kind,ids){
+ kind=(kind==='courses')?'courses':'materials';UI.batchKind=kind;
+ UI.batchPick=UI.batchPick||{};UI.batchPick[kind]=UI.batchPick[kind]||{};
+ if(ids)ids.forEach(function(x){UI.batchPick[kind][x]=true});
+ UI.batchMode=UI.batchMode||'add';
+ UI.tagPick=UI.tagPick||{};UI.tagPick.batchTag=UI.tagPick.batchTag||[];
+ var list=kind==='courses'?ST.courses:ST.materials,label=kind==='courses'?'网课':'资料';
+ var picked=list.filter(function(x){return !!UI.batchPick[kind][x.id]}).length,allOn=list.length>0&&picked===list.length;
+ var h='<h2>批量打标签 · '+label+'</h2><div class="note">勾选要处理的内容，选好标签再点应用。「贴上」追加标签，「取下」只从这些内容上拿掉标签，不会删标签本身。</div>';
+ h+='<div class="row" style="gap:6px;margin:8px 0;"><button class="btn sm '+(UI.batchMode==='add'?'primary':'')+'" data-act="batch-mode" data-v="add">批量贴上</button><button class="btn sm '+(UI.batchMode==='remove'?'primary':'')+'" data-act="batch-mode" data-v="remove">批量取下</button></div>';
+ if(list.length)h+='<button class="toggle" data-act="batch-all">'+'☑ '+(allOn?'全不选':'全选全部 '+list.length+' 条')+'</button>';
+ if(!list.length)h+='<div class="empty" style="padding:12px">还没有'+label+'</div>';
+ list.forEach(function(x){
+  var on=!!UI.batchPick[kind][x.id];
+  var tnames=itemTags(x).map(function(tid){var t=tagById(tid);return t?t.name:''}).filter(function(n){return !!n});
+  h+='<div class="row" style="padding:7px 0;border-top:.5px solid #EFEFE9;align-items:flex-start;"><span class="check '+(on?'on':'')+'" data-act="batch-pick" data-id="'+x.id+'">'+(on?'✓':'')+'</span><div class="grow"><div style="font-size:12px;font-weight:600;">'+esc(x.name)+'</div><div class="tiny muted">'+(x.module||guessModule(x.name))+(tnames.length?' · '+esc(tnames.join('、')):' · 未打标签')+'</div></div></div>';
+ });
+ h+='<div class="divider"></div>'+tagPickerHTML('batchTag',[]);
+ h+='<button class="btn primary wide" data-act="batch-apply" style="margin-top:10px;">应用到所选（'+picked+' 条 · '+UI.tagPick.batchTag.length+' 个标签）</button>';
  showSheet(h);
 }
 function tagChipsHTML(scope){
@@ -3670,7 +3708,13 @@ function tagChipsHTML(scope){
  lib.forEach(function(t){var on=sel.indexOf(t.id)>=0;h+='<button class="tagchip'+(on?' on':'')+'" data-act="tag-pick" data-scope="'+scope+'" data-id="'+t.id+'" style="--tc:'+t.color+'">'+esc(t.name)+(on?' ✓':'')+'</button>'});
  return h;
 }
-function refreshTagPick(scope){var box=document.getElementById('tagpick-'+scope);if(box)box.innerHTML=tagChipsHTML(scope);return !!box}
+function syncBatchApplyLabel(){
+ var b=document.querySelector('#sheet [data-act="batch-apply"]');if(!b)return;
+ var picks=UI.batchPick&&UI.batchPick[UI.batchKind]||{};
+ var n=Object.keys(picks).filter(function(k){return !!picks[k]}).length;
+ b.textContent='应用到所选（'+n+' 条 · '+(UI.tagPick.batchTag||[]).length+' 个标签）';
+}
+function refreshTagPick(scope){var box=document.getElementById('tagpick-'+scope);if(box)box.innerHTML=tagChipsHTML(scope);if(scope==='batchTag')syncBatchApplyLabel();return !!box}
 function showTagCreate(scope){UI.tagCreateScope=scope||'';showSheet('<h2>新建标签</h2><div class="note">标签是你自己建的另一种分类，比如「真题速刷」「2027冲刺」。建好后点它就能贴上。</div><div class="field"><label>标签名</label><input id="tag-new-name" placeholder="如：真题速刷"></div><button class="btn primary wide" data-act="tag-create">新建标签</button>');setTimeout(function(){var e=document.getElementById('tag-new-name');if(e)e.focus()},80)}
 function materialSheet(){
  UI.tagPick=UI.tagPick||{};UI.tagPick.newMat=[];
@@ -4040,9 +4084,47 @@ else if(a==='schemes-sheet'){schemesSheet()}
  else if(a==='tag-pick'){var ps=el.getAttribute('data-scope'),pid=el.getAttribute('data-id');UI.tagPick=UI.tagPick||{};UI.tagPick[ps]=UI.tagPick[ps]||[];var ix=UI.tagPick[ps].indexOf(pid);if(ix>=0)UI.tagPick[ps].splice(ix,1);else UI.tagPick[ps].push(pid);refreshTagPick(ps)}
  else if(a==='tag-new'){var ns=el.getAttribute('data-scope'),nn2=prompt('新标签名（建好后会自动贴上）');if(nn2==null)return;nn2=String(nn2).trim();if(!nn2){toast('名字不能为空');return}var nt2=ensureTag(nn2);save();UI.tagPick=UI.tagPick||{};UI.tagPick[ns]=UI.tagPick[ns]||[];if(UI.tagPick[ns].indexOf(nt2.id)<0)UI.tagPick[ns].push(nt2.id);refreshTagPick(ns);toast('标签已建并贴上')} 
  else if(a==='tag-create'){var tn=document.getElementById('tag-new-name').value.trim();if(!tn){toast('请填标签名');return}ensureTag(tn);save();tagLibSheet();toast('标签已建')}
- else if(a==='tag-rename'){var rt=tagById(id);if(!rt)return;var nn=prompt('新标签名',rt.name);if(nn==null)return;nn=String(nn).trim();if(!nn){toast('名字不能为空');return}rt.name=nn;save();tagLibSheet();renderWork();toast('已改名')}
+ else if(a==='tag-rename'){tagEditSheet(id)}
+ else if(a==='tag-edit-color'){UI.tagEditColor=el.getAttribute('data-c');var cbox=document.getElementById('tag-edit-colors');if(cbox)Array.prototype.forEach.call(cbox.children,function(b){b.style.border=b.getAttribute('data-c')===UI.tagEditColor?'2px solid var(--text)':'2px solid transparent'});return}
+ else if(a==='tag-edit-save'){
+  var et=tagById(id);if(!et)return;
+  var en=document.getElementById('tag-edit-name').value.trim();
+  if(!en){toast('名字不能为空');return}
+  var dup=tagByName(en);if(dup&&dup.id!==id){toast('已经有同名标签了');return}
+  et.name=en;if(UI.tagEditColor)et.color=UI.tagEditColor;
+  save();hideSheet();renderWork();tagLibSheet();toast('标签已保存');return;
+ }
  else if(a==='tag-color'){var ct=tagById(id);if(!ct)return;ct.color=el.getAttribute('data-c');save();tagLibSheet();renderWork();toast('颜色已更新')}
  else if(a==='tag-del'){confirmBox('删除这个标签？已贴上的资料不会删，只是去掉这个标签',function(){ST.tagLib=tagLib().filter(function(t){return t.id!==id});ST.materials.forEach(function(m){m.tags=(m.tags||[]).filter(function(x){return x!==id})});ST.courses.forEach(function(c){c.tags=(c.tags||[]).filter(function(x){return x!==id})});save();tagLibSheet();renderWork();toast('标签已删')})}
+ else if(a==='batch-tag-sheet'||a==='batch-tag-group'){
+  UI.batchPick=UI.batchPick||{};UI.tagPick=UI.tagPick||{};
+  var bk=(a==='batch-tag-group'?el.getAttribute('data-k'):v);
+  UI.batchKind=bk==='courses'?'courses':'materials';
+  UI.batchPick[UI.batchKind]={};UI.tagPick.batchTag=[];UI.batchMode='add';
+  var preset=a==='batch-tag-group'?(UI.groupItems[el.getAttribute('data-g')]||[]):[];
+  batchTagSheet(UI.batchKind,preset);return;
+ }
+ else if(a==='batch-pick'){UI.batchPick[UI.batchKind]=UI.batchPick[UI.batchKind]||{};UI.batchPick[UI.batchKind][id]=!UI.batchPick[UI.batchKind][id];batchTagSheet(UI.batchKind);return}
+ else if(a==='batch-all'){
+  var bl=UI.batchKind==='courses'?ST.courses:ST.materials,bAll=bl.length>0&&bl.every(function(x){return !!UI.batchPick[UI.batchKind][x.id]});
+  UI.batchPick[UI.batchKind]={};if(!bAll)bl.forEach(function(x){UI.batchPick[UI.batchKind][x.id]=true});
+  batchTagSheet(UI.batchKind);return;
+ }
+ else if(a==='batch-mode'){UI.batchMode=v==='remove'?'remove':'add';batchTagSheet(UI.batchKind);return}
+ else if(a==='batch-apply'){
+  var bids=Object.keys(UI.batchPick[UI.batchKind]||{}).filter(function(k){return !!UI.batchPick[UI.batchKind][k]});
+  var btids=(UI.tagPick.batchTag||[]).filter(function(x){return !!tagById(x)});
+  if(!bids.length){toast('还没勾选内容');return}
+  if(!btids.length){toast('还没选标签');return}
+  var barr=UI.batchKind==='courses'?ST.courses:ST.materials,bn=0;
+  barr.forEach(function(x){
+   if(bids.indexOf(x.id)<0)return;
+   var old=itemTags(x),next=UI.batchMode==='remove'?old.filter(function(t){return btids.indexOf(t)<0}):old.concat(btids.filter(function(t){return old.indexOf(t)<0}));
+   var changed=next.length!==old.length||next.some(function(t,i){return t!==old[i]});
+   x.tags=next;if(changed)bn++;
+  });
+  save();hideSheet();renderWork();toast((UI.batchMode==='remove'?'已取下 ':'已贴上 ')+btids.length+' 个标签 · '+bn+' 条更新');return;
+ }
  else if(a==='fold-all-groups'){
   var sc=el.getAttribute('data-scope'),pre=sc==='mistake'?'m:':'n:';
   var keys=Object.keys(UI.foldGroups).filter(function(k){return k.indexOf(pre)===0||(sc==='mistake'&&(k.indexOf('m2:')===0||k.indexOf('m3:')===0))||(sc==='note'&&(k.indexOf('n2:')===0||k.indexOf('n3:')===0))});
