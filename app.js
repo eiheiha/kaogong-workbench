@@ -1690,15 +1690,15 @@ function renderWork(){
    return;
   }
   if(r.fixedId){
-   var fon=!!fdone[r.fixedId],fc=r.study?typeColor('study'):typeColor('light');
-   parts.arrange+='<div style="display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-top:.5px solid #EFEFE9;">'+
+   var fon=!!fdone[r.fixedId],fc=r.study?typeColor('study'):'#E4E3DD';
+   parts.arrange+='<div style="display:flex;gap:10px;align-items:flex-start;padding:'+(r.study?'7px':'5px')+' 0;border-top:.5px solid #EFEFE9;">'+
     '<span class="tiny muted" style="width:44px;flex:none;">'+fmtMin(r.start)+'</span>'+
-    '<div style="flex:1;border-left:3px solid '+fc+';padding-left:9px;min-width:0;">'+
+    '<div style="flex:1;border-left:'+(r.study?'3px solid '+fc:'2px solid '+fc)+';padding-left:9px;min-width:0;">'+
      '<div style="display:flex;justify-content:space-between;gap:6px;align-items:center;">'+
       (r.study?'<span class="check '+(fon?'on':'')+'" data-act="fixed-done" data-id="'+esc(r.fixedId)+'" title="打卡这段学习">'+(fon?'✓':'')+'</span>':'<span style="width:18px;flex:none;"></span>')+
-      '<span class="grow" style="font-size:12px;'+(fon&&r.study?'color:var(--muted)':'')+'">'+esc(r.label)+'</span>'+
-      '<span class="pill '+(r.study?'teal':'gray')+'">'+(r.study?'可打卡':'固定')+'</span>'+
-     '</div><div class="tiny muted">'+(r.hint?fmtMin(r.start)+' – 次日 '+r.hint:fmtMin(r.start)+' – '+fmtMin(r.end))+' · '+fmtSpan(r.est)+'</div>'+
+      '<span class="grow" style="'+(r.study?'font-size:12px;'+(fon?'color:var(--muted)':''):'font-size:11px;color:var(--muted);')+'">'+esc(r.label)+'</span>'+
+      (r.study?'<span class="pill teal">可打卡</span>':'<span class="tiny muted" style="flex:none;">固定</span>')+
+     '</div><div class="tiny muted" style="'+(r.study?'':'opacity:.7;')+'">'+(r.hint?fmtMin(r.start)+' – 次日 '+r.hint:fmtMin(r.start)+' – '+fmtMin(r.end))+' · '+fmtSpan(r.est)+'</div>'+
     '</div></div>';
    return;
   }
