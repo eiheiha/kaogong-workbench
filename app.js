@@ -1659,6 +1659,30 @@ function resyncRecitePlans(){
  pd.custom=(pd.custom||[]).filter(function(x){return String(x.key).indexOf('rp-')!==0});
  pd.rpApplied={};applyRecitePlans();
 }
+/* ===== 批量移除「自动加入今日安排」：勾选多条一次性标 removed，可「恢复今天跳过的任务」还原 ===== */
+function autoClearList(){
+ var pool=collectTasks();
+ return pool.filter(function(x){return x.source==='学习资料'||x.source==='网课进度'||x.source==='今日安排'});
+}
+function autoClearSheet(){
+ var list=autoClearList();
+ if(!list.length){toast('当前没有自动加入的任务');return}
+ UI.autoClearSel=UI.autoClearSel||{};
+ list.forEach(function(x){if(UI.autoClearSel[x.key]===undefined)UI.autoClearSel[x.key]=true});
+ var sel=UI.autoClearSel,n=list.filter(function(x){return sel[x.key]}).length;
+ var h='<h2>批量移除自动任务</h2><div class="note" style="margin-bottom:10px;">只影响<b>今天</b>的时间轴：勾选的项目今天不再排进来，学习资料/网课/里程碑本身不变，明天还会按规则自动加入。误删可用「恢复今天跳过的任务」还原。</div>';
+ h+='<div class="row" style="gap:8px;margin-bottom:6px"><button class="toggle" data-act="auto-clear-all">全选</button><button class="toggle" data-act="auto-clear-none">全不选</button><span class="grow tiny muted">已选 '+n+' / '+list.length+'</span></div>';
+ list.forEach(function(x){
+  h+='<div class="row" style="padding:6px 0"><span class="check '+(sel[x.key]?'on':'')+'" data-act="auto-clear-pick" data-key="'+esc(x.key)+'">'+(sel[x.key]?'✓':'')+'</span><span class="grow"><span style="font-size:12px">'+esc(x.label)+'</span><span class="tiny muted" style="display:block">'+esc(x.source)+' · '+x.est+' 分钟</span></span></div>';
+ });
+ h+='<div class="grid2" style="margin-top:10px"><button class="btn primary" data-act="auto-clear-apply">移除选中（'+n+'）</button><button class="btn" data-act="auto-clear-close">取消</button></div>';
+ showSheet(h);
+}
+function autoClearApply(){
+ var list=autoClearList(),sel=UI.autoClearSel||{},pd=planData(),n=0;
+ list.forEach(function(x){if(sel[x.key]&&!pd.removed[x.key]){pd.removed[x.key]=true;n++}});
+ save();hideSheet();renderWork();toast(n?'今天已移除 '+n+' 项自动任务':'没有选中要移除的任务');
+}
 function schemesSheet(){
  var act=activeSchemes();
  var h='<h2>固定时间方案</h2><div class="note" style="margin-bottom:10px;">勾选启用哪些方案；每套可指定周几（不选=每天都生效）。多套会叠加，同一时段冲突时列表靠上的优先；没勾选的方案只保存、不使用。</div>';
@@ -2272,7 +2296,8 @@ function renderWork(){
  var autoBody='';
  if(!auto.length)autoBody='<div class="tiny muted" style="padding:4px 0;">没有自动任务，今日安排只按上面的清单一一排</div>';
  auto.forEach(function(x){autoBody+=taskRow(x.key,x.label,'<button class="toggle" data-act="plan-remove" data-key="'+esc(x.key)+'">'+(x.source==='今日安排'?'删除':'不安排')+'</button>',x.source+' · '+x.est+' 分钟')});
- if(Object.keys(pd2.removed||{}).some(function(k){return pd2.removed[k]}))autoBody+='<div style="margin-top:7px"><button class="toggle" data-act="restore-plan-items">恢复今天跳过的任务</button></div>';
+ if(auto.length)autoBody+='<div class="grid2" style="margin-top:9px"><button class="btn" data-act="auto-clear-sheet">批量移除</button><button class="btn" data-act="restore-plan-items">恢复今天跳过的</button></div>';
+ else if(Object.keys(pd2.removed||{}).some(function(k){return pd2.removed[k]}))autoBody+='<div style="margin-top:7px"><button class="toggle" data-act="restore-plan-items">恢复今天跳过的任务</button></div>';
  parts.tasks+=taskGroup('auto','自动加入今日安排','🔄','gray',auto.length+' 项',autoBody,auto.length===0);
  parts.tasks+='</div>';
  parts.countdown='<div class="card"><div class="head"><h2>考试倒计时</h2><button class="btn sm" data-act="countdown-sheet">+ 添加</button></div>';
@@ -4296,6 +4321,12 @@ else if(a==='schemes-sheet'){schemesSheet()}
  }
  else if(a==='schedule-sheet'){scheduleSheet()}
  else if(a==='restore-plan-items'){var pd9=planData();pd9.removed={};save();toast('已恢复');renderWork()}
+ else if(a==='auto-clear-sheet'){autoClearSheet()}
+ else if(a==='auto-clear-pick'){var ack=el.getAttribute('data-key');UI.autoClearSel=UI.autoClearSel||{};UI.autoClearSel[ack]=!UI.autoClearSel[ack];autoClearSheet()}
+ else if(a==='auto-clear-all'){autoClearList().forEach(function(x){UI.autoClearSel[x.key]=true});autoClearSheet()}
+ else if(a==='auto-clear-none'){var acn=UI.autoClearSel||{};Object.keys(acn).forEach(function(k){acn[k]=false});autoClearSheet()}
+ else if(a==='auto-clear-close'){UI.autoClearSel=null;hideSheet()}
+ else if(a==='auto-clear-apply'){autoClearApply()}
  else if(a==='save-schedule'){saveSchedule()}
  else if(a==='add-fixed'){addFixed()}
  else if(a==='del-fixed'){delFixed(el.getAttribute('data-i'))}
