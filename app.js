@@ -228,11 +228,28 @@ function ensureTag(name,color){var s=String(name||'').trim();if(!s)return null;v
 function itemTags(x){var arr=Array.isArray(x.tags)?x.tags.slice():[];if(!arr.length&&x.tag){var t=tagByName(x.tag)||ensureTag(x.tag);if(t)arr.push(t.id)}return arr.filter(function(id){return !!tagById(id)})}
 function parseTags(v){var names=Array.isArray(v)?v:(v?[v]:[]),out=[];names.forEach(function(n){var s=String(n||'').trim();if(!s)return;var t=ensureTag(s);if(t&&out.indexOf(t.id)<0)out.push(t.id)});return out}
 function tagColor(id){var t=tagById(id);return t?t.color:'#7C8C96'}
-function normalize(){ST.tiers=ST.tiers||JSON.parse(JSON.stringify(TIER_DEF));ST.mistakes=ST.mistakes||[];ST.notes=ST.notes||[];ST.tasks=ST.tasks||[];ST.studyPlan=ST.studyPlan||null;ST.habits=ST.habits||[];ST.countdowns=ST.countdowns||[];ST.resources=ST.resources||[];ST.materials=ST.materials||[];ST.courses=ST.courses||[];ST.schedule=ST.schedule||defaultSchedule();ST.prefs=ST.prefs||defaultPrefs();ST.dayPlan=ST.dayPlan||{};ST.scheduleSchemes=ST.scheduleSchemes||[];ST.milestones=ST.milestones||[];ST.taskDone=ST.taskDone||{};ST.weekFocus=ST.weekFocus||{};ST.fixedDone=ST.fixedDone||{};ST.sbRecent=ST.sbRecent||[];ST.typeColors=ST.typeColors||defaultTypeColors();ST.cardFold=ST.cardFold||{};ST.aiNeeds=ST.aiNeeds||{daily:'',focus:'',rest:'',extra:''};ST.recitePlans=ST.recitePlans||[];
+function normalize(){
+ /* 最优先的数据容错：老版本/外部导入可能把集合写成字符串、对象或含非对象元素，先统一规整，防止后续 forEach 或赋值中断导致工作台整页空白 */
+ ['mistakes','notes','tasks','resources','materials','courses','scheduleSchemes','milestones','habits','countdowns','sbRecent','recitePlans','tagLib'].forEach(function(k){
+  if(!Array.isArray(ST[k]))ST[k]=[];
+  ST[k]=ST[k].filter(function(x){return x&&typeof x==='object'&&!Array.isArray(x)});
+ });
+ ['dayPlan','taskDone','weekFocus','fixedDone','typeColors','cardFold','cardView','examCfg','prefs','settings'].forEach(function(k){
+  if(!ST[k]||typeof ST[k]!=='object'||Array.isArray(ST[k]))ST[k]={};
+ });
+ ST.tiers=ST.tiers||JSON.parse(JSON.stringify(TIER_DEF));ST.mistakes=ST.mistakes||[];ST.notes=ST.notes||[];ST.tasks=ST.tasks||[];ST.studyPlan=ST.studyPlan||null;ST.habits=ST.habits||[];ST.countdowns=ST.countdowns||[];ST.resources=ST.resources||[];ST.materials=ST.materials||[];ST.courses=ST.courses||[];ST.schedule=ST.schedule||defaultSchedule();ST.prefs=ST.prefs||defaultPrefs();ST.dayPlan=ST.dayPlan||{};ST.scheduleSchemes=ST.scheduleSchemes||[];ST.milestones=ST.milestones||[];ST.taskDone=ST.taskDone||{};ST.weekFocus=ST.weekFocus||{};ST.fixedDone=ST.fixedDone||{};ST.sbRecent=ST.sbRecent||[];ST.typeColors=ST.typeColors||defaultTypeColors();ST.cardFold=ST.cardFold||{};ST.aiNeeds=ST.aiNeeds||{daily:'',focus:'',rest:'',extra:''};ST.recitePlans=ST.recitePlans||[];
  if(!ST.scheduleSchemes.length)ST.scheduleSchemes.push({id:uid(),name:'默认方案',days:[],enabled:true,fixed:JSON.parse(JSON.stringify(ST.schedule.fixed||defaultSchedule().fixed))});
  ST.scheduleSchemes.forEach(function(sc){if(sc.enabled==null)sc.enabled=true;sc.days=sc.days||[];sc.fixed=sc.fixed||[]});
  ST.milestones.forEach(function(ms){ms.dailyLog=ms.dailyLog||{};if(!ms.kind)ms.kind=inferMsKind(ms.scope);if(ms.deadline&&ms.deadline<today()){ms.deadline=addDays(today(),7);var left=Math.max(0,(ms.total||0)-(ms.done||0));ms.daily=Math.max(1,Math.ceil(left/7))}});
- ST.mistakes.forEach(function(m){m.answerImgId=m.answerImgId||'';m.review5=m.review5||{}});ST.courses.forEach(function(c){if(c.teacher==null)c.teacher='';if(c.minPerLesson==null)c.minPerLesson=45});ST.tagLib=ST.tagLib||[];ST.materials.forEach(function(m){if(!m.module)m.module=guessModule(m.name);if(!Array.isArray(m.tags))m.tags=(m.tag?[ensureTag(m.tag).id]:[])});ST.courses.forEach(function(c){if(!c.module)c.module=guessModule(c.name);if(!Array.isArray(c.tags))c.tags=(c.tag?[ensureTag(c.tag).id]:[])});ST.settings=ST.settings||{target:70,dailyLimit:5,noteLimit:3};if(ST.settings.dailyLimit==null)ST.settings.dailyLimit=5;if(ST.settings.noteLimit==null)ST.settings.noteLimit=3;ST.notes.forEach(function(n){if(!n.srs)n.srs={due:n.due||today(),interval:0,reps:0,lapses:0};if(!n.srs.due)n.srs.due=n.due||today();n.links=n.links||[];n.rounds=n.rounds||[]});ST.tier=ST.tier||'70';ST.mistakes.forEach(function(m){if(!m.srs)m.srs={due:m.due||m.baseDate||today(),interval:0,reps:0,lapses:0};if(!m.srs.due)m.srs.due=m.due||m.baseDate||today();if(m.answer==null)m.answer=m.reasonDetail||'';m.rounds=m.rounds||[];if(!Array.isArray(m.reasons))m.reasons=(m.category||m.reasonCode||m.reasonDetail||m.fixMethod||m.concrete)?[{category:m.category||'',reasonCode:m.reasonCode||'',reasonDetail:m.reasonDetail||'',fixMethod:m.fixMethod||'',concrete:m.concrete||''}]:[]});
+ ST.mistakes.forEach(function(m){m.answerImgId=m.answerImgId||'';m.review5=m.review5||{}});ST.courses.forEach(function(c){if(c.teacher==null)c.teacher='';if(c.minPerLesson==null)c.minPerLesson=45});ST.tagLib=ST.tagLib||[];ST.materials.forEach(function(m){if(!m.module)m.module=guessModule(m.name);if(!Array.isArray(m.tags))m.tags=(m.tag?[ensureTag(m.tag).id]:[])});ST.courses.forEach(function(c){if(!c.module)c.module=guessModule(c.name);if(!Array.isArray(c.tags))c.tags=(c.tag?[ensureTag(c.tag).id]:[])});ST.settings=ST.settings||{target:70,dailyLimit:5,noteLimit:3};if(ST.settings.dailyLimit==null)ST.settings.dailyLimit=5;if(ST.settings.noteLimit==null)ST.settings.noteLimit=3;ST.notes.forEach(function(n){if(!n.srs||typeof n.srs!=='object'||Array.isArray(n.srs))n.srs={due:n.due||today(),interval:0,reps:0,lapses:0};if(!n.srs.due)n.srs.due=n.due||today();if(!Array.isArray(n.links))n.links=[];if(!Array.isArray(n.rounds))n.rounds=[]});ST.tier=ST.tier||'70';ST.mistakes.forEach(function(m){if(!m.srs||typeof m.srs!=='object'||Array.isArray(m.srs))m.srs={due:m.due||m.baseDate||today(),interval:0,reps:0,lapses:0};if(!m.srs.due)m.srs.due=m.due||m.baseDate||today();if(m.answer==null)m.answer=m.reasonDetail||'';if(!Array.isArray(m.rounds))m.rounds=[];if(!Array.isArray(m.reasons))m.reasons=(m.category||m.reasonCode||m.reasonDetail||m.fixMethod||m.concrete)?[{category:m.category||'',reasonCode:m.reasonCode||'',reasonDetail:m.reasonDetail||'',fixMethod:m.fixMethod||'',concrete:m.concrete||''}]:[]});
+ /* 老数据容错：外部导入或旧版本可能把数组写成对象/字符串，统一规整，避免工作台渲染中断整页空白 */
+ if(!Array.isArray(ST.recitePlans))ST.recitePlans=[];
+ if(!Array.isArray(ST.materials))ST.materials=[];
+ if(!Array.isArray(ST.courses))ST.courses=[];
+ if(!Array.isArray(ST.mistakes))ST.mistakes=[];
+ if(!Array.isArray(ST.notes))ST.notes=[];
+ ST.materials.forEach(function(m){if(!Array.isArray(m.topics))m.topics=[];if(!Array.isArray(m.tags))m.tags=[]});
+ ST.courses.forEach(function(c){if(!Array.isArray(c.covered))c.covered=[];if(!Array.isArray(c.reviews))c.reviews=[];if(!Array.isArray(c.tags))c.tags=[]});
  if(!ST.seededMaterial){var names=['引言（P001）','第一章 基期（P003）','第二章 现期（P037）','第三章 增长量（P072）','第四章 一般增长率（P110）','第五章 间隔增长率、年均增长率（P149）','第六章 乘积增长率、混合增长率（P185）','第七章 比重（P222）','第八章 平均数（P274）','第九章 倍数（P315）','第十章 切入点与易错点（P355）'];ST.materials.push({id:uid(),name:'资料分析专项',topics:names.map(function(x){return {id:uid(),name:x,status:'未开始'}}),lastNote:'',createdAt:Date.now()});ST.seededMaterial=true}
 }
 function reasonsOf(m){if(!m)return[];if(Array.isArray(m.reasons)&&m.reasons.length)return m.reasons;if(m.category||m.reasonCode||m.reasonDetail||m.fixMethod||m.concrete)return[{category:m.category||'',reasonCode:m.reasonCode||'',reasonDetail:m.reasonDetail||'',fixMethod:m.fixMethod||'',concrete:m.concrete||''}];return[]}
@@ -2157,7 +2174,15 @@ function groupedListHTML(items,kind,itemFn,keyKind,view){
 }
 function cardView(kind){ST.cardView=ST.cardView||{};return ST.cardView[kind]||'module'}
 function cardViewSwitch(kind){var v=cardView(kind);return '<div style="display:flex;align-items:center;flex-wrap:wrap;margin:4px 0 8px;gap:5px;"><button class="btn sm '+(v==='module'?'primary':'')+'" data-act="card-view" data-k="'+kind+'" data-v="module">按模块</button><button class="btn sm '+(v==='tag'?'primary':'')+'" data-act="card-view" data-k="'+kind+'" data-v="tag">按标签</button><button class="toggle" data-act="batch-tag-sheet" data-v="'+kind+'" style="margin-left:auto;">批量打标签</button><button class="toggle" data-act="'+(kind==='courses'?'course-batch-sheet':'material-batch-sheet')+'" style="color:var(--red)">批量删除</button></div>'}
+/* 渲染兜底：任何一块数据异常都不让工作台整页空白，先把数据规整再重试，仍失败则显示可诊断的卡片 */
 function renderWork(){
+ var err1=null,err2=null;
+ try{renderWorkInner();return}catch(err){err1=err;console.error('[renderWork]',err)}
+ try{normalize();renderWorkInner();return}catch(err){err2=err;console.error('[renderWork after normalize]',err)}
+ var pw=document.getElementById('page-work'),err=err2||err1;
+ if(pw&&!pw.innerHTML.trim())pw.innerHTML='<div class="card" style="margin-top:10px"><h2>工作台暂时没能加载</h2><div class="tiny muted" style="margin:8px 0;">数据里有异常格式，已保护其他功能不受影响。可以先点下面按钮重试。</div><button class="btn primary" data-act="reroll-plan">重新渲染</button><div class="tiny muted" style="margin-top:10px;word-break:break-all;">'+esc(String(err&&(err.message||err)))+'</div></div>';
+}
+function renderWorkInner(){
  var t=today(),d=new Date(),wk=['日','一','二','三','四','五','六'][d.getDay()];
  planAutoAdjust();
  applyRecitePlans();
