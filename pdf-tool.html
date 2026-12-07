@@ -52,6 +52,10 @@ button.sm{padding:4px 9px;font-size:12px}
 .ans-editor table:hover{outline:1px dashed #0F6E56}
 .ans-editor .ans-frac{cursor:pointer;border-radius:6px;padding:0 2px}
 .ans-editor .ans-frac:hover{background:#FAEEDA}
+.ans-editor.dragover{border-color:#0F6E56;background:#EAF7F1;box-shadow:0 0 0 3px #E1F5EE}
+.ans-editor img.ans-inline-img{max-width:100%;cursor:zoom-in}
+.tpl-editor{min-height:76px}
+.tpl-editor img.ans-inline-img{width:100%;max-height:180px;object-fit:contain;border-radius:8px;background:#F6F7F4;margin:4px 0}
 .ans-frac{display:inline-flex;flex-direction:column;align-items:center;vertical-align:middle;line-height:1.05;margin:0 2px}
 .ans-frac .n{padding:0 3px;border-bottom:1px solid currentColor}
 .ans-frac .d{padding:0 3px}
@@ -291,16 +295,95 @@ function ansTableHTML(t){
  return '<table'+(h?' class="has-head"':'')+'>'+(head?'<thead>'+head+'</thead>':'')+(body?'<tbody>'+body+'</tbody>':'')+'</table>';
 }
 function answerTableMarkers(ta){var out=[],re=new RegExp(ANS_TABLE_RE.source,'g'),m;while((m=re.exec(ta.value))){var d=ansTableParse(m[1]);if(d)out.push({start:m.index,end:m.index+m[0].length,text:m[0],data:d})}return out}
+/* 内嵌图标记：〔图:key|80%〕，key 是 IndexedDB 的键，竖线后是显示宽度（可省） */
+function imKey(tok){return String(tok==null?'':tok).split('|')[0]}
+function imWidth(tok){var w=String(tok==null?'':tok).split('|')[1]||'';return /^\d{1,3}(\.\d+)?(px|%)$/.test(w)?w:'80%'}
+function imToken(key,w){return '〔图:'+key+(w?'|'+w:'')+'〕'}
+function openImgResize(img,after){
+ if(!img)return;var old=document.getElementById('imgresizepop');if(old)old.remove();
+ var cur=img.getAttribute('data-w')||'80%',n=parseInt(cur,10)||80;
+ var pop=document.createElement('div');pop.id='imgresizepop';
+ pop.style.cssText='position:fixed;z-index:9999;background:#fff;border:1px solid #BFE3D4;border-radius:12px;box-shadow:0 8px 28px rgba(0,0,0,.14);padding:10px 12px;width:210px;font-size:12px;color:#2C2C2A';
+ pop.innerHTML='<div style="margin-bottom:6px;font-weight:600">图片宽度 <span id="ir-val">'+n+'%</span></div><input id="ir-range" type="range" min="20" max="100" value="'+n+'" style="width:100%;accent-color:#0F6E56"><div style="display:flex;gap:4px;flex-wrap:wrap;margin:8px 0 4px">'+[50,70,80,100].map(function(v){return '<button type="button" class="btn sm ir-preset" data-v="'+v+'" style="flex:1;margin:0;min-width:38px">'+v+'%</button>'}).join('')+'</div><div style="display:flex;gap:6px"><button type="button" class="btn sm danger" id="ir-del" style="flex:1">删除图片</button><button type="button" class="btn primary sm" id="ir-done" style="flex:1">完成</button></div>';
+ document.body.appendChild(pop);
+ var rect=img.getBoundingClientRect();pop.style.left=Math.max(8,Math.min(window.innerWidth-218,rect.left+12))+'px';pop.style.top=Math.max(8,Math.min(window.innerHeight-190,rect.top+16))+'px';
+ function set(v){v=Math.max(20,Math.min(100,parseInt(v,10)||80));pop.querySelector('#ir-val').textContent=v+'%';pop.querySelector('#ir-range').value=v;img.setAttribute('data-w',v+'%');img.style.width=v+'%';img.style.maxWidth='100%';img.style.maxHeight='none';if(after)after(img)}
+ pop.querySelector('#ir-range').oninput=function(e){set(e.target.value)};
+ Array.prototype.forEach.call(pop.querySelectorAll('.ir-preset'),function(b){b.onclick=function(){set(b.getAttribute('data-v'))}});
+ pop.querySelector('#ir-done').onclick=function(){pop.remove()};
+ pop.querySelector('#ir-del').onclick=function(){img._ed=img.closest?img.closest('.ans-editor'):null;img.remove();if(after)after(img);pop.remove()};
+ pop.addEventListener('click',function(e){e.stopPropagation()});
+ setTimeout(function(){document.addEventListener('click',function h(e){if(pop.parentNode&&!pop.contains(e.target)&&e.target!==img){pop.remove();document.removeEventListener('click',h,true)}},true)},0);
+}
+function imgSizeChanged(img){
+ var ed=(img&&img._ed)||(img&&img.closest?img.closest('.ans-editor'):null);if(!ed||!ed._ta)return;
+ syncAnswerFromWYSIWYG(ed._ta);ed._ta.dispatchEvent(new Event('change',{bubbles:true}));
+}
 function ansHTML(text){
  var s=String(text==null?'':text);if(!s)return '';
- var blocks=[];s=s.replace(new RegExp(ANS_TABLE_RE.source,'g'),function(m,json){var t=ansTableParse(json);if(!t)return m;var tag='\u0001T'+(blocks.length)+'\u0001';blocks.push(ansTableHTML(t));return tag});
+ var blocks=[];
+ s=s.replace(/〔图:([^〕]+)〕/g,function(m,tok){var key=imKey(tok),w=imWidth(tok),tag='\u0002I'+(blocks.length)+'\u0002';blocks.push('<img class="ans-inline-img" data-inline="'+esc(key)+'" data-w="'+esc(w)+'" src="" alt="解析里的图片（点一下改大小）" style="width:'+esc(w)+';max-width:100%;object-fit:contain;border-radius:10px;background:#F6F7F4;cursor:pointer;margin:4px 0">');return tag});
+ s=s.replace(/〔图D:([^〕]+)〕/g,function(m,tok){var w=imWidth(tok),tag='\u0002I'+(blocks.length)+'\u0002';blocks.push('<img class="ans-inline-img" data-w="'+esc(w)+'" src="'+esc(imKey(tok))+'" alt="图片" style="width:'+esc(w)+';max-width:100%;object-fit:contain;border-radius:10px;background:#F6F7F4;cursor:pointer;margin:4px 0">');return tag});
+ s=s.replace(new RegExp(ANS_TABLE_RE.source,'g'),function(m,json){var t=ansTableParse(json);if(!t)return m;var tag='\u0001T'+(blocks.length)+'\u0001';blocks.push(ansTableHTML(t));return tag});
  var lines=s.split('\n'),out=[],i=0;
  while(i<lines.length){var line=lines[i];
   if(/^\s*\|.*\|\s*$/.test(line)){var rows=[];while(i<lines.length&&/^\s*\|.*\|\s*$/.test(lines[i])){rows.push(lines[i]);i++}
    var tb='<table>';rows.forEach(function(r,ri){var cs=r.trim().replace(/^\|/,'').replace(/\|$/,'').split('|').map(function(x){return x.trim()});if(cs.length&&cs.every(function(x){return /^:?-{2,}:?$/.test(x)}))return;tb+='<tr>'+cs.map(function(c){return ri===0?'<th>'+ansInlineHTML(c)+'</th>':'<td>'+ansInlineHTML(c)+'</td>'}).join('')+'</tr>'});out.push(tb+'</table>');continue}
   out.push(ansInlineHTML(line));i++;
  }
- return '<div class="ans-rich">'+out.join('\n').replace(/\u0001T(\d+)\u0001/g,function(_,n){return blocks[parseInt(n,10)]||''})+'</div>';
+ return '<div class="ans-rich">'+out.join('\n').replace(/\u0001T(\d+)\u0001/g,function(_,n){return blocks[parseInt(n,10)]||''}).replace(/\u0002I(\d+)\u0002/g,function(_,n){return blocks[parseInt(n,10)]||''})+'</div>';
+}
+/* 模板 / 解析里的内嵌图：标记 〔图:key〕，图片本体存本机 IndexedDB */
+function tplIdbOpen(){return new Promise(function(res,rej){
+ if(!window.indexedDB){rej(new Error('当前浏览器不支持本地图片存储'));return}
+ try{var q=indexedDB.open('kg-tool-img',1);q.onupgradeneeded=function(){var db=q.result;if(!db.objectStoreNames.contains('imgs'))db.createObjectStore('imgs')};q.onsuccess=function(){res(q.result)};q.onerror=function(){rej(q.error)}}catch(err){rej(err)}
+})}
+function tplIdbPut(k,v){return tplIdbOpen().then(function(db){return new Promise(function(res,rej){var tx=db.transaction('imgs','readwrite');tx.objectStore('imgs').put(v,k);tx.oncomplete=function(){res()};tx.onerror=function(){rej(tx.error)}})})}
+function tplIdbGet(k){return tplIdbOpen().then(function(db){return new Promise(function(res,rej){var tx=db.transaction('imgs','readonly'),q=tx.objectStore('imgs').get(k);q.onsuccess=function(){res(q.result)};q.onerror=function(){rej(q.error)}})})}
+function fillAnsImgs(root){
+ root=root||document;
+ Array.prototype.forEach.call(root.querySelectorAll('img.ans-inline-img[data-inline]'),function(img){
+  if(img._filled)return;img._filled=true;
+  tplIdbGet(imKey(img.getAttribute('data-inline'))).then(function(v){if(v)img.src=v}).catch(function(){});
+ });
+}
+function tplCompress(file){return new Promise(function(res,rej){var r=new FileReader();r.onload=function(){var im=new Image();im.onload=function(){var max=1200,sc=Math.min(1,max/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*sc);c.height=Math.round(im.height*sc);c.getContext('2d').drawImage(im,0,0,c.width,c.height);res(c.toDataURL('image/jpeg',.82))};im.onerror=rej;im.src=r.result};r.onerror=rej;r.readAsDataURL(file)})}
+function tplInsertHtmlAtCaret(box,html){
+ if(!box)return;box.focus();var sel=window.getSelection(),range=null;
+ try{if(sel&&sel.rangeCount&&box.contains(sel.anchorNode))range=sel.getRangeAt(0)}catch(err){}
+ if(!range){range=document.createRange();range.selectNodeContents(box);range.collapse(false)}
+ try{range.deleteContents()}catch(err){}
+ var node=null;try{var frag=document.createRange().createContextualFragment(html);node=frag.lastChild;range.insertNode(frag)}catch(err){}
+ if(node){try{var nr=document.createRange();nr.setStartAfter(node);nr.collapse(true);sel.removeAllRanges();sel.addRange(nr)}catch(err){}}
+}
+function tplInsertImage(box,file){
+ if(!box||!file||!/^image\//.test(file.type||'')){pdfToast('请选图片文件');return}
+ tplCompress(file).then(function(dataUrl){
+  var key='tpli-'+Date.now()+'-'+Math.floor(Math.random()*100000);
+  tplIdbPut(key,dataUrl).catch(function(){});
+  tplInsertHtmlAtCaret(box,'<img class="ans-inline-img" data-inline="'+key+'" data-w="80%" src="'+dataUrl+'" alt="模板图片" style="width:80%;max-width:100%;max-height:180px;object-fit:contain;border-radius:8px;background:#F6F7F4;margin:4px 0;cursor:pointer">\u200b');
+  box.dispatchEvent(new Event('input',{bubbles:true}));pdfToast('图片已放入编辑区，保存模板后生效');
+ }).catch(function(){pdfToast('图片处理失败')});
+}
+/* 模板内容编辑区：所见即所得，同时保留 .value 读写（旧代码 / 测试照常可用） */
+function tplMakeEditor(div,markup){
+ if(!div||div._tplEditor)return div;
+ div._tplEditor=true;div.contentEditable='true';div.innerHTML=ansHTML(markup||'');fillAnsImgs(div);
+ Object.defineProperty(div,'value',{configurable:true,get:function(){return ansDOMToMarkup(div)},set:function(v){div.innerHTML=ansHTML(v||'');fillAnsImgs(div)}});
+ bindTplImageDrop(div);return div;
+}
+/* 编辑区粘贴 / 拖入图片（模板内容与答案解析通用） */
+function bindTplImageDrop(div){
+ if(!div||div._imgDropBound)return;div._imgDropBound=true;
+ div.addEventListener('paste',function(e){
+  var items=(e.clipboardData&&e.clipboardData.items)||[],files=[];
+  for(var i=0;i<items.length;i++)if(items[i].kind==='file'&&/^image\//.test(items[i].type||'')){var f=items[i].getAsFile();if(f)files.push(f)}
+  if(files.length){e.preventDefault();tplInsertImage(div,files[0])}
+ });
+ div.addEventListener('dragover',function(e){e.preventDefault();div.classList.add('dragover')});
+ div.addEventListener('dragleave',function(){div.classList.remove('dragover')});
+ div.addEventListener('drop',function(e){e.preventDefault();div.classList.remove('dragover');var fs=(e.dataTransfer&&e.dataTransfer.files)||[];if(fs.length)tplInsertImage(div,fs[0])});
+ div.addEventListener('click',function(e){if(div._ta)return;var im=e.target.closest?e.target.closest('img.ans-inline-img'):null;if(im&&div.contains(im)){e.preventDefault();openImgResize(im,imgSizeChanged)}});
 }
 function openSubSheet(html){closeSubSheet(true);var m=document.createElement('div');m.className='submask on';m.id='submask';var s=document.createElement('div');s.className='subsheet on';s.id='subsheet';s.innerHTML=html;document.body.appendChild(m);document.body.appendChild(s);m.addEventListener('click',function(){closeSubSheet()});return s}
 function closeSubSheet(now){var s=document.getElementById('subsheet'),m=document.getElementById('submask');if(!s)return;s.classList.remove('on');if(m)m.classList.remove('on');if(now){s.remove();if(m)m.remove()}else setTimeout(function(){s.remove();if(m)m.remove()},180)}
@@ -308,10 +391,10 @@ function ansInsertAt(ta,text,start,end){var before=ta.value.slice(0,start),after
 function ansCaretRange(box){var sel=window.getSelection();if(sel&&sel.rangeCount){var r=sel.getRangeAt(0);if(r.commonAncestorContainer===box||box.contains(r.commonAncestorContainer))return r}var r2=document.createRange();r2.selectNodeContents(box);r2.collapse(false);return r2}
 function ansRememberCaret(ta){var box=ta&&ta._editor;if(!box)return;try{ANS.caret=ansCaretRange(box).cloneRange()}catch(err){}}
 function ansInsertFragmentAtCaret(ta,html,useRemembered){var box=ta&&ta._editor;if(!box)return null;box.focus();var range;try{range=(useRemembered&&ANS.caret)?ANS.caret:ansCaretRange(box)}catch(err){range=ansCaretRange(box)}try{range.deleteContents()}catch(err){}var node=null;try{var frag=document.createRange().createContextualFragment(html);node=frag.lastChild;range.insertNode(frag)}catch(err){}ANS.caret=null;if(node){try{var nr=document.createRange();nr.setStartAfter(node);nr.collapse(true);var s2=window.getSelection();s2.removeAllRanges();s2.addRange(nr)}catch(err){}}syncAnswerFromWYSIWYG(ta);renderTableEditBar(ta);return node}
-function ansDOMToMarkup(root){var out='';function walk(node){if(node.nodeType===3){out+=node.nodeValue.replace(/\u200b/g,'');return}if(node.nodeType!==1)return;if(node.tagName==='TABLE'){var trs=node.querySelectorAll('tr'),rows=[];Array.prototype.forEach.call(trs,function(tr){rows.push(Array.prototype.map.call(tr.querySelectorAll('th,td'),function(td){return ansDOMToMarkup(td)}))});var cols=0,data=[];rows.forEach(function(r){cols=Math.max(cols,r.length)});rows.forEach(function(r){for(var j=0;j<cols;j++)data.push(r[j]||'')});out+=ansTableSerialize({r:rows.length,c:cols,h:node.querySelector('thead')?1:0,d:data});return}if(node.classList&&node.classList.contains('ans-frac')){var n=node.querySelector('.n'),d=node.querySelector('.d');out+='〔'+(n?n.textContent:'')+'/'+(d?d.textContent:'')+'〕';return}if(node.tagName==='BR'){out+='\n';return}Array.prototype.forEach.call(node.childNodes,walk);if(node.tagName==='DIV'||node.tagName==='P')out+='\n'}Array.prototype.forEach.call(root.childNodes,walk);return out.replace(/\n+$/,'')}
-function syncAnsEmptyClass(ta){var box=ta&&ta._editor;if(!box)return;var hasNode=box.querySelector('table,.ans-frac');var txt=(box.textContent||'').replace(/\u200b/g,'').trim();box.classList.toggle('empty',!hasNode&&!txt)}
+function ansDOMToMarkup(root){var out='';function walk(node){if(node.nodeType===3){out+=node.nodeValue.replace(/\u200b/g,'');return}if(node.nodeType!==1)return;if(node.tagName==='TABLE'){var trs=node.querySelectorAll('tr'),rows=[];Array.prototype.forEach.call(trs,function(tr){rows.push(Array.prototype.map.call(tr.querySelectorAll('th,td'),function(td){return ansDOMToMarkup(td)}))});var cols=0,data=[];rows.forEach(function(r){cols=Math.max(cols,r.length)});rows.forEach(function(r){for(var j=0;j<cols;j++)data.push(r[j]||'')});out+=ansTableSerialize({r:rows.length,c:cols,h:node.querySelector('thead')?1:0,d:data});return}if(node.classList&&node.classList.contains('ans-frac')){var n=node.querySelector('.n'),d=node.querySelector('.d');out+='〔'+(n?n.textContent:'')+'/'+(d?d.textContent:'')+'〕';return}if(node.tagName==='IMG'&&node.classList&&node.classList.contains('ans-inline-img')){var ik=node.getAttribute('data-inline');if(ik)out+=imToken(ik,node.getAttribute('data-w')||'80%');return}if(node.tagName==='BR'){out+='\n';return}Array.prototype.forEach.call(node.childNodes,walk);if(node.tagName==='DIV'||node.tagName==='P')out+='\n'}Array.prototype.forEach.call(root.childNodes,walk);return out.replace(/\n+$/,'')}
+function syncAnsEmptyClass(ta){var box=ta&&ta._editor;if(!box)return;var hasNode=box.querySelector('table,.ans-frac,img.ans-inline-img');var txt=(box.textContent||'').replace(/\u200b/g,'').trim();box.classList.toggle('empty',!hasNode&&!txt)}
 function syncAnswerFromWYSIWYG(ta){var box=ta&&ta._editor;if(!box)return;ta.value=ansDOMToMarkup(box);syncAnsEmptyClass(ta)}
-function refreshAnswerWYSIWYG(ta){var box=ta&&ta._editor;if(!box)return;box.innerHTML=ansHTML(ta.value||'');syncAnsEmptyClass(ta);Array.prototype.forEach.call(box.querySelectorAll('table'),function(tbl){tbl.title='点表格编辑行列与内容';tbl.style.cursor='pointer'});Array.prototype.forEach.call(box.querySelectorAll('.ans-frac'),function(fr){fr.title='点分数修改 / 剪切';fr.style.cursor='pointer'})}
+function refreshAnswerWYSIWYG(ta){var box=ta&&ta._editor;if(!box)return;box.innerHTML=ansHTML(ta.value||'');syncAnsEmptyClass(ta);fillAnsImgs(box);Array.prototype.forEach.call(box.querySelectorAll('table'),function(tbl){tbl.title='点表格编辑行列与内容';tbl.style.cursor='pointer'});Array.prototype.forEach.call(box.querySelectorAll('.ans-frac'),function(fr){fr.title='点分数修改 / 剪切';fr.style.cursor='pointer'})}
 function renderTableEditBar(ta){var bar=ta&&ta._bar;if(!bar)return;var ts=answerTableMarkers(ta);bar.innerHTML=ts.length?'<div class="tiny muted" style="margin:7px 0 4px;">解析里的表格（点「编辑表格」改格子）：</div>'+ts.map(function(t,i){return '<button class="btn sm" type="button" data-edittable="'+i+'" style="margin:0 5px 4px 0">✎ 编辑表格 '+(i+1)+'</button>'}).join(''):'';Array.prototype.forEach.call(bar.querySelectorAll('[data-edittable]'),function(btn){btn.onclick=function(){openAnswerTableSheet(ta,parseInt(btn.getAttribute('data-edittable'),10))}})}
 function openAnswerTableSheet(ta,editIdx){var exist=answerTableMarkers(ta),old=editIdx==null?null:exist[editIdx];ANS.tableDraft=old?{r:old.data.r,c:old.data.c,h:!!old.data.h,d:(old.data.d||[]).slice(),start:old.start,end:old.end,editing:true}:{r:0,c:0,h:true,d:[],start:ta.selectionStart==null?ta.value.length:ta.selectionStart,end:ta.selectionEnd==null?ta.selectionStart:ta.selectionEnd,editing:false};ANS.tableSel=0;if(old){var draft=ANS.tableDraft;draft.r=old.data.r;draft.c=old.data.c;draft.h=!!old.data.h;draft.d=(old.data.d||[]).slice();while(draft.d.length<draft.r*draft.c)draft.d.push('');renderTableCellSheet(ta)}else renderTableGridSheet(ta,exist)}
 function renderTableGridSheet(ta,exist){var s=openSubSheet('<h2>插入表格</h2><div class="tiny muted" style="margin:-6px 0 10px">像 Word 一样，在下面的网格里划选行列；也可以直接编辑解析里已有的表格。</div><div class="tblpick" id="tblpick">'+Array.from({length:80},function(_,i){return '<i data-r="'+(Math.floor(i/10)+1)+'" data-c="'+(i%10+1)+'"></i>'}).join('')+'</div><div class="small" id="tblpick-label" style="text-align:center;margin:8px 0;color:#0F6E56;font-weight:600">移动或点击选择行列</div><div class="grid2" style="gap:6px;margin-bottom:8px"><div class="field" style="margin:0"><label>行</label><input id="tbl-r" type="number" min="1" max="20" value="3"></div><div class="field" style="margin:0"><label>列</label><input id="tbl-c" type="number" min="1" max="10" value="3"></div></div><button class="btn primary wide" id="tbl-new">按行列新建表格</button>'+(exist&&exist.length?'<div class="divider"></div><div class="small muted" style="margin-bottom:6px">解析里已有 '+exist.length+' 个表格，点它直接改</div>'+exist.map(function(t,i){return '<button class="btn wide tbl-edit" data-i="'+i+'" style="margin-bottom:6px">✎ 表格 '+(i+1)+'（'+(t.data.r||0)+' 行 × '+(t.data.c||0)+' 列）</button>'}).join(''):'')+'<button class="btn wide" id="tbl-cancel" style="margin-top:8px">取消</button>');var cells=s.querySelectorAll('#tblpick i');function highlight(r,c){Array.prototype.forEach.call(cells,function(el){var er=+el.getAttribute('data-r'),ec=+el.getAttribute('data-c');el.classList.toggle('on',er<=r&&ec<=c)});document.getElementById('tblpick-label').textContent=r+' 行 × '+c+' 列'}Array.prototype.forEach.call(cells,function(el){el.onmouseover=function(){highlight(+el.getAttribute('data-r'),+el.getAttribute('data-c'))};el.onclick=function(){var r=+el.getAttribute('data-r'),c=+el.getAttribute('data-c');document.getElementById('tbl-r').value=r;document.getElementById('tbl-c').value=c;highlight(r,c);startTableEdit(ta)}});s.querySelector('#tbl-new').onclick=function(){startTableEdit(ta)};s.querySelector('#tbl-cancel').onclick=closeSubSheet;Array.prototype.forEach.call(s.querySelectorAll('.tbl-edit'),function(btn){btn.onclick=function(){openAnswerTableSheet(ta,parseInt(btn.getAttribute('data-i'),10))}})}
@@ -324,15 +407,15 @@ function openTplManager(){openSubSheet('<div id="tplmgr"></div>');renderTplMgr()
 function tplMgrHTML(){
  var built=Object.keys(BUILTIN_TPL_NAMES).map(function(k){
   var hidden=HIDDEN_TPLS.indexOf(k)>=0,edited=Object.prototype.hasOwnProperty.call(TPL_OVERRIDE,k)||!!TPL_NAMES[k];
-  return '<div class="card tight tplcard" data-kind="'+esc(k)+'"><div class="row" style="gap:6px;align-items:center"><input class="tpl-name" value="'+esc(tplName(k))+'" placeholder="按钮名称" style="flex:1;min-width:0"><span class="tiny muted">'+(hidden?'已隐藏':'显示中')+(edited?' · 已改':'')+'</span></div><textarea class="tpl-text ta" rows="3" placeholder="点按钮时插入的文字内容">'+esc(snippetText(k))+'</textarea><div class="row" style="gap:5px;flex-wrap:wrap"><button class="btn sm" data-tpl-act="save">保存</button><button class="btn sm" data-tpl-act="toggle">'+(hidden?'恢复显示':'隐藏按钮')+'</button>'+(edited?'<button class="btn sm" data-tpl-act="reset">恢复默认</button>':'')+'</div></div>';
+  return '<div class="card tight tplcard" data-kind="'+esc(k)+'"><div class="row" style="gap:6px;align-items:center"><input class="tpl-name" value="'+esc(tplName(k))+'" placeholder="按钮名称" style="flex:1;min-width:0"><span class="tiny muted">'+(hidden?'已隐藏':'显示中')+(edited?' · 已改':'')+'</span></div><div class="ans-editor tpl-editor tpl-text ta" data-markup="'+esc(snippetText(k))+'" contenteditable="true" data-ph="点按钮时插入的内容（可直接 Ctrl+V 粘贴图片）"></div><div class="row" style="gap:5px;flex-wrap:wrap"><button class="btn sm" data-tpl-act="image">🖼 插图</button><button class="btn sm" data-tpl-act="save">保存</button><button class="btn sm" data-tpl-act="toggle">'+(hidden?'恢复显示':'隐藏按钮')+'</button>'+(edited?'<button class="btn sm" data-tpl-act="reset">恢复默认</button>':'')+'</div></div>';
  }).join('');
  var mine=CUSTOM_TPLS.map(function(t){
-  return '<div class="card tight tplcard" data-kind="'+esc(t.id)+'"><div class="row" style="gap:6px;align-items:center"><input class="tpl-name" value="'+esc(t.name)+'" placeholder="按钮名称" style="flex:1;min-width:0"><span class="tiny muted">我的模板</span></div><textarea class="tpl-text ta" rows="3" placeholder="点按钮时插入的文字内容">'+esc(t.text||'')+'</textarea><div class="row" style="gap:5px;flex-wrap:wrap"><button class="btn sm" data-tpl-act="save">保存</button><button class="btn sm danger" data-tpl-act="del">删除</button></div></div>';
+  return '<div class="card tight tplcard" data-kind="'+esc(t.id)+'"><div class="row" style="gap:6px;align-items:center"><input class="tpl-name" value="'+esc(t.name)+'" placeholder="按钮名称" style="flex:1;min-width:0"><span class="tiny muted">我的模板</span></div><div class="ans-editor tpl-editor tpl-text ta" data-markup="'+esc(t.text||'')+'" contenteditable="true" data-ph="点按钮时插入的内容（可直接 Ctrl+V 粘贴图片）"></div><div class="row" style="gap:5px;flex-wrap:wrap"><button class="btn sm" data-tpl-act="image">🖼 插图</button><button class="btn sm" data-tpl-act="save">保存</button><button class="btn sm danger" data-tpl-act="del">删除</button></div></div>';
  }).join('');
- return '<h2>管理常用模板</h2><div class="tiny muted" style="margin:-6px 0 10px">这里改的是答案编辑区上面那排按钮。名称随便起，内容就是点按钮后插到光标处的文字（多行也可以）。改完点「保存」或最下面的「完成」，改动保存在这台电脑上。</div>'
+ return '<h2>管理常用模板</h2><div class="tiny muted" style="margin:-6px 0 10px">这里改的是答案编辑区上面那排按钮。名称随便起，内容就是点按钮后插到光标处的内容（多行也可以）。编辑区里可以直接 Ctrl+V 粘贴截图 / 拖入图片 / 点「🖼 插图」，图片会跟着模板一起插入解析。改完点「保存」或最下面的「完成」，改动保存在这台电脑上。</div>'
   +'<div class="small" style="font-weight:600;margin:6px 0">内置模板（可改名、改内容、隐藏）</div>'+built
   +'<div class="divider"></div><div class="small" style="font-weight:600;margin:6px 0">我添加的模板</div>'+(mine||'<div class="tiny muted" style="margin:6px 0">还没有自己的模板，在下面加一个。</div>')
-  +'<div class="divider"></div><div class="small" style="font-weight:600;margin:6px 0">＋ 添加新模板</div><div class="card tight"><input id="tpl-new-name" placeholder="按钮名称，如：数量·容斥" style="margin-bottom:6px"><textarea id="tpl-new-text" class="ta" rows="3" placeholder="插入的内容，如：容斥公式：全 = A+B+C − AB − AC − BC + ABC"></textarea><button class="btn primary wide" id="tpl-new-add" style="margin-top:6px">添加模板</button></div>'
+  +'<div class="divider"></div><div class="small" style="font-weight:600;margin:6px 0">＋ 添加新模板</div><div class="card tight"><input id="tpl-new-name" placeholder="按钮名称，如：数量·容斥" style="margin-bottom:6px"><div class="ans-editor tpl-editor tpl-text" id="tpl-new-text" contenteditable="true" data-ph="插入的内容，可直接 Ctrl+V 粘贴图片"></div><div class="row" style="gap:5px;margin-top:6px"><button class="btn sm" id="tpl-new-image">🖼 插图</button><button class="btn primary" id="tpl-new-add" style="flex:1">添加模板</button></div></div>'
   +'<button class="btn wide" id="tpl-close" style="margin-top:12px">完成</button>';
 }
 function syncTplMgr(){
@@ -343,19 +426,23 @@ function syncTplMgr(){
  });
  persistTpls();
 }
+function tplPickImage(box){var inp=document.createElement('input');inp.type='file';inp.accept='image/*';inp.style.display='none';document.body.appendChild(inp);inp.onchange=function(){var f=inp.files[0];if(f)tplInsertImage(box,f);setTimeout(function(){inp.remove()},0)};inp.click()}
 function bindTplMgr(){
  var box=document.getElementById('tplmgr');if(!box)return;
+ Array.prototype.forEach.call(box.querySelectorAll('.tpl-text'),function(el){tplMakeEditor(el,el.getAttribute('data-markup')||'')});
  function rerender(){syncTplMgr();box.innerHTML=tplMgrHTML();bindTplMgr();refreshFormulaBars()}
  Array.prototype.forEach.call(box.querySelectorAll('.tplcard'),function(card){
   var k=card.getAttribute('data-kind');
   Array.prototype.forEach.call(card.querySelectorAll('[data-tpl-act]'),function(btn){btn.onclick=function(){
    var act=btn.getAttribute('data-tpl-act');
    if(act==='save'){syncTplMgr();refreshFormulaBars();pdfToast('模板已保存')}
+   else if(act==='image'){tplPickImage(card.querySelector('.tpl-text'))}
    else if(act==='toggle'){syncTplMgr();var i=HIDDEN_TPLS.indexOf(k);if(i>=0)HIDDEN_TPLS.splice(i,1);else HIDDEN_TPLS.push(k);persistTpls();rerender()}
    else if(act==='del'){CUSTOM_TPLS=CUSTOM_TPLS.filter(function(x){return x.id!==k});persistTpls();rerender()}
    else if(act==='reset'){delete TPL_OVERRIDE[k];delete TPL_NAMES[k];var j=HIDDEN_TPLS.indexOf(k);if(j>=0)HIDDEN_TPLS.splice(j,1);persistTpls();rerender()}
   }});
  });
+ var newImg=box.querySelector('#tpl-new-image');if(newImg)newImg.onclick=function(){tplPickImage(box.querySelector('#tpl-new-text'))};
  var add=box.querySelector('#tpl-new-add');if(add)add.onclick=function(){
   var name=(box.querySelector('#tpl-new-name').value||'').trim(),text=box.querySelector('#tpl-new-text').value||'';
   if(!name||!text)return pdfToast('名称和插入内容都要填');
@@ -369,10 +456,11 @@ function renderTplMgr(){var box=document.getElementById('tplmgr');if(!box)return
 function insertFormula(btn,kind){
  var ta=btn.closest('.field')?btn.closest('.field').querySelector('textarea[data-f="answer"]'):null;
  if(!ta)return;
+ if(kind==='image'){var inp=document.createElement('input');inp.type='file';inp.accept='image/*';inp.style.display='none';document.body.appendChild(inp);inp.onchange=function(){var f=inp.files[0];if(f)tplInsertImage(ta._editor,f);setTimeout(function(){inp.remove()},0)};inp.click();return}
  if(kind==='table'){ansRememberCaret(ta);openAnswerTableSheet(ta);return}
  if(kind==='fracnum'){ansRememberCaret(ta);openFractionSheet(ta);return}
  var t=snippetText(kind);if(!t){pdfToast('这个模板还没内容，点「⚙ 管理模板」填一下');return}
- if(ta._editor){ansInsertFragmentAtCaret(ta,'\u200b'+esc(t).replace(/\n/g,'<br>')+'\u200b',true);ta.dispatchEvent(new Event('change',{bubbles:true}));return}
+ if(ta._editor){ansInsertFragmentAtCaret(ta,'\u200b'+ansHTML(t)+'\u200b',true);fillAnsImgs(ta._editor);ta.dispatchEvent(new Event('change',{bubbles:true}));return}
  var s2=ta.selectionStart==null?ta.value.length:ta.selectionStart,e=ta.selectionEnd==null?s2:ta.selectionEnd;
  var before=ta.value.slice(0,s2),after=ta.value.slice(e),sep=before&&!/\n$/.test(before)?'\n':'',tail=after&&!/\n$/.test(t)?'\n':'';
  ta.value=before+sep+t+tail+after;ta.focus();
@@ -380,12 +468,12 @@ function insertFormula(btn,kind){
  ta.dispatchEvent(new Event('change',{bubbles:true}));
 }
 function formulaBarHTML(){
- var fixed=[['table','▦ 插入表格'],['fracnum','½ 分数']];
+ var fixed=[['image','🖼 插入图片'],['table','▦ 插入表格'],['fracnum','½ 分数']];
  var built=Object.keys(BUILTIN_TPL_NAMES).filter(function(k){return HIDDEN_TPLS.indexOf(k)<0}).map(function(k){return [k,tplName(k)]});
  var mine=CUSTOM_TPLS.map(function(t){return [t.id,t.name]});
  var list=fixed.concat(built,mine);
- return '<div class="tiny muted" style="margin:7px 0 3px">插入表格 / 分数 / 常用模板（点一下放到光标处；点「⚙ 管理模板」可自己增删改）：</div><div class="fbar">'
-  +list.map(function(x){var hot=x[0]==='table'||x[0]==='fracnum';return '<button type="button" class="'+(hot?'hot':'')+'" title="插入'+esc(x[1])+'" onclick="insertFormula(this,\''+x[0]+'\')">'+esc(x[1])+'</button>'}).join('')
+ return '<div class="tiny muted" style="margin:7px 0 3px">插入图片 / 表格 / 分数 / 常用模板（点一下放到光标处；也可以直接 Ctrl+V 粘贴截图，点「⚙ 管理模板」可自己增删改）：</div><div class="fbar">'
+  +list.map(function(x){var hot=x[0]==='image'||x[0]==='table'||x[0]==='fracnum';return '<button type="button" class="'+(hot?'hot':'')+'" title="插入'+esc(x[1])+'" onclick="insertFormula(this,\''+x[0]+'\')">'+esc(x[1])+'</button>'}).join('')
   +'<button type="button" class="tplmg" title="添加、修改、删除常用模板" onclick="openTplManager(this)">⚙ 管理模板</button></div>'
 }
 function subModuleName(mod,sub){
@@ -561,7 +649,8 @@ function noteDetailHTML(n){
  function row(lb,k){var v=noteVal(o[k]);if(v)rows.push('<div class="ndr"><span>'+esc(lb)+'</span><div>'+esc(v)+'</div></div>')}
  row('所属模块','module');
  noteSchema(o).concat([NOTE_EXTRA]).forEach(function(f){row(f.l,f.k)});
- if(!rows.length)return '<div class="muted" style="font-size:12px">这条知识点只有词条名。点右上角「✎ 填写」补内容。</div>';
+ if(!rows.length&&!n.images)return '<div class="muted" style="font-size:12px">这条知识点只有词条名。点右上角「✎ 填写」补内容。</div>';
+ if(n.images)rows.push('<div class="ndr"><span>图片 / 图解</span><div>'+ansHTML(n.images)+'</div></div>');
  return '<div class="notedetail">'+rows.join('')+'</div>';
 }
 function noteEditHTML(n,i){
@@ -571,6 +660,7 @@ function noteEditHTML(n,i){
  var h='<div class="notedetail"><div class="grid2" style="gap:6px">'+f('词条名','term','')+f('所属模块','module','')+'</div>';
  h+='<div class="small muted" style="margin:8px 0 2px">按「'+esc(o.module||'其他')+'」模块给出的填写项（换模块后保存会重新按新模块显示）</div>';
  fields.forEach(function(fd){h+=f(fd.l,fd.k,fd.ph,fd.t!=='text')});
+ h+='<div class="field" style="margin-top:6px"><label>图片 / 图解（可直接 Ctrl+V 粘贴、拖入图片，或点按钮选图）</label><div class="ans-editor tpl-editor tpl-text" id="ne-images-'+i+'" contenteditable="true" data-markup="'+esc(n.images||'')+'" data-ph="把考点图、公式图贴到这里；点图片可改大小"></div><div class="row" style="gap:5px;margin-top:6px"><button class="sm" onclick="tplPickImage(document.getElementById(\'ne-images-'+i+'\'))">🖼 插入图片</button><span class="tiny muted">图片跟随知识点保存</span></div></div>';
  h+='<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px"><button class="sm primary" onclick="saveNoteEdit('+i+')">保存</button><button class="sm" onclick="toggleNoteEdit('+i+')">取消</button><span class="small muted">保存到本机，导框选包时一起带回手机</span></div></div>';
  return h;
 }
@@ -586,7 +676,7 @@ function saveNoteEdit(i){
  function val(k){var el=$('ne-'+k+'-'+i);return el?String(el.value||'').trim():''}
  function arr(v){return v?v.split(/[、,，;；\n]+/).map(function(x){return String(x).trim()}).filter(Boolean):[]}
  var old=n.term;n.term=val('term')||old;n.module=val('module');
- ['qtype','meaning','summary','example','nuance','context','tone','method','formula','tips','pitfall','condition','rule','point','memory','source','note'].forEach(function(k){var v=val(k);if(v)n[k]=v;else delete n[k]});
+ ['qtype','meaning','summary','example','nuance','context','tone','method','formula','tips','pitfall','condition','rule','point','memory','source','note','images'].forEach(function(k){var v=val(k);if(v)n[k]=v;else delete n[k]});
  ['collocations','confusables'].forEach(function(k){var v=arr(val(k));if(v.length)n[k]=v;else delete n[k]});
  var it=S.items[i];if(it&&it.noteTerms){var j=it.noteTerms.indexOf(old);if(j>=0)it.noteTerms[j]=n.term}
  S.noteOpen[i]=n.term;S.noteEdit[i]=false;persistLibrary();refreshItemDOM(i);renderLibraryUI();
@@ -1003,6 +1093,8 @@ function knowHTML(it,i){
  return know;
 }
 function bindItemFields(scope){
+ Array.prototype.forEach.call(scope.querySelectorAll('[id^="ne-images-"]'),function(el){tplMakeEditor(el,el.getAttribute('data-markup')||'')});
+ fillAnsImgs(scope);
  Array.prototype.forEach.call(scope.querySelectorAll('[data-f]'),function(el){el.onchange=function(){
   var i=parseInt(el.getAttribute('data-i'),10),f=el.getAttribute('data-f'),it=S.items[i];if(!it)return;
   if(f==='answerId'){it.answerId=el.value;it.aBoxes=el.value?[el.value]:[];it.noAutoAnswer=!el.value;rebuildImages('a').then(function(){refreshItemDOM(i);setupBoxes('a')});return}
@@ -1032,6 +1124,8 @@ function refreshItemDOM(i){
  var sh=el.querySelector('.shots');
  if(sh){sh.outerHTML=shotsHTML(S.items[i],i);var fresh=el.querySelector('.shots');if(fresh)bindItemFields(fresh)}
  var kz=el.querySelector('.knowzone');if(kz)kz.outerHTML=knowHTML(S.items[i],i);
+ var ne=el.querySelector('#ne-images-'+i);if(ne)tplMakeEditor(ne,ne.getAttribute('data-markup')||'');
+ fillAnsImgs(el);
  box.scrollTop=st;
 }
 function refreshAnswerSelects(){
@@ -1114,10 +1208,12 @@ function bindAnswerEditors(scope){
  Array.prototype.forEach.call(scope.querySelectorAll('.ans-editor'),function(ed){
   var i=parseInt(ed.getAttribute('data-i'),10),ta=scope.querySelector('textarea[data-f="answer"][data-i="'+i+'"]');if(!ta)return;
   ta._editor=ed;ta._bar=ed.parentNode.querySelector('.ans-tablebar');ed._ta=ta;
-  refreshAnswerWYSIWYG(ta);renderTableEditBar(ta);
+  refreshAnswerWYSIWYG(ta);renderTableEditBar(ta);fillAnsImgs(ed);bindTplImageDrop(ed);
   ed.oninput=function(){syncAnswerFromWYSIWYG(ta);ta.dispatchEvent(new Event('change',{bubbles:true}));renderTableEditBar(ta)};
   ed.onkeyup=ansRememberCaret.bind(null,ta);ed.onmouseup=ansRememberCaret.bind(null,ta);
   ed.onclick=function(e){
+   var im=e.target.closest?e.target.closest('img.ans-inline-img'):null;
+   if(im&&ed.contains(im)){openImgResize(im,imgSizeChanged);return}
    var fr=e.target.closest?e.target.closest('.ans-frac'):null;
    if(fr&&ed.contains(fr)){openFractionSheet(ta,fr);return}
    var tbl=e.target.closest?e.target.closest('table'):null;
@@ -1134,7 +1230,29 @@ function resetForNextModule(){
  setAppend(null);renderStemUI();renderItems();setupBoxes('q');setupBoxes('a');updateCount('q');updateCount('a');
  var eb=$('exportBtn');if(eb)eb.disabled=false;
 }
-function exportPack(){S.items.forEach(function(it){syncPrimary(it)});var used={};S.items.forEach(function(it){(it.noteTerms||[]).forEach(function(t){used[normTerm(t)]=1})});var notes=S.notes.filter(function(n){return used[normTerm(typeof n==='string'?n:n.term)]}).map(function(n){return typeof n==='string'?{term:n}:n});var pack={app:'kaogong-workbench',version:3,createdAt:new Date().toISOString(),items:S.items,notes:notes,stem:(S.stemImg?{img:S.stemImg,label:S.stemLabel||''}:null)};var blob=new Blob([JSON.stringify(pack)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='考公错题框选包.json';a.click();setTimeout(function(){URL.revokeObjectURL(a.href)},1000);alert('已导出 '+S.items.length+' 道错题、'+notes.length+' 个关联知识点'+(S.stemImg?'、1 张共用题干图（每道小题都会带上）':'')+'，把 JSON 发到手机导入即可')}
+/* 导出时把解析里 〔图:key〕 的内嵌图带成 dataURL，手机导入再落回本机图库 */
+function packAnswerWithImages(ans){
+ var s=String(ans||''),keys=[];
+ s=s.replace(/〔图:([^〕]+)〕/g,function(m,tok){var k=imKey(tok);if(keys.indexOf(k)<0)keys.push(k);return m});
+ if(!keys.length)return Promise.resolve(s);
+ return Promise.all(keys.map(function(k){return tplIdbGet(k).catch(function(){return ''})})).then(function(vals){
+  return s.replace(/〔图:([^〕]+)〕/g,function(m,tok){var k=imKey(tok),i=keys.indexOf(k),v=vals[i],w=imWidth(tok);return v?'〔图D:'+v+(w?'|'+w:'')+'〕':m});
+ });
+}
+function exportPack(){
+ S.items.forEach(function(it){syncPrimary(it)});
+ var used={};S.items.forEach(function(it){(it.noteTerms||[]).forEach(function(t){used[normTerm(t)]=1})});
+ var notes=S.notes.filter(function(n){return used[normTerm(typeof n==='string'?n:n.term)]}).map(function(n){return typeof n==='string'?{term:n}:n});
+ Promise.all([
+  Promise.all(S.items.map(function(it){return packAnswerWithImages(it.answer).then(function(a){return Object.assign({},it,{answer:a})})})),
+  Promise.all(notes.map(function(n){return packAnswerWithImages(n.images||'').then(function(a){var o=Object.assign({},n);if(a)o.images=a;else delete o.images;return o})}))
+ ]).then(function(res){
+  var items=res[0],notes=res[1];
+  var pack={app:'kaogong-workbench',version:3,createdAt:new Date().toISOString(),items:items,notes:notes,stem:(S.stemImg?{img:S.stemImg,label:S.stemLabel||''}:null)};
+  var blob=new Blob([JSON.stringify(pack)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='考公错题框选包.json';a.click();setTimeout(function(){URL.revokeObjectURL(a.href)},1000);
+  alert('已导出 '+S.items.length+' 道错题、'+notes.length+' 个关联知识点'+(S.stemImg?'、1 张共用题干图（每道小题都会带上）':'')+'，把 JSON 发到手机导入即可');
+ }).catch(function(){pdfToast('导出失败：图片读取出错')});
+}
 document.addEventListener('keydown',function(e){if(e.key==='Escape'&&$('ruleOverlay')&&$('ruleOverlay').style.display==='flex')closeRuleSheet()});
 function openRuleSheet(){renderRuleRows();$('ruleOverlay').style.display='flex'}
 function closeRuleSheet(){$('ruleOverlay').style.display='none'}
