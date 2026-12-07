@@ -1116,7 +1116,7 @@ function reciteLinkGroupHTML(kind,hubAt,cnt,doneCnt,t2,rest,list){
   var items=list||[],nc=items.filter(function(x){return x.isNew}).length,oc=items.length-nc;
   body='<div class="tiny muted" style="padding:2px 0 6px;">今天背 <b>'+cnt+'</b> '+(isFlash?'道':'条')+'（新 '+nc+' · 旧 '+oc+'，约 1:2）· 已完成 <b>'+doneCnt+'</b>。<br>推送时段 '+at+'，逐条在上方「今日安排」。</div>';
   if(rest)body+='<div class="tiny muted" style="padding:0 0 6px;">待背池还有 '+rest+' '+(isFlash?'道':'条')+'，按你的时段节奏明天接着来</div>';
-  body+='<button class="btn wide" data-act="work-jump" data-m="arrange">去今日安排逐条背 →</button>';
+  body+='<button class="btn wide" data-act="go-recite-kind" data-kind="'+(isFlash?'mistake':'note')+'">去背诵 →</button>';
  }
  return taskGroup('link-'+kind,title,icon,color,at+' · '+cnt+(isFlash?'道':'条')+' · '+doneCnt+'✓',body,true);
 }
@@ -1808,13 +1808,9 @@ function planResync(){
 function collectTasks(){
  var t=today(),pd=planData(),tasks=[];
  function push(key,label,est,source){if(pd.removed[key])return;tasks.push({key:key,label:label,est:pd.est[key]||est,type:typeOfTask(label,source),source:source||''})}
- var recite=[];
- /* 排程耗时接实测：典型耗时秒÷60 向上取整；样本不足用兜底（必 ≥1 分钟） */
- var mMins=Math.max(1,Math.ceil(timingStats('mistake').typical/60)),nMins=Math.max(1,Math.ceil(timingStats('note').typical/60));
- /* 按每日上限（有背诵时段规划时按时段容量）截断，别把全部到期错题都塞进今日安排 */
- flashQueue().list.forEach(function(x){recite.push({key:'r'+x.m.id,label:(x.m.module||'错题')+' · 闪卡',est:mMins,source:'闪卡',module:x.m.module||'未分模块',date:x.date,score:x.score})});
- noteQueue().list.forEach(function(x){recite.push({key:'n'+x.n.id,label:x.n.term+' · 知识点',est:nMins,source:'知识点',module:x.n.module||'未分模块',date:x.date,score:x.score})});
- interleaveByModule(recite,function(x){return x.module}).forEach(function(x){push(x.key,x.label,x.est,x.source)});
+ /* 逐条闪卡 / 知识点不再铺进今日安排时间轴：背书统一到「背诵」板块做，
+    今日安排只保留 rp- 时段块标注「这个时段背 N 项」+「去背诵」入口，避免隐形任务占时间把别的挤到「排不下」。
+    到期推送量仍由 flashQueue()/noteQueue() 决定，今日任务板块照常显示概览与完成数。 */
  ST.habits.filter(function(h){return habitDueOn(h,t)}).forEach(function(x){push('h'+x.id,x.text,10,'固定习惯')});
  ST.tasks.filter(function(x){return x.date===t&&!x.noSchedule}).forEach(function(x){
   push('t'+x.id,cleanTaskText(taskText(x)),x.est||15,x.source||'临时清单');
@@ -1922,7 +1918,7 @@ function applyRecitePlans(){
  pd.custom=pd.custom||[];pd.rpApplied=pd.rpApplied||{};
  hits.forEach(function(p){
   var c=recitePlanCapacity(p),cap=c.cap;if(cap<1)return;
-  var label='背诵 · '+(p.kind==='mistake'?'错题':'知识点')+' '+cap+' 项（'+fmtMin(minOf(p.start))+'–'+fmtMin(minOf(p.end))+'）';
+  var label='背诵 · '+(p.kind==='mistake'?'错题':'知识点')+' '+cap+' 项';
   var key='rp-'+p.id;
   var exist=pd.custom.find(function(x){return x.key===key});
   /* 旧数据 est=整段时长会重复占位，每次打开都校正为 0（即使今天已写入过也要校正），并显示真实时长 */
@@ -2483,7 +2479,12 @@ function renderWorkInner(){
  parts.arrange+='<div class="tiny muted" style="margin:-2px 0 8px;">学习资料、网课进度和固定时段都按时间排在这里；可打卡的学习段点左边方框记录，下方「今日任务」可点「不安排」移除自动加入的任务。</div>';
  var t2=today(),pd2=planData(),fixed2=currentFixed(),fdone=fixedDoneMap(t2);
  var rows=[];
- plan.assigned.forEach(function(a){rows.push({start:a.start,end:a.end,label:a.task.label,key:a.task.key,est:a.task.est,dispEst:a.task.dispEst,type:a.task.type,source:a.task.source})});
+ /* 背诵时段块 est=0，排程落点会被 10 分钟粒度钳制成 start=end（显示 07:40–07:40）；
+    这里改用规划里的真实起止显示，元信息行才是用户设的时段，不再塞进标题括号。 */
+ plan.assigned.forEach(function(a){
+  var rc=a.task.custom,showReal=rc&&rc.type==='recite'&&rc.start!=null&&rc.end!=null;
+  rows.push({start:showReal?rc.start:a.start,end:showReal?rc.end:a.end,label:a.task.label,key:a.task.key,est:a.task.est,dispEst:a.task.dispEst,type:a.task.type,source:a.task.source,recite:showReal,kind:rc&&rc.kind});
+ });
  /* 跨午夜时段合并成一条：晚段(23:00-24:00 或结束小于开始)与同名凌晨段(00:00-xx)合成「23:00 – 次日 06:30」 */
  var fixedRows=[],skipMate={},mateEnd={};
  /* 第一遍先找出所有配对的凌晨段，避免遍历顺序导致凌晨段先被写入 */
@@ -2534,7 +2535,9 @@ function renderWorkInner(){
    return;
   }
   var dn=isDone(t2,r.key),act=pd2.actual&&pd2.actual[r.key],color=typeColor(r.type);
-  parts.arrange+='<div style="display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-top:.5px solid #EFEFE9;"><span class="tiny muted" style="width:44px;flex:none;">'+fmtMin(r.start)+'</span><div style="flex:1;border-left:3px solid '+color+';padding-left:9px;min-width:0;"><div style="display:flex;justify-content:space-between;gap:6px;align-items:center;"><span class="check '+(dn?'on':'')+'" data-act="plan-done" data-key="'+esc(r.key)+'">'+(dn?'✓':'')+'</span><span class="grow" style="font-size:12px;'+(dn?' text-decoration:line-through;color:var(--muted)':'')+'">'+esc(r.label)+'</span><button class="toggle" data-act="log-time" data-key="'+esc(r.key)+'">记耗时</button><button class="toggle" data-act="'+(r.source==='背诵计划'?'go-recite':'plan-edit')+'" data-key="'+esc(r.key)+'">'+(r.source==='背诵计划'?'去背':'编辑')+'</button></div><div class="tiny muted">'+fmtMin(r.start)+' – '+fmtMin(r.end)+' · '+fmtSpan(r.dispEst!=null?r.dispEst:r.est)+' · '+typeName(r.type)+(r.source?' · 来自'+esc(r.source):'')+(act!=null?' · 实际 '+fmtSpan(act):' · 未记耗时')+'</div></div></div>';
+  var rbtn=r.recite?'<button class="toggle" data-act="go-recite-kind" data-kind="'+esc(r.kind||'mistake')+'">去背诵</button>':
+   (r.source==='背诵计划'?'<button class="toggle" data-act="go-recite" data-key="'+esc(r.key)+'">去背</button>':'<button class="toggle" data-act="plan-edit" data-key="'+esc(r.key)+'">编辑</button>');
+  parts.arrange+='<div style="display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-top:.5px solid #EFEFE9;"><span class="tiny muted" style="width:44px;flex:none;">'+fmtMin(r.start)+'</span><div style="flex:1;border-left:3px solid '+color+';padding-left:9px;min-width:0;"><div style="display:flex;justify-content:space-between;gap:6px;align-items:center;"><span class="check '+(dn?'on':'')+'" data-act="plan-done" data-key="'+esc(r.key)+'">'+(dn?'✓':'')+'</span><span class="grow" style="font-size:12px;'+(dn?' text-decoration:line-through;color:var(--muted)':'')+'">'+esc(r.label)+'</span>'+(r.recite?'':'<button class="toggle" data-act="log-time" data-key="'+esc(r.key)+'">记耗时</button>')+rbtn+'</div><div class="tiny muted">'+fmtMin(r.start)+' – '+fmtMin(r.end)+' · '+fmtSpan(r.dispEst!=null?r.dispEst:r.est)+' · '+(r.recite?'背诵':typeName(r.type))+(r.source?' · 来自'+esc(r.source):'')+(act!=null?' · 实际 '+fmtSpan(act):' · 未记耗时')+'</div></div></div>';
  });
  if(!rows.length)parts.arrange+='<div class="tiny muted">今天没有可排的任务</div>';
  if(plan.overflow.length){
@@ -4892,6 +4895,13 @@ else if(a==='schemes-sheet'){schemesSheet()}
  else if(a==='pdf-page'){var w2=el.getAttribute('data-which');renderPdfSide(w2,UI.pdfImp[w2+'Page']+parseInt(el.getAttribute('data-d'),10))}
  else if(a==='pdf-generate'){pdfGenerate()}
   else if(a==='go-recite'){var rmid=id||(el.getAttribute('data-key')||'').replace(/^b/,'');if(rmid)UI.reciteMs=rmid;UI.reciteIdx=0;UI.reciteShow=false;go('recite')}
+ /* 从今日安排「背诵 · 错题/知识点 N 项」按类型直达背诵板块对应里程碑 */
+ else if(a==='go-recite-kind'){
+  var rk=el.getAttribute('data-kind')||'mistake';
+  var km=ST.milestones.find(function(x){return msKind(x)===rk})||ST.milestones.find(function(x){return msKind(x)==='mixed'})||ST.milestones[0];
+  if(km)UI.reciteMs=km.id;
+  UI.reciteIdx=0;UI.reciteShow=false;UI.reciteBack=false;go('recite');
+ }
  else if(a==='recite-ms'){UI.reciteMs=id;UI.reciteIdx=0;UI.reciteShow=false;renderRecite()}
  else if(a==='recite-show'){if(UI.studyTimer)studyTimerCapture();UI.reciteShow=true;renderRecite()}
  else if(a==='recite-hide'){UI.reciteShow=false;renderRecite()}
