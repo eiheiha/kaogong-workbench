@@ -33,6 +33,43 @@ button.danger{background:#FCEBEB;border-color:#F09595;color:#A32D2D}
 button.sm{padding:4px 9px;font-size:12px}
 .fbar{display:flex;flex-wrap:wrap;gap:5px;margin-top:5px}
 .fbar button{padding:3px 7px;font-size:11px;border-radius:6px;background:#F4FBF8;border-color:#9DD9C4;color:#0F6E56}
+.fbar button.hot{background:#E1F5EE;border-color:#B9E4D3;color:#0F6E56;font-weight:600}
+/* 答案解析所见即所得（与主应用一致：真表格 / 竖式分数） */
+.ans-rich{white-space:pre-wrap;line-height:1.7}
+.ans-rich table{border-collapse:collapse;width:100%;margin:7px 0;font-size:12px;background:#fff}
+.ans-rich table td,.ans-rich table th{border:.5px solid #E8E8E2;padding:5px 8px;text-align:left;vertical-align:top}
+.ans-rich table th{background:#E1F5EE;color:#0F6E56;font-weight:600}
+.ans-editor{min-height:112px;padding:9px 11px;border:1px solid #BFE3D4;border-radius:10px;background:#FDFEFC;line-height:1.75;white-space:pre-wrap;outline:none;font-size:13px;color:#2C2C2A;overflow-x:auto}
+.ans-editor:focus{border-color:#0F6E56;box-shadow:0 0 0 2px #E1F5EE}
+.ans-editor.empty:before{content:attr(data-ph);color:#B6B6AD;pointer-events:none}
+.ans-editor table{border-collapse:collapse;width:100%;margin:6px 0;font-size:12px;background:#fff}
+.ans-editor table td,.ans-editor table th{border:.5px solid #E8E8E2;padding:5px 8px;min-width:34px;cursor:text}
+.ans-editor table th{background:#E1F5EE;color:#0F6E56;font-weight:600}
+.ans-editor table:hover{outline:1px dashed #0F6E56}
+.ans-editor .ans-frac{cursor:pointer;border-radius:6px;padding:0 2px}
+.ans-editor .ans-frac:hover{background:#FAEEDA}
+.ans-frac{display:inline-flex;flex-direction:column;align-items:center;vertical-align:middle;line-height:1.05;margin:0 2px}
+.ans-frac .n{padding:0 3px;border-bottom:1px solid currentColor}
+.ans-frac .d{padding:0 3px}
+.ans-hint{font-size:10.5px;color:#888780;margin:5px 0 2px;line-height:1.6}
+.answer-field{grid-column:1/-1}
+/* 二级浮层：表格 / 分数编辑器 */
+.submask{position:fixed;inset:0;background:rgba(0,0,0,.32);z-index:120;display:none}.submask.on{display:block}
+.subsheet{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(720px,94vw);max-height:88vh;overflow:auto;background:#fff;border-radius:16px;padding:18px 18px 20px;z-index:121;display:none}
+.subsheet.on{display:block}.subsheet h2{font-size:16px;margin:0 0 10px}
+.subsheet .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;background:#fff;border:1px solid #D3D1C7;border-radius:9px;padding:8px 12px;cursor:pointer;font-size:13px;margin:0 6px 8px 0}
+.subsheet .btn.primary{background:#0F6E56;border-color:#0F6E56;color:#fff}
+.subsheet .btn.danger{color:#A32D2D;border-color:#F0CFCF}
+.subsheet .btn.sm{padding:5px 9px;font-size:12px}
+.subsheet .btn.wide{width:100%;margin:6px 0}
+.tblpick{display:grid;grid-template-columns:repeat(10,1fr);gap:4px;background:#fff;border:1px solid #E8E8E2;border-radius:12px;padding:9px;margin:8px 0}
+.tblpick i{display:block;aspect-ratio:1;border:.5px solid #DCDCD4;border-radius:3px;background:#fff;cursor:pointer}
+.tblpick i.on{background:#E1F5EE;border-color:#0F6E56}
+.tblwrap{overflow-x:auto;border:.5px solid #E8E8E2;border-radius:10px;padding:8px}
+.tbledit{border-collapse:collapse;width:100%;font-size:12px}
+.tbledit td{border:.5px solid #E8E8E2;padding:2px;min-width:66px}
+.tbledit td.sel{background:#E1F5EE;outline:1px solid #0F6E56}
+.tbledit textarea{font-size:12px;min-height:44px;padding:5px;border:0;background:transparent;resize:vertical}
 button:disabled{opacity:.45;cursor:not-allowed}
 .row{display:flex;gap:8px;align-items:center}
 .stage{position:relative;width:100%;margin:0;line-height:0;background:#F1EFE8;border:1px solid #E8E8E2;border-radius:10px;overflow:visible;user-select:none;-webkit-user-select:none}
@@ -213,16 +250,64 @@ var FORMULA_SNIPPETS={
  gpos:'【图推·定位（刘一恒口诀）】\n元素相同 → 位置（平移/旋转/翻转）\n元素相似 → 样式（加减同异/黑白运算/遍历）\n元素不同 → 属性（对称/曲直/开闭）\n属性无果 → 数量（点/线/面/角/素）\n出现黑白块 → 先数个数：相等看位置/相邻比较/图形关系，不等看数量/部分数/黑白运算\n【本题特征】\n【定位考点】\n【规律】\n【答案】',
  grev:'【图推·考点框架（3+3）】\n位置：平移(方向/步数/轨迹)、旋转(角度/顺逆)、翻转、相邻比较、标记作用\n样式：黑白运算、加减同异(求同/求异/相加)、遍历\n属性：对称性(轴/中心/方向/数量)、曲直性、开闭性\n数量：面、笔画(奇点0或2一笔画)、点(交点/切点)、线(直/曲/平行)、元素(种类/个数/换算)、角(直角)\n图形间关系：相离/相交/包含/重合/公共边/距离\n其他：黑白块、汉字数字字母、复合、空间类\n【本题用的考点】\n【易错】'
 };
+/* ===== 答案解析所见即所得：真表格 / 竖式分数（与主应用一致） ===== */
+var ANS={caret:null,tableDraft:null,tableSel:0};
+var ANS_TABLE_RE=/〔表〕(\{[\s\S]*?\})〔\/表〕/g;
+function num(v){var n=parseFloat(v);return isNaN(n)?null:n}
+function pdfToast(msg){var t=document.getElementById('pdftoast');if(!t){t=document.createElement('div');t.id='pdftoast';t.style.cssText='position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#2C2C2A;color:#fff;padding:9px 16px;border-radius:20px;font-size:12px;z-index:999;transition:opacity .2s;pointer-events:none';document.body.appendChild(t)}t.textContent=msg;t.style.opacity=1;clearTimeout(t._h);t._h=setTimeout(function(){t.style.opacity=0},1800)}
+function ansTableSerialize(t){var d=(t.d||[]).map(function(x){return String(x==null?'':x).replace(/〔\/表〕/g,'〔／表〕')});return '〔表〕'+JSON.stringify({r:Math.max(1,num(t.r)||1),c:Math.max(1,num(t.c)||1),h:t.h?1:0,d:d})+'〔/表〕'}
+function ansTableParse(json){try{var o=JSON.parse(json);if(!o||!Array.isArray(o.d))return null;return o}catch(err){return null}}
+function ansInlineHTML(t){return esc(t).replace(/〔([^〕\n]+?)\/([^〕\n]+?)〕/g,function(_,a,b){return '<span class="ans-frac" contenteditable="false"><span class="n">'+a+'</span><span class="d">'+b+'</span></span>'})}
+function ansTableHTML(t){
+ var r=Math.max(1,Math.min(20,num(t.r)||1)),c=Math.max(1,Math.min(10,num(t.c)||1)),h=!!t.h,d=t.d||[];
+ function row(i,tag){var cells='';for(var j=0;j<c;j++)cells+='<'+tag+'>'+ansInlineHTML(d[i*c+j]||'')+'</'+tag+'>';return '<tr>'+cells+'</tr>'}
+ var head=h?row(0,'th'):'',body='';for(var i=h?1:0;i<r;i++)body+=row(i,'td');
+ return '<table'+(h?' class="has-head"':'')+'>'+(head?'<thead>'+head+'</thead>':'')+(body?'<tbody>'+body+'</tbody>':'')+'</table>';
+}
+function answerTableMarkers(ta){var out=[],re=new RegExp(ANS_TABLE_RE.source,'g'),m;while((m=re.exec(ta.value))){var d=ansTableParse(m[1]);if(d)out.push({start:m.index,end:m.index+m[0].length,text:m[0],data:d})}return out}
+function ansHTML(text){
+ var s=String(text==null?'':text);if(!s)return '';
+ var blocks=[];s=s.replace(new RegExp(ANS_TABLE_RE.source,'g'),function(m,json){var t=ansTableParse(json);if(!t)return m;var tag='\u0001T'+(blocks.length)+'\u0001';blocks.push(ansTableHTML(t));return tag});
+ var lines=s.split('\n'),out=[],i=0;
+ while(i<lines.length){var line=lines[i];
+  if(/^\s*\|.*\|\s*$/.test(line)){var rows=[];while(i<lines.length&&/^\s*\|.*\|\s*$/.test(lines[i])){rows.push(lines[i]);i++}
+   var tb='<table>';rows.forEach(function(r,ri){var cs=r.trim().replace(/^\|/,'').replace(/\|$/,'').split('|').map(function(x){return x.trim()});if(cs.length&&cs.every(function(x){return /^:?-{2,}:?$/.test(x)}))return;tb+='<tr>'+cs.map(function(c){return ri===0?'<th>'+ansInlineHTML(c)+'</th>':'<td>'+ansInlineHTML(c)+'</td>'}).join('')+'</tr>'});out.push(tb+'</table>');continue}
+  out.push(ansInlineHTML(line));i++;
+ }
+ return '<div class="ans-rich">'+out.join('\n').replace(/\u0001T(\d+)\u0001/g,function(_,n){return blocks[parseInt(n,10)]||''})+'</div>';
+}
+function openSubSheet(html){closeSubSheet(true);var m=document.createElement('div');m.className='submask on';m.id='submask';var s=document.createElement('div');s.className='subsheet on';s.id='subsheet';s.innerHTML=html;document.body.appendChild(m);document.body.appendChild(s);m.addEventListener('click',function(){closeSubSheet()});return s}
+function closeSubSheet(now){var s=document.getElementById('subsheet'),m=document.getElementById('submask');if(!s)return;s.classList.remove('on');if(m)m.classList.remove('on');if(now){s.remove();if(m)m.remove()}else setTimeout(function(){s.remove();if(m)m.remove()},180)}
+function ansInsertAt(ta,text,start,end){var before=ta.value.slice(0,start),after=ta.value.slice(end==null?start:end);ta.value=before+text+after;ta.focus();var pos=(before+text).length;try{ta.setSelectionRange(pos,pos)}catch(err){}if(ta._editor)refreshAnswerWYSIWYG(ta);ta.dispatchEvent(new Event('change',{bubbles:true}))}
+function ansCaretRange(box){var sel=window.getSelection();if(sel&&sel.rangeCount){var r=sel.getRangeAt(0);if(r.commonAncestorContainer===box||box.contains(r.commonAncestorContainer))return r}var r2=document.createRange();r2.selectNodeContents(box);r2.collapse(false);return r2}
+function ansRememberCaret(ta){var box=ta&&ta._editor;if(!box)return;try{ANS.caret=ansCaretRange(box).cloneRange()}catch(err){}}
+function ansInsertFragmentAtCaret(ta,html,useRemembered){var box=ta&&ta._editor;if(!box)return null;box.focus();var range;try{range=(useRemembered&&ANS.caret)?ANS.caret:ansCaretRange(box)}catch(err){range=ansCaretRange(box)}try{range.deleteContents()}catch(err){}var node=null;try{var frag=document.createRange().createContextualFragment(html);node=frag.lastChild;range.insertNode(frag)}catch(err){}ANS.caret=null;if(node){try{var nr=document.createRange();nr.setStartAfter(node);nr.collapse(true);var s2=window.getSelection();s2.removeAllRanges();s2.addRange(nr)}catch(err){}}syncAnswerFromWYSIWYG(ta);renderTableEditBar(ta);return node}
+function ansDOMToMarkup(root){var out='';function walk(node){if(node.nodeType===3){out+=node.nodeValue.replace(/\u200b/g,'');return}if(node.nodeType!==1)return;if(node.tagName==='TABLE'){var trs=node.querySelectorAll('tr'),rows=[];Array.prototype.forEach.call(trs,function(tr){rows.push(Array.prototype.map.call(tr.querySelectorAll('th,td'),function(td){return ansDOMToMarkup(td)}))});var cols=0,data=[];rows.forEach(function(r){cols=Math.max(cols,r.length)});rows.forEach(function(r){for(var j=0;j<cols;j++)data.push(r[j]||'')});out+=ansTableSerialize({r:rows.length,c:cols,h:node.querySelector('thead')?1:0,d:data});return}if(node.classList&&node.classList.contains('ans-frac')){var n=node.querySelector('.n'),d=node.querySelector('.d');out+='〔'+(n?n.textContent:'')+'/'+(d?d.textContent:'')+'〕';return}if(node.tagName==='BR'){out+='\n';return}Array.prototype.forEach.call(node.childNodes,walk);if(node.tagName==='DIV'||node.tagName==='P')out+='\n'}Array.prototype.forEach.call(root.childNodes,walk);return out.replace(/\n+$/,'')}
+function syncAnsEmptyClass(ta){var box=ta&&ta._editor;if(!box)return;var hasNode=box.querySelector('table,.ans-frac');var txt=(box.textContent||'').replace(/\u200b/g,'').trim();box.classList.toggle('empty',!hasNode&&!txt)}
+function syncAnswerFromWYSIWYG(ta){var box=ta&&ta._editor;if(!box)return;ta.value=ansDOMToMarkup(box);syncAnsEmptyClass(ta)}
+function refreshAnswerWYSIWYG(ta){var box=ta&&ta._editor;if(!box)return;box.innerHTML=ansHTML(ta.value||'');syncAnsEmptyClass(ta);Array.prototype.forEach.call(box.querySelectorAll('table'),function(tbl){tbl.title='点表格编辑行列与内容';tbl.style.cursor='pointer'});Array.prototype.forEach.call(box.querySelectorAll('.ans-frac'),function(fr){fr.title='点分数修改 / 剪切';fr.style.cursor='pointer'})}
+function renderTableEditBar(ta){var bar=ta&&ta._bar;if(!bar)return;var ts=answerTableMarkers(ta);bar.innerHTML=ts.length?'<div class="tiny muted" style="margin:7px 0 4px;">解析里的表格（点「编辑表格」改格子）：</div>'+ts.map(function(t,i){return '<button class="btn sm" type="button" data-edittable="'+i+'" style="margin:0 5px 4px 0">✎ 编辑表格 '+(i+1)+'</button>'}).join(''):'';Array.prototype.forEach.call(bar.querySelectorAll('[data-edittable]'),function(btn){btn.onclick=function(){openAnswerTableSheet(ta,parseInt(btn.getAttribute('data-edittable'),10))}})}
+function openAnswerTableSheet(ta,editIdx){var exist=answerTableMarkers(ta),old=editIdx==null?null:exist[editIdx];ANS.tableDraft=old?{r:old.data.r,c:old.data.c,h:!!old.data.h,d:(old.data.d||[]).slice(),start:old.start,end:old.end,editing:true}:{r:0,c:0,h:true,d:[],start:ta.selectionStart==null?ta.value.length:ta.selectionStart,end:ta.selectionEnd==null?ta.selectionStart:ta.selectionEnd,editing:false};ANS.tableSel=0;if(old){var draft=ANS.tableDraft;draft.r=old.data.r;draft.c=old.data.c;draft.h=!!old.data.h;draft.d=(old.data.d||[]).slice();while(draft.d.length<draft.r*draft.c)draft.d.push('');renderTableCellSheet(ta)}else renderTableGridSheet(ta,exist)}
+function renderTableGridSheet(ta,exist){var s=openSubSheet('<h2>插入表格</h2><div class="tiny muted" style="margin:-6px 0 10px">像 Word 一样，在下面的网格里划选行列；也可以直接编辑解析里已有的表格。</div><div class="tblpick" id="tblpick">'+Array.from({length:80},function(_,i){return '<i data-r="'+(Math.floor(i/10)+1)+'" data-c="'+(i%10+1)+'"></i>'}).join('')+'</div><div class="small" id="tblpick-label" style="text-align:center;margin:8px 0;color:#0F6E56;font-weight:600">移动或点击选择行列</div><div class="grid2" style="gap:6px;margin-bottom:8px"><div class="field" style="margin:0"><label>行</label><input id="tbl-r" type="number" min="1" max="20" value="3"></div><div class="field" style="margin:0"><label>列</label><input id="tbl-c" type="number" min="1" max="10" value="3"></div></div><button class="btn primary wide" id="tbl-new">按行列新建表格</button>'+(exist&&exist.length?'<div class="divider"></div><div class="small muted" style="margin-bottom:6px">解析里已有 '+exist.length+' 个表格，点它直接改</div>'+exist.map(function(t,i){return '<button class="btn wide tbl-edit" data-i="'+i+'" style="margin-bottom:6px">✎ 表格 '+(i+1)+'（'+(t.data.r||0)+' 行 × '+(t.data.c||0)+' 列）</button>'}).join(''):'')+'<button class="btn wide" id="tbl-cancel" style="margin-top:8px">取消</button>');var cells=s.querySelectorAll('#tblpick i');function highlight(r,c){Array.prototype.forEach.call(cells,function(el){var er=+el.getAttribute('data-r'),ec=+el.getAttribute('data-c');el.classList.toggle('on',er<=r&&ec<=c)});document.getElementById('tblpick-label').textContent=r+' 行 × '+c+' 列'}Array.prototype.forEach.call(cells,function(el){el.onmouseover=function(){highlight(+el.getAttribute('data-r'),+el.getAttribute('data-c'))};el.onclick=function(){var r=+el.getAttribute('data-r'),c=+el.getAttribute('data-c');document.getElementById('tbl-r').value=r;document.getElementById('tbl-c').value=c;highlight(r,c);startTableEdit(ta)}});s.querySelector('#tbl-new').onclick=function(){startTableEdit(ta)};s.querySelector('#tbl-cancel').onclick=closeSubSheet;Array.prototype.forEach.call(s.querySelectorAll('.tbl-edit'),function(btn){btn.onclick=function(){openAnswerTableSheet(ta,parseInt(btn.getAttribute('data-i'),10))}})}
+function startTableEdit(ta){var d=ANS.tableDraft,r=Math.max(1,Math.min(20,parseInt(document.getElementById('tbl-r').value,10)||3)),c=Math.max(1,Math.min(10,parseInt(document.getElementById('tbl-c').value,10)||3));if(!d.d.length||d.r!==r||d.c!==c){d.r=r;d.c=c;d.d=Array.from({length:r*c},function(){return ''})}ANS.tableSel=0;renderTableCellSheet(ta)}
+function syncTableCells(){var s=document.getElementById('subsheet');if(!s)return;Array.prototype.forEach.call(s.querySelectorAll('[data-ti]'),function(el){ANS.tableDraft.d[parseInt(el.getAttribute('data-ti'),10)]=el.value})}
+function renderTableCellSheet(ta){var d=ANS.tableDraft,r=d.r,c=d.c,s=openSubSheet('<h2>编辑表格 · '+r+' 行 × '+c+' 列</h2><div class="tiny muted" style="margin:-6px 0 10px">点格子输入内容；选中格子后可加 / 删行列。首行可当表头。</div><div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px"><button class="btn sm" data-tbl="row+">＋ 行</button><button class="btn sm" data-tbl="row-">－ 行</button><button class="btn sm" data-tbl="col+">＋ 列</button><button class="btn sm" data-tbl="col-">－ 列</button><button class="btn sm" data-tbl="head">'+(d.h?'✓ 首行表头':'首行表头')+'</button></div><div class="tblwrap"><table class="tbledit">'+Array.from({length:r},function(_,i){return '<tr>'+Array.from({length:c},function(__,j){var k=i*c+j;return '<td'+(ANS.tableSel===k?' class="sel"':'')+'><textarea data-ti="'+k+'" rows="2" placeholder="第'+(i+1)+'行·'+(j+1)+'列">'+esc(d.d[k]||'')+'</textarea></td>'}).join('')+'</tr>'}).join('')+'</table></div><button class="btn primary wide" id="tbl-save" style="margin-top:12px">插入到解析</button><button class="btn wide" id="tbl-back">返回</button>');Array.prototype.forEach.call(s.querySelectorAll('[data-ti]'),function(el){el.onfocus=function(){ANS.tableSel=parseInt(el.getAttribute('data-ti'),10);Array.prototype.forEach.call(s.querySelectorAll('td'),function(td){td.classList.remove('sel')});el.parentNode.classList.add('sel')}});Array.prototype.forEach.call(s.querySelectorAll('[data-tbl]'),function(btn){btn.onclick=function(){syncTableCells();tableStructEdit(ta,btn.getAttribute('data-tbl'))}});s.querySelector('#tbl-save').onclick=function(){syncTableCells();closeSubSheet();if(d.editing){ansInsertAt(ta,ansTableSerialize(d),d.start,d.end);refreshAnswerWYSIWYG(ta);pdfToast('表格已更新')}else{ansInsertFragmentAtCaret(ta,'\u200b'+ansTableHTML(d)+'\u200b',true);pdfToast('表格已插入 · 可直接接着打字')}ta.dispatchEvent(new Event('change',{bubbles:true}));renderTableEditBar(ta)};s.querySelector('#tbl-back').onclick=function(){syncTableCells();openAnswerTableSheet(ta)}}
+function tableStructEdit(ta,act){var d=ANS.tableDraft,r=d.r,c=d.c,sel=ANS.tableSel||0,si=Math.floor(sel/c),sj=sel%c;if(act==='row+'){d.d.splice((si+1)*c,0,...Array.from({length:c},function(){return ''}));d.r++}else if(act==='row-'){if(r<=1)return pdfToast('至少保留一行');d.d.splice(si*c,c);d.r--;ANS.tableSel=Math.max(0,Math.min(d.r-1,si-1))*c+sj}else if(act==='col+'){for(var i=r-1;i>=0;i--)d.d.splice(i*c+c,0,'');d.c++;ANS.tableSel=si*d.c+sj}else if(act==='col-'){if(c<=1)return pdfToast('至少保留一列');for(var k=r-1;k>=0;k--)d.d.splice(k*c+sj,1);d.c--;ANS.tableSel=si*d.c+Math.max(0,sj-1)}else if(act==='head'){d.h=!d.h}renderTableCellSheet(ta)}
+function openFractionSheet(ta,editFr){var editing=!!editFr,oldN=editing?(editFr.querySelector('.n')?editFr.querySelector('.n').textContent:''):'',oldD=editing?(editFr.querySelector('.d')?editFr.querySelector('.d').textContent:''):'';var s=openSubSheet('<h2>'+(editing?'编辑分数':'插入分数')+'</h2><div class="tiny muted" style="margin:-6px 0 10px">输入分子和分母，解析里会显示成竖式分数（横杠在中间）。</div><div class="grid2"><div class="field"><label>分子（上）</label><input id="frac-n" value="'+esc(oldN)+'" placeholder="如 400"></div><div class="field"><label>分母（下）</label><input id="frac-d" value="'+esc(oldD)+'" placeholder="如 9"></div></div><div class="card tight" style="text-align:center;min-height:66px"><div class="tiny muted">预览</div><div id="frac-preview" style="font-size:18px;margin-top:6px">—</div></div><button class="btn primary wide" id="frac-ok" style="margin-top:12px">'+(editing?'保存分数':'插入分数')+'</button>'+(editing?'<button class="btn wide danger" id="frac-del">删除这个分数</button>':'')+'<button class="btn wide" id="frac-cancel">取消</button>');function preview(){var n=s.querySelector('#frac-n').value.trim(),d=s.querySelector('#frac-d').value.trim();s.querySelector('#frac-preview').innerHTML=(n&&d)?'<span class="ans-frac"><span class="n">'+esc(n)+'</span><span class="d">'+esc(d)+'</span></span>':'—'}s.querySelector('#frac-n').oninput=preview;s.querySelector('#frac-d').oninput=preview;preview();function fracNode(n,d){return '<span class="ans-frac" contenteditable="false"><span class="n">'+esc(n)+'</span><span class="d">'+esc(d)+'</span></span>'}s.querySelector('#frac-ok').onclick=function(){var n=s.querySelector('#frac-n').value.trim(),d=s.querySelector('#frac-d').value.trim();if(!n||!d)return pdfToast('分子分母都要填');if(editing&&editFr.parentNode){editFr.querySelector('.n').textContent=n;editFr.querySelector('.d').textContent=d;syncAnswerFromWYSIWYG(ta);ta.dispatchEvent(new Event('change',{bubbles:true}));closeSubSheet();pdfToast('分数已更新')}else{ansInsertFragmentAtCaret(ta,'\u200b'+fracNode(n,d)+'\u200b',true);ta.dispatchEvent(new Event('change',{bubbles:true}));closeSubSheet();pdfToast('分数已插入 · 可直接接着打字')}};if(editing)s.querySelector('#frac-del').onclick=function(){if(editFr.parentNode)editFr.parentNode.removeChild(editFr);syncAnswerFromWYSIWYG(ta);ta.dispatchEvent(new Event('change',{bubbles:true}));closeSubSheet();pdfToast('分数已删除')};s.querySelector('#frac-cancel').onclick=closeSubSheet}
 function insertFormula(btn,kind){
  var ta=btn.closest('.field')?btn.closest('.field').querySelector('textarea[data-f="answer"]'):null;
  if(!ta)return;
- var t=FORMULA_SNIPPETS[kind]||'',s=ta.selectionStart==null?ta.value.length:ta.selectionStart,e=ta.selectionEnd==null?s:ta.selectionEnd;
- var before=ta.value.slice(0,s),after=ta.value.slice(e),sep=before&&!/\n$/.test(before)?'\n':'',tail=after&&!/\n$/.test(t)?'\n':'';
+ if(kind==='table'){ansRememberCaret(ta);openAnswerTableSheet(ta);return}
+ if(kind==='fracnum'){ansRememberCaret(ta);openFractionSheet(ta);return}
+ var t=FORMULA_SNIPPETS[kind]||'';
+ if(ta._editor){ansInsertFragmentAtCaret(ta,'\u200b'+esc(t)+'\u200b',true);ta.dispatchEvent(new Event('change',{bubbles:true}));return}
+ var s2=ta.selectionStart==null?ta.value.length:ta.selectionStart,e=ta.selectionEnd==null?s2:ta.selectionEnd;
+ var before=ta.value.slice(0,s2),after=ta.value.slice(e),sep=before&&!/\n$/.test(before)?'\n':'',tail=after&&!/\n$/.test(t)?'\n':'';
  ta.value=before+sep+t+tail+after;ta.focus();
  var pos=(before+sep+t+tail).length;try{ta.setSelectionRange(pos,pos)}catch(err){}
  ta.dispatchEvent(new Event('change',{bubbles:true}));
 }
-function formulaBarHTML(){return '<div class="fbar">'+[['c','C(n,m)'],['a','A(n,m)'],['frac','分数比例'],['prob','概率模板'],['eng','工程模板'],['eq','方程模板'],['gpos','图推·定位'],['grev','图推·考点']].map(function(x){return '<button type="button" title="插入'+esc(x[1])+'" onclick="insertFormula(this,\''+x[0]+'\')">'+esc(x[1])+'</button>'}).join('')+'</div>'}
+function formulaBarHTML(){return '<div class="tiny muted" style="margin:7px 0 3px">插入表格 / 分数 / 常用模板（点一下放到光标处）：</div><div class="fbar">'+[['table','▦ 插入表格'],['fracnum','½ 分数'],['c','C(n,m)'],['a','A(n,m)'],['frac','分数比例'],['prob','概率模板'],['eng','工程模板'],['eq','方程模板'],['gpos','图推·定位'],['grev','图推·考点']].map(function(x){var hot=x[0]==='table'||x[0]==='fracnum';return '<button type="button" class="'+(hot?'hot':'')+'" title="插入'+esc(x[1])+'" onclick="insertFormula(this,\''+x[0]+'\')">'+esc(x[1])+'</button>'}).join('')+'</div>'}
 function subModuleName(mod,sub){
  var v=String(sub==null?'':sub).trim();if(!v)return '';
  var m=XC.find(function(x){return x.name===mod}),s=m&&(m.subs||[]).find(function(x){return x.name===v||x.key===v});
@@ -872,7 +957,8 @@ function renderItems(){
   var f='<div class="iform">'
    +'<div class="grid3"><div class="field"><label>题号</label><input data-i="'+i+'" data-f="qNo" value="'+esc(it.qNo)+'"></div><div class="field"><label>模块</label><select data-i="'+i+'" data-f="module">'+XC.map(function(m){return '<option '+(m.name===it.module?'selected':'')+'>'+m.name+'</option>'}).join('')+'</select></div><div class="field"><label>细分模块（可直接输入，可触发规则）</label><input data-subpick data-i="'+i+'" data-f="subModule" value="'+esc(it.subModule||'')+'" placeholder="如 图形推理 / 法律常识"></div></div>'
    +'<div class="field"><label>来源名称（自动记忆，可下拉选套卷）</label><input list="sourceList" data-i="'+i+'" data-f="sourceName" value="'+esc(it.sourceName)+'" title="'+esc(it.sourceName)+'" placeholder="书名 / 套卷 / 讲义"></div>'
-   +'<div class="grid3"><div class="field"><label>来源位置（自动读页码，可改）</label><input data-i="'+i+'" data-f="sourceDetail" value="'+esc(it.sourceDetail)+'" placeholder="页码 / 题号"></div><div class="field"><label>题目内容 / 关键词（闪卡正面）</label><textarea class="ta" data-i="'+i+'" data-f="content">'+esc(it.content)+'</textarea></div><div class="field"><label>答案 / 解析（闪卡背面）</label><textarea class="ta" data-i="'+i+'" data-f="answer">'+esc(it.answer)+'</textarea>'+formulaBarHTML()+'</div></div>'
+   +'<div class="grid2"><div class="field"><label>来源位置（自动读页码，可改）</label><input data-i="'+i+'" data-f="sourceDetail" value="'+esc(it.sourceDetail)+'" placeholder="页码 / 题号"></div><div class="field"><label>题目内容 / 关键词（闪卡正面）</label><textarea class="ta" data-i="'+i+'" data-f="content">'+esc(it.content)+'</textarea></div></div>'
+   +'<div class="field answer-field"><label>答案 / 解析（所见即所得 · 闪卡背面）</label><div class="ans-editor" data-i="'+i+'" contenteditable="true" data-ph="写这道题的正确思路或答案，表格和分数直接显示为最终样子"></div><textarea class="ta" data-i="'+i+'" data-f="answer" style="display:none">'+esc(it.answer||'')+'</textarea><div class="ans-hint">上面就是保存后的样子：表格是真表格、分数是竖式。点表格改行列，点分数改数字；也可以直接打字。</div>'+formulaBarHTML()+'<div class="ans-tablebar"></div></div>'
    +reasonsHTML(it,i)
    +knowHTML(it,i)
    +'</div>';
@@ -881,8 +967,25 @@ function renderItems(){
  bindItemFields(box);
  attachSubPickers();
  S.items.forEach(function(_,i){bindReasonFields(i)});
+ bindAnswerEditors(box);
  if(afI!=null&&afF){var next=box.querySelector('[data-i="'+afI+'"][data-f="'+afF+'"]');if(next){try{next.focus()}catch(err){}}}
  box.scrollTop=st;
+}
+/* 所见即所得答案区：把隐藏 textarea 与编辑区关联，编辑即写回数据源 */
+function bindAnswerEditors(scope){
+ Array.prototype.forEach.call(scope.querySelectorAll('.ans-editor'),function(ed){
+  var i=parseInt(ed.getAttribute('data-i'),10),ta=scope.querySelector('textarea[data-f="answer"][data-i="'+i+'"]');if(!ta)return;
+  ta._editor=ed;ta._bar=ed.parentNode.querySelector('.ans-tablebar');ed._ta=ta;
+  refreshAnswerWYSIWYG(ta);renderTableEditBar(ta);
+  ed.oninput=function(){syncAnswerFromWYSIWYG(ta);ta.dispatchEvent(new Event('change',{bubbles:true}));renderTableEditBar(ta)};
+  ed.onkeyup=ansRememberCaret.bind(null,ta);ed.onmouseup=ansRememberCaret.bind(null,ta);
+  ed.onclick=function(e){
+   var fr=e.target.closest?e.target.closest('.ans-frac'):null;
+   if(fr&&ed.contains(fr)){openFractionSheet(ta,fr);return}
+   var tbl=e.target.closest?e.target.closest('table'):null;
+   if(tbl&&ed.contains(tbl)){var ts=answerTableMarkers(ta),idx=[].indexOf.call(ed.querySelectorAll('table'),tbl);if(ts[idx])openAnswerTableSheet(ta,idx)}
+  };
+ });
 }
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
 function clearBoxes(w){S[w+'Boxes']={};S[w+'Crops']={};setAppend(null);if(w==='q'){S.items=[];S.activeItem=0;S.stemBoxes={};S.stemCrops={};S.stemImg='';S.stemLabel='';renderStemUI();renderItems()}else{S.items.forEach(function(it){it.aBoxes=[];it.answerId='';it.answerImg=''});renderItems()}setupBoxes(w);updateCount(w)}
