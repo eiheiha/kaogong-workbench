@@ -52,11 +52,13 @@ var FORMULA_SNIPPETS={
 function insertFormulaToAnswer(kind){
  var ta=document.getElementById('m-answer');if(!ta)return;
  var t=FORMULA_SNIPPETS[kind]||'',s=ta.selectionStart==null?ta.value.length:ta.selectionStart,e=ta.selectionEnd==null?s:ta.selectionEnd;
+ if(kind==='table')t='| 项目 | 说明 |\n| --- | --- |\n|  |  |\n|  |  |';
+ else if(kind==='fracnum')t='〔分子/分母〕';
  var before=ta.value.slice(0,s),after=ta.value.slice(e),sep=before&&!/\n$/.test(before)?'\n':'',tail=after&&!/\n$/.test(t)?'\n':'';
  ta.value=before+sep+t+tail+after;ta.focus();
  var pos=(before+sep+t+tail).length;try{ta.setSelectionRange(pos,pos)}catch(err){}
 }
-function formulaBarHTML(){return '<div class="row" style="flex-wrap:wrap;gap:5px;margin-top:5px">'+[['c','C(n,m)'],['a','A(n,m)'],['frac','分数比例'],['prob','概率模板'],['eng','工程模板'],['eq','方程模板'],['gpos','图推·定位'],['grev','图推·考点']].map(function(x){return '<button class="btn sm" type="button" data-finsert="'+x[0]+'" style="width:auto;flex:0 0 auto;margin-bottom:0">'+x[1]+'</button>'}).join('')+'</div>'}
+function formulaBarHTML(){return '<div class="row" style="flex-wrap:wrap;gap:5px;margin-top:5px">'+[['table','插入表格'],['fracnum','分数 〔a/b〕'],['c','C(n,m)'],['a','A(n,m)'],['frac','分数比例'],['prob','概率模板'],['eng','工程模板'],['eq','方程模板'],['gpos','图推·定位'],['grev','图推·考点']].map(function(x){return '<button class="btn sm" type="button" data-finsert="'+x[0]+'" style="width:auto;flex:0 0 auto;margin-bottom:0">'+x[1]+'</button>'}).join('')+'</div>'}
 var SOURCES=['国考','广东省考','陕西省考','模拟卷','其他'];
 var SRC_TYPES=['教材 / 习题册','APP 刷题','网课讲义','自由来源'];
 var ROUND_GAP=[1,3,7,15,30],ROUND_NAME=['第一轮','第二轮','第三轮','第四轮','第五轮'];
@@ -168,6 +170,34 @@ function toggleSidebar(force){
  if(window.innerWidth>820)renderSidebar();
 }
 function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;')}
+/* 答案解析渲染：换行照显（pre-wrap）、竖式分数 〔400/9〕、表格行 |a|b| 连续成表。全程先转义再套标签，防注入。 */
+function ansHTML(text){
+ var s=String(text==null?'':text);if(!s)return '';
+ var lines=s.split('\n'),out=[],i=0;
+ function cell(c){return inlineAns(c)}
+ function inlineAns(t){
+  var e=esc(t);
+  /* 竖式分数：〔400/9〕 → 400 上、横杠、9 下 */
+  e=e.replace(/〔([^〕\n]+?)\/([^〕\n]+?)〕/g,function(_,a,b){return '<span class="ans-frac"><span class="n">'+a+'</span><span class="d">'+b+'</span></span>'});
+  return e;
+ }
+ while(i<lines.length){
+  var line=lines[i];
+  if(/^\s*\|.*\|\s*$/.test(line)){
+   var rows=[];
+   while(i<lines.length&&/^\s*\|.*\|\s*$/.test(lines[i])){rows.push(lines[i]);i++}
+   var tb='<table>';
+   rows.forEach(function(r,ri){
+    var cs=r.trim().replace(/^\|/,'').replace(/\|$/,'').split('|').map(function(x){return x.trim()});
+    if(cs.length&&cs.every(function(x){return /^:?-{2,}:?$/.test(x)}))return; /* 分隔行 |---|---| 不显示 */
+    tb+='<tr>'+cs.map(function(c){return ri===0?'<th>'+cell(c)+'</th>':'<td>'+cell(c)+'</td>'}).join('')+'</tr>';
+   });
+   out.push(tb+'</table>');continue;
+  }
+  out.push(inlineAns(line));i++;
+ }
+ return '<div class="ans-rich">'+out.join('\n')+'</div>';
+}
 function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,7)}
 function pad(n){return n<10?'0'+n:''+n}
 function fmt(d){return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())}
@@ -771,7 +801,12 @@ function initImgViewer(){
  window.addEventListener('resize',ivLayout);window.addEventListener('orientationchange',function(){setTimeout(ivLayout,250)});
 }
 function confirmBox(msg,cb){showSheet('<h2>请确认</h2><div class="note" style="margin-bottom:14px">'+esc(msg)+'</div><button class="btn danger wide" data-act="confirm-yes">确认</button><button class="btn wide" data-act="sheet-close">取消</button>');document.getElementById('sheet')._cb=cb}
-function go(tab){UI.tab=tab;document.querySelectorAll('.page').forEach(function(el){el.classList.remove('on')});document.getElementById('page-'+tab).classList.add('on');renderNav();render();try{window.scrollTo(0,0)}catch(e){}
+function go(tab){
+ /* 切页签先关掉残留浮层并重置批量/打标签状态：否则在工作台打开的「批量打标签·资料」会盖在知识库页上，
+    且 UI.batchMode='add' 会让「批量移动来源」误渲染成资料打标签面板。 */
+ try{hideSheet()}catch(e){}
+ if(UI.batchMode&&UI.batchMode!=='note'&&UI.batchMode!=='mistake'){UI.batchMode=false;UI.batchPick={};UI.batchSel={}}
+ UI.tab=tab;document.querySelectorAll('.page').forEach(function(el){el.classList.remove('on')});document.getElementById('page-'+tab).classList.add('on');renderNav();render();try{window.scrollTo(0,0)}catch(e){}
  sbPushRecent('tab',tab);renderSidebar();if(window.innerWidth<=820)toggleSidebar(false);
  if(tab==='work'&&!UI.recitePrompted){UI.recitePrompted=true;var pn=ST.milestones.reduce(function(a,ms){return a+reciteQueue(ms).need},0);if(pn)setTimeout(function(){showSheet('<h2>今天还有 '+pn+' 项背诵</h2><div class="note" style="margin-bottom:12px;">已按「到期 + 薄弱优先 + 跨模块打散」挑好具体错题和知识点，点进去就能背。</div><button class="btn primary wide" data-act="go-recite">开始背诵</button><button class="btn wide" data-act="sheet-close">稍后再说</button>')},120)}}
 function renderNav(){
@@ -2255,7 +2290,7 @@ function reciteCardBody(cur,m,n,show,lm){
  var backQ=isM?m:(lm&&frontQ?lm:(lm&&!frontQ?lm:null));
  if(backQ&&backQ.answer!==undefined){
   h+='<div class="tiny muted" style="margin-bottom:4px">'+(isM?'错题':'关联错题')+' · 答案 / 解析</div>';
-  h+='<div class="small">'+(backQ.answer?esc(backQ.answer):'（这题没填文字解析）')+'</div>';
+  h+='<div class="small">'+(backQ.answer?ansHTML(backQ.answer):'（这题没填文字解析）')+'</div>';
   var iid=isM?'recite-ansimg':'recite-lmansimg';
   if(backQ.answerImgId)h+='<img id="'+iid+'" class="zoomimg" style="width:100%;max-height:260px;object-fit:contain;border-radius:10px;background:#F1EFE8;margin-top:8px;display:none;cursor:zoom-in" alt="解析（点开看大图）">';
  }
@@ -3651,6 +3686,12 @@ function inlineCrop(dataUrl,preview,cb){
  };
  img.src=dataUrl;
 }
+function renderNoteLinks(){
+ var box=document.getElementById('m-notelinks');if(!box)return;
+ var ls=UI.editNoteLinks||[];
+ if(!ls.length){box.innerHTML='<div class="tiny muted" style="padding:6px 0;">暂无，下面选一条</div>';return}
+ box.innerHTML=ls.map(function(l,i){var n=ST.notes.find(function(x){return x.id===l.id});return '<div class="row" style="padding:6px 0;border-top:.5px solid #EFEFE9;"><span class="grow tiny">📚 '+esc(n?(n.term||''):'（已删除）')+(n&&n.module?' · '+esc(n.module):'')+'</span><button class="toggle" type="button" data-act="remove-mistake-note-link" data-i="'+i+'">移除</button></div>'}).join('');
+}
 function mistakeForm(m){
  var exam=m?(m.examType||'xingce'):'xingce',mods=moduleNames(exam==='xingce');
  var h='<h2>'+(m?'编辑错题':'记一道错题')+'</h2><div class="field"><label>考试类型</label><select id="m-exam"><option value="xingce" '+(exam==='xingce'?'selected':'')+'>行测</option><option value="shenlun" '+(exam==='shenlun'?'selected':'')+'>申论</option></select></div><div class="field"><label>来源类型</label><select id="m-type">'+SRC_TYPES.map(function(s){return '<option '+(m&&m.sourceType===s?'selected':'')+'>'+s+'</option>'}).join('')+'</select></div>';
@@ -3661,11 +3702,17 @@ function mistakeForm(m){
  h+='<div class="field"><label>答案 / 解析（闪卡背面，默认折叠）</label><textarea id="m-answer" style="min-height:58px" placeholder="写这道题的正确思路或答案">'+esc(m?(m.answer!=null?m.answer:m.reasonDetail||''):'')+'</textarea>'+formulaBarHTML()+'</div>';
  h+='<div class="field"><label>题目图片（可选 · 点图片看大图）</label><input type="file" id="m-img" accept="image/*"><div id="m-img-preview"></div><div class="row" style="gap:6px;margin-top:6px"><button class="btn sm" type="button" data-act="img-crop" data-f="img">裁剪图片</button><button class="btn sm danger" type="button" data-act="img-remove" data-f="img">移除图片</button></div></div>';
  h+='<div class="field"><label>答案 / 解析图片（可选 · 点图片看大图）</label><input type="file" id="m-aimg" accept="image/*"><div id="m-aimg-preview"></div><div class="row" style="gap:6px;margin-top:6px"><button class="btn sm" type="button" data-act="img-crop" data-f="aimg">裁剪解析图</button><button class="btn sm danger" type="button" data-act="img-remove" data-f="aimg">移除解析图</button></div></div>';
+ h+='<div class="field"><label>我的理解图（可选 · 单独一组，写在答案解析后面，点开看大图）</label><input type="file" id="m-uimg" accept="image/*"><div id="m-uimg-preview"></div><div class="row" style="gap:6px;margin-top:6px"><button class="btn sm" type="button" data-act="img-crop" data-f="uimg">裁剪理解图</button><button class="btn sm danger" type="button" data-act="img-remove" data-f="uimg">移除理解图</button></div><div class="tiny muted" style="margin-top:4px">和上面的「解析图」分开存：解析图是题目自带的，理解图是你自己画的笔记 / 批注。</div></div>';
  h+='<div class="field"><label>共用题干图（资料分析 / 一拖五这类「一大题干带多小题」的题，题干图只传一次，多道小题共享）</label><input type="file" id="m-stem" accept="image/*"><div id="m-stem-preview"></div><div class="row" style="gap:6px;margin-top:6px"><button class="btn sm danger" type="button" data-act="img-remove" data-f="stem">移除题干图</button></div><div class="tiny muted" style="margin-top:4px">在这里换题干图，挂同一题干的其他小题也会一起更新。</div></div>';
  UI.editReasons=reasonsOf(m).map(function(r){return{category:r.category||'',reasonCode:r.reasonCode||'',reasonDetail:r.reasonDetail||'',fixMethod:r.fixMethod||'',concrete:r.concrete||''}});
  if(!UI.editReasons.length)UI.editReasons=[{category:CATS[0],reasonCode:defaultReasonFor(CATS[0]),reasonDetail:'',fixMethod:defaultFixFor(CATS[0]),concrete:''}];
  h+='<div class="field"><label>错因分析（可添加多个）</label><div id="m-reasons"></div><button class="btn sm" type="button" id="m-add-reason" style="margin-top:5px">＋增加错因</button></div>';
- h+='<button class="btn primary wide" data-act="save-mistake" data-id="'+(m?m.id:'')+'">保存错题</button>';
+ /* 关联知识点：与知识点侧的「从错题关联」互为双向，点到知识点能反查这道错题 */
+ UI.editNoteLinks=(m&&Array.isArray(m.noteLinks)?m.noteLinks:[]).map(function(l){return{type:'note',id:l.id}});
+ h+='<div class="divider"></div><div class="small muted" style="margin-bottom:7px;">关联知识点（这道题考到的知识点，可多个；保存后知识点侧也能反查到这道题）</div>';
+ h+='<div id="m-notelinks"></div>';
+ h+='<div class="field" style="margin-top:8px;"><label>从知识库选一条</label><select id="m-note-pick"><option value="">不选</option>'+ST.notes.filter(function(n){return n.kind!=='word'&&n.kind!=='affair'}).map(function(n){return '<option value="'+n.id+'">'+esc(n.term||'')+' · '+esc(n.module||'')+'</option>'}).join('')+'</select></div><button class="btn wide" type="button" data-act="add-mistake-link-note">＋关联这条知识点</button>';
+ h+='<button class="btn primary wide" data-act="save-mistake" data-id="'+(m?m.id:'')+'" style="margin-top:14px;">保存错题</button>';
  function renderReasonCards(){
   var box=document.getElementById('m-reasons');if(!box)return;
   box.innerHTML=UI.editReasons.map(function(r,ri){
@@ -3685,7 +3732,7 @@ function mistakeForm(m){
   })});
   Array.prototype.forEach.call(box.querySelectorAll('[data-rm]'),function(btn){btn.addEventListener('click',function(){UI.editReasons.splice(parseInt(btn.getAttribute('data-rm'),10),1);if(!UI.editReasons.length)UI.editReasons.push({category:CATS[0],reasonCode:defaultReasonFor(CATS[0]),reasonDetail:'',fixMethod:defaultFixFor(CATS[0]),concrete:''});renderReasonCards()})});
  }
- showSheet(h);loadThumbs();renderReasonCards();
+ showSheet(h);loadThumbs();renderReasonCards();renderNoteLinks();
  Array.prototype.forEach.call(document.querySelectorAll('#sheet [data-finsert]'),function(btn){btn.addEventListener('click',function(){insertFormulaToAnswer(btn.getAttribute('data-finsert'))})});
  document.getElementById('m-add-reason').addEventListener('click',function(){var used=UI.editReasons.map(function(r){return r.category}),c=CATS.find(function(x){return used.indexOf(x)<0})||CATS[0];UI.editReasons.push({category:c,reasonCode:defaultReasonFor(c),reasonDetail:'',fixMethod:defaultFixFor(c),concrete:''});renderReasonCards()});
  var typeSel=document.getElementById('m-type'),modSel=document.getElementById('m-module'),subSel=document.getElementById('m-sub');
@@ -3693,7 +3740,7 @@ function mistakeForm(m){
  function refreshSubs(){var isX=modSel.value==='政治理论'||modSel.value==='常识'||modSel.value==='言语理解'||modSel.value==='数量'||modSel.value==='判断推理'||modSel.value==='资料分析';var names=subNames(isX,modSel.value);subSel.innerHTML='<option value="">无</option>'+names.map(function(n){return '<option>'+n+'</option>'}).join('')}
  document.getElementById('m-exam').addEventListener('change',refreshMods);typeSel.addEventListener('change',refreshMods);modSel.addEventListener('change',refreshSubs);
  // 图片字段：题目图 / 解析图 / 共用题干图。选图即写入 UI 草稿（不必裁剪也能保存）；已有图可点开看大图。
- var IMGFLD={img:{data:'newImg',rm:'rmImg',old:(m&&m.imgId)||'',label:'题目图'},aimg:{data:'newAimg',rm:'rmAimg',old:(m&&m.answerImgId)||'',label:'解析图'},stem:{data:'newStem',rm:'rmStem',old:(m&&m.stemImgId)||'',label:'共用题干图'}};
+ var IMGFLD={img:{data:'newImg',rm:'rmImg',old:(m&&m.imgId)||'',label:'题目图'},aimg:{data:'newAimg',rm:'rmAimg',old:(m&&m.answerImgId)||'',label:'解析图'},uimg:{data:'newUimg',rm:'rmUimg',old:(m&&m.understandImgId)||'',label:'理解图'},stem:{data:'newStem',rm:'rmStem',old:(m&&m.stemImgId)||'',label:'共用题干图'}};
  function paintImg(f){
   var box=document.getElementById('m-'+f+'-preview');if(!box)return;
   var cfg=IMGFLD[f],data=UI[cfg.data],removed=UI[cfg.rm],label=cfg.label;
@@ -3711,7 +3758,7 @@ function mistakeForm(m){
    }).catch(function(){toast('图片读取失败')});
   });
  }
- ['img','aimg','stem'].forEach(bindImgInput);
+ ['img','aimg','uimg','stem'].forEach(bindImgInput);
  Array.prototype.forEach.call(document.querySelectorAll('#sheet [data-act="img-crop"]'),function(btn){
   btn.addEventListener('click',function(){
    var f=btn.getAttribute('data-f'),box=document.getElementById('m-'+f+'-preview');
@@ -3724,28 +3771,35 @@ function mistakeForm(m){
    var f=btn.getAttribute('data-f');UI[IMGFLD[f].data]='';UI[IMGFLD[f].rm]=true;paintImg(f);
   });
  });
- ['img','aimg','stem'].forEach(paintImg);
+ ['img','aimg','uimg','stem'].forEach(paintImg);
 }
 function saveMistake(id){
  var base=document.getElementById('m-date').value||today(),old=id?getMistake(id):null;
  var saveReasons=(UI.editReasons||[]).filter(function(r){return r.category||r.reasonCode||r.reasonDetail||r.fixMethod||r.concrete}).map(function(r){return{category:r.category||'',reasonCode:r.reasonCode||'',reasonDetail:r.reasonDetail||'',fixMethod:r.fixMethod||'',concrete:r.concrete||''}}),rp=saveReasons[0]||{};
- var m={id:id||uid(),examType:document.getElementById('m-exam').value,sourceType:document.getElementById('m-type').value,sourceName:document.getElementById('m-src').value.trim(),sourceDetail:document.getElementById('m-pos').value.trim(),module:document.getElementById('m-module').value,subModule:document.getElementById('m-sub').value,qNo:document.getElementById('m-qno').value.trim(),content:document.getElementById('m-content').value.trim(),answer:document.getElementById('m-answer').value.trim(),category:rp.category||'',reasonCode:rp.reasonCode||'',reasonDetail:rp.reasonDetail||'',fixMethod:rp.fixMethod||'',concrete:rp.concrete||'',reasons:saveReasons,baseDate:base,due:old&&old.baseDate===base?(old.srs&&old.srs.due||old.due||today()):today(),srs:old&&old.baseDate===base?old.srs:{due:today(),interval:0,reps:0,lapses:0},rounds:old&&old.baseDate===base?old.rounds:[],imgId:old?old.imgId:'',answerImgId:old?old.answerImgId:'',stemImgId:old?old.stemImgId:'',stemLabel:old?old.stemLabel:'',review5:old?old.review5:{},createdAt:old?old.createdAt:Date.now()};
+ var noteLinks=(UI.editNoteLinks||[]).filter(function(l){return l&&l.id}).map(function(l){return{type:'note',id:l.id}});
+ var m={id:id||uid(),examType:document.getElementById('m-exam').value,sourceType:document.getElementById('m-type').value,sourceName:document.getElementById('m-src').value.trim(),sourceDetail:document.getElementById('m-pos').value.trim(),module:document.getElementById('m-module').value,subModule:document.getElementById('m-sub').value,qNo:document.getElementById('m-qno').value.trim(),content:document.getElementById('m-content').value.trim(),answer:document.getElementById('m-answer').value.trim(),category:rp.category||'',reasonCode:rp.reasonCode||'',reasonDetail:rp.reasonDetail||'',fixMethod:rp.fixMethod||'',concrete:rp.concrete||'',reasons:saveReasons,noteLinks:noteLinks,baseDate:base,due:old&&old.baseDate===base?(old.srs&&old.srs.due||old.due||today()):today(),srs:old&&old.baseDate===base?old.srs:{due:today(),interval:0,reps:0,lapses:0},rounds:old&&old.baseDate===base?old.rounds:[],imgId:old?old.imgId:'',answerImgId:old?old.answerImgId:'',understandImgId:old?old.understandImgId:'',stemImgId:old?old.stemImgId:'',stemLabel:old?old.stemLabel:'',review5:old?old.review5:{},createdAt:old?old.createdAt:Date.now()};
  if(UI.newImg&&String(UI.newImg).indexOf('data:')===0){m.imgId='img-'+m.id;idbPut(m.imgId,UI.newImg).catch(function(){})}
  else if(UI.rmImg){m.imgId='';if(old&&old.imgId)idbDel(old.imgId).catch(function(){})}
  if(UI.newAimg&&String(UI.newAimg).indexOf('data:')===0){m.answerImgId='ans-'+m.id;idbPut(m.answerImgId,UI.newAimg).catch(function(){})}
  else if(UI.rmAimg){m.answerImgId='';if(old&&old.answerImgId)idbDel(old.answerImgId).catch(function(){})}
+ if(UI.newUimg&&String(UI.newUimg).indexOf('data:')===0){m.understandImgId='und-'+m.id;idbPut(m.understandImgId,UI.newUimg).catch(function(){})}
+ else if(UI.rmUimg){m.understandImgId='';if(old&&old.understandImgId)idbDel(old.understandImgId).catch(function(){})}
  // 共用题干：沿用原 stemId 覆盖写入（同组小题一起更新）；原来没有就新建一个共享 id
  if(UI.newStem&&String(UI.newStem).indexOf('data:')===0){
   m.stemImgId=(old&&old.stemImgId)||('stem-'+uid());
   idbPut(m.stemImgId,UI.newStem).catch(function(){});
  }else if(UI.rmStem){m.stemImgId='';}
+ /* 双向同步：旧关联里被去掉的，从知识点 links 删掉这道错题；新关联补上，避免重复 */
+ var oldIds=(old&&Array.isArray(old.noteLinks)?old.noteLinks:[]).map(function(l){return l.id}),newIds=noteLinks.map(function(l){return l.id});
+ oldIds.forEach(function(nid){if(newIds.indexOf(nid)>=0)return;var n=ST.notes.find(function(x){return x.id===nid});if(n)n.links=(n.links||[]).filter(function(l){return !(l.type==='mistake'&&l.id===m.id)})});
+ newIds.forEach(function(nid){var n=ST.notes.find(function(x){return x.id===nid});if(n){n.links=n.links||[];if(!n.links.some(function(l){return l.type==='mistake'&&l.id===m.id}))n.links.push({type:'mistake',id:m.id})}});
  if(old){var i=ST.mistakes.findIndex(function(x){return x.id===id});ST.mistakes[i]=m}else ST.mistakes.push(m);
- UI.newImg='';UI.newAimg='';UI.newStem='';UI.rmImg=false;UI.rmAimg=false;UI.rmStem=false;save();hideSheet();toast('已保存错题');if(UI.tab==='recite')renderRecite();else renderMistakes();
+ UI.newImg='';UI.newAimg='';UI.newUimg='';UI.newStem='';UI.rmImg=false;UI.rmAimg=false;UI.rmUimg=false;UI.rmStem=false;UI.editNoteLinks=[];save();hideSheet();toast('已保存错题');if(UI.tab==='recite')renderRecite();else renderMistakes();
 }
 function mistakeDetail(id){
  var m=getMistake(id);if(!m)return;
  var d=DICT.find(function(x){return x[0]===m.reasonCode});
- function build(qsrc,asrc){
+ function build(qsrc,asrc,usrc){
   var h='<h2>错题详情 <span class="tiny muted" style="font-weight:400">'+esc(m.module||'')+(m.subModule?' · '+esc(m.subModule):'')+(m.qNo?' · 第'+esc(m.qNo)+'题':'')+'</span></h2>';
   h+='<div class="tiny muted" style="margin-bottom:8px">'+esc(m.sourceType||'')+' · '+esc(m.sourceName||'')+(m.sourceDetail?' · '+esc(m.sourceDetail):'')+'</div>';
   h+=stemBlockHTML(m,'md-stem');
@@ -3756,11 +3810,16 @@ function mistakeDetail(id){
   if(!m.content&&!qsrc)h+='<div class="small muted">（这题没有题目图片，也没填文字）</div>';
   h+='</div>';
   h+='<div class="card tight"><h3 style="margin-bottom:7px;">答案 / 解析</h3>';
-  if(m.answer)h+='<div style="font-size:13px;line-height:1.65;">'+esc(m.answer)+'</div>';
+  if(m.answer)h+='<div style="font-size:13px;">'+ansHTML(m.answer)+'</div>';
   else h+='<div class="small muted">（没填文字答案）</div>';
   if(asrc)h+='<img class="zoomimg" src="'+asrc+'" style="width:100%;max-height:340px;object-fit:contain;border-radius:10px;background:#F1EFE8;margin-top:8px;cursor:zoom-in" alt="解析图（点开看大图）">';
   else if(m.answerImgId)h+='<div class="tiny muted" style="margin-top:7px;">解析图没能加载。</div>';
+  if(usrc||m.understandImgId)h+='<details style="margin-top:9px;"><summary style="cursor:pointer;font-size:12px;color:var(--muted2);padding:6px 2px;">🖍️ 我的理解图（点开看）</summary>'+(usrc?'<img class="zoomimg" src="'+usrc+'" style="width:100%;max-height:340px;object-fit:contain;border-radius:10px;background:#fff;margin-top:6px;cursor:zoom-in" alt="我的理解图（点开看大图）">':'<div class="tiny muted" style="margin-top:6px;">理解图没能加载。</div>')+'</details>';
   h+='</div>';
+  var mnl=(m.noteLinks||[]).map(function(l){return ST.notes.find(function(x){return x.id===l.id})}).filter(Boolean);
+  if(mnl.length){
+   h+='<div class="card tight"><h3 style="margin-bottom:7px;">关联知识点</h3><div class="row" style="gap:6px;flex-wrap:wrap">'+mnl.map(function(n){return '<button class="btn sm" data-act="open-mistake-note" data-id="'+m.id+'" data-nid="'+n.id+'">📚 '+esc(n.term||'')+'</button>'}).join('')+'</div></div>';
+  }
   var mrs=reasonsOf(m);
   if(mrs.length){
    h+='<div class="card tight"><h3 style="margin-bottom:7px;">错因分析'+(mrs.length>1?'（'+mrs.length+' 项）':'')+'</h3>';
@@ -3781,7 +3840,8 @@ function mistakeDetail(id){
  }
  var pq=m.imgId?idbGet(m.imgId).catch(function(){return null}):Promise.resolve(null);
  var pa=m.answerImgId?idbGet(m.answerImgId).catch(function(){return null}):Promise.resolve(null);
- Promise.all([pq,pa]).then(function(r){build(r[0],r[1])});
+ var pu=m.understandImgId?idbGet(m.understandImgId).catch(function(){return null}):Promise.resolve(null);
+ Promise.all([pq,pa,pu]).then(function(r){build(r[0],r[1],r[2])});
 }
 function flashSheet(id,keepReveal){
  var m=getMistake(id);if(!m)return;if(!keepReveal)UI.flashRevealed=false;
@@ -3799,7 +3859,8 @@ function flashSheet(id,keepReveal){
    if(!UI.studyTimer)h+=studyTimerBeginBtn('mistake',m.id);
    h+='<button class="btn primary wide" data-act="flash-reveal" data-id="'+m.id+'" style="margin-top:'+(UI.studyTimer?'10px':'8px')+'">显示答案'+(UI.studyTimer?'（停表）':'')+'</button>';
   }else{
-   h+='<div class="card tight"><div class="row" style="margin-bottom:6px;"><h3>答案 / 解析</h3><span class="toggle" data-act="flash-hide" data-id="'+m.id+'">收起</span></div><div style="font-size:13px;line-height:1.6;">'+esc(m.answer||'（没填答案）')+'</div>'+(m.answerImgId?'<img id="flash-answer-img" class="zoomimg" style="width:100%;max-height:180px;object-fit:contain;border-radius:10px;background:#F1EFE8;margin-top:8px;cursor:zoom-in" alt="解析图（点开看大图）">':'')+(m.fixMethod?'<div class="note teal" style="margin-top:8px;">改正：'+esc(m.fixMethod)+'</div>':'')+'</div>';
+   h+='<div class="card tight"><div class="row" style="margin-bottom:6px;"><h3>答案 / 解析</h3><span class="toggle" data-act="flash-hide" data-id="'+m.id+'">收起</span></div><div style="font-size:13px;">'+ansHTML(m.answer||'（没填答案）')+'</div>'+(m.answerImgId?'<img id="flash-answer-img" class="zoomimg" style="width:100%;max-height:180px;object-fit:contain;border-radius:10px;background:#F1EFE8;margin-top:8px;cursor:zoom-in" alt="解析图（点开看大图）">':'')+(m.fixMethod?'<div class="note teal" style="margin-top:8px;">改正：'+esc(m.fixMethod)+'</div>':'')+'</div>';
+   if(m.understandImgId)h+='<details style="margin:8px 0 4px;"><summary style="cursor:pointer;font-size:12px;color:var(--muted2);padding:6px 2px;">🖍️ 我的理解图（点开看）</summary><div class="card tight" style="margin-top:6px;"><img id="flash-understand-img" class="zoomimg" style="width:100%;max-height:300px;object-fit:contain;border-radius:10px;background:#fff;cursor:zoom-in" alt="我的理解图（点开看大图）"></div></details>';
    if((m.srs&&m.srs.lapses||0)>=2)h+='<button class="btn wide" data-act="review5-sheet" data-id="'+m.id+'" style="margin-bottom:10px;">这道题反复错，走五步复盘</button>';
   h+='<div style="font-size:13px;font-weight:600;margin:12px 0 8px;">你记得怎么样？<span class="tiny muted" style="font-weight:400;">上次间隔 '+iv+' 天</span></div>';
    var opts=[['again','不会做',1,'#FCEBEB','#A32D2D'],['hard','会但做错',nextInterval(m,'hard'),'#FAEEDA','#854F0B'],['good','会了',nextInterval(m,'good'),'#E1F5EE','#0F6E56']];
@@ -3811,6 +3872,7 @@ function flashSheet(id,keepReveal){
   showSheet(h);
   loadStemImg(m,'fl-stem');
   if(m.answerImgId)idbGet(m.answerImgId).then(function(v){var ai=document.getElementById('flash-answer-img');if(ai&&v)ai.src=v}).catch(function(){});
+  if(m.understandImgId)idbGet(m.understandImgId).then(function(v){var ui2=document.getElementById('flash-understand-img');if(ui2&&v)ui2.src=v}).catch(function(){});
  }
  if(m.imgId)idbGet(m.imgId).then(build).catch(function(){build(null)});
  else build(null);
@@ -4361,7 +4423,7 @@ function batchTagSheet(kind,ids){
  var list=kind==='courses'?ST.courses:ST.materials,label=kind==='courses'?'网课':'资料';
  var picked=list.filter(function(x){return !!UI.batchPick[kind][x.id]}).length,allOn=list.length>0&&picked===list.length;
  var h='<h2>批量打标签 · '+label+'</h2><div class="note">勾选要处理的内容，选好标签再点应用。「贴上」追加标签，「取下」只从这些内容上拿掉标签，不会删标签本身。</div>';
- h+='<div class="row" style="gap:6px;margin:8px 0;"><button class="btn sm '+(UI.batchMode==='add'?'primary':'')+'" data-act="batch-mode" data-v="add">批量贴上</button><button class="btn sm '+(UI.batchMode==='remove'?'primary':'')+'" data-act="batch-mode" data-v="remove">批量取下</button></div>';
+ h+='<div class="row" style="gap:6px;margin:8px 0;"><button class="btn sm '+(UI.batchMode==='add'?'primary':'')+'" data-act="tag-mode" data-v="add">批量贴上</button><button class="btn sm '+(UI.batchMode==='remove'?'primary':'')+'" data-act="tag-mode" data-v="remove">批量取下</button></div>';
  if(list.length)h+='<button class="toggle" data-act="batch-all">'+'☑ '+(allOn?'全不选':'全选全部 '+list.length+' 条')+'</button>';
  if(!list.length)h+='<div class="empty" style="padding:12px">还没有'+label+'</div>';
  list.forEach(function(x){
@@ -4845,7 +4907,7 @@ else if(a==='schemes-sheet'){schemesSheet()}
   UI.batchPick[UI.batchKind]={};if(!bAll)bl.forEach(function(x){UI.batchPick[UI.batchKind][x.id]=true});
   batchTagSheet(UI.batchKind);return;
  }
- else if(a==='batch-mode'){UI.batchMode=v==='remove'?'remove':'add';batchTagSheet(UI.batchKind);return}
+ else if(a==='tag-mode'){UI.batchMode=v==='remove'?'remove':'add';batchTagSheet(UI.batchKind);return}
  else if(a==='batch-apply'){
   var bids=Object.keys(UI.batchPick[UI.batchKind]||{}).filter(function(k){return !!UI.batchPick[UI.batchKind][k]});
   var btids=(UI.tagPick.batchTag||[]).filter(function(x){return !!tagById(x)});
@@ -4931,11 +4993,13 @@ else if(a==='schemes-sheet'){schemesSheet()}
  else if(a==='ms-del'){ST.milestones=ST.milestones.filter(function(x){return x.id!==id});if(UI.reciteMs===id){UI.reciteMs=null;UI.reciteIdx=0;UI.reciteShow=false}save();hideSheet();toast('已删除');renderWork();if(UI.tab==='recite')renderRecite()}
 else if(a==='new-mistake'){UI.newImg='';UI.newAimg='';UI.newStem='';UI.rmImg=false;UI.rmAimg=false;UI.rmStem=false;mistakeForm(null)}
  else if(a==='view-mistake'){mistakeDetail(id)}
- else if(a==='edit-mistake'){UI.newImg='';UI.newAimg='';UI.newStem='';UI.rmImg=false;UI.rmAimg=false;UI.rmStem=false;mistakeForm(getMistake(id))}
+ else if(a==='edit-mistake'){UI.newImg='';UI.newAimg='';UI.newUimg='';UI.newStem='';UI.rmImg=false;UI.rmAimg=false;UI.rmUimg=false;UI.rmStem=false;mistakeForm(getMistake(id))}
  else if(a==='save-mistake'){saveMistake(id)}
+ else if(a==='add-mistake-link-note'){var np=document.getElementById('m-note-pick');var nid=np&&np.value;if(!nid){toast('请先选一条知识点');return}UI.editNoteLinks=UI.editNoteLinks||[];if(!UI.editNoteLinks.some(function(l){return l.id===nid}))UI.editNoteLinks.push({type:'note',id:nid});if(typeof renderNoteLinks==='function')renderNoteLinks();toast('已加入，点「保存错题」生效')}
+ else if(a==='remove-mistake-note-link'){UI.editNoteLinks.splice(parseInt(el.getAttribute('data-i'),10),1);if(typeof renderNoteLinks==='function')renderNoteLinks()}
  else if(a==='crop-apply'){var cvx=document.getElementById('crop-canvas'),cbx=cvx&&cvx.parentElement;if(cbx&&cbx._apply)cbx._apply()}
  else if(a==='crop-reset'){var cvr=document.getElementById('crop-canvas'),crx=cvr&&cvr.parentElement;if(crx&&crx._reset)crx._reset()}
- else if(a==='del-mistake'){confirmBox('删除这道错题？',function(){var m=getMistake(id);if(m&&m.imgId)idbDel(m.imgId).catch(function(){});if(m&&m.answerImgId)idbDel(m.answerImgId).catch(function(){});if(m&&m.stemImgId&&!ST.mistakes.some(function(x){return x.id!==id&&x.stemImgId===m.stemImgId}))idbDel(m.stemImgId).catch(function(){});ST.mistakes=ST.mistakes.filter(function(x){return x.id!==id});save();renderMistakes()})}
+ else if(a==='del-mistake'){confirmBox('删除这道错题？',function(){var m=getMistake(id);if(m&&m.imgId)idbDel(m.imgId).catch(function(){});if(m&&m.answerImgId)idbDel(m.answerImgId).catch(function(){});if(m&&m.understandImgId)idbDel(m.understandImgId).catch(function(){});if(m&&m.stemImgId&&!ST.mistakes.some(function(x){return x.id!==id&&x.stemImgId===m.stemImgId}))idbDel(m.stemImgId).catch(function(){});ST.mistakes=ST.mistakes.filter(function(x){return x.id!==id});save();renderMistakes()})}
  else if(a==='review5-sheet'){review5Sheet(id)}
  else if(a==='review5-save'){review5Save(id)}
  else if(a==='open-mind'){mindSheet(id)}
@@ -4978,6 +5042,7 @@ else if(a==='new-mistake'){UI.newImg='';UI.newAimg='';UI.newStem='';UI.rmImg=fal
  else if(a==='affair-import-builtin'){importBuiltinAffairs()}
  else if(a==='affair-import-paste'){var at=document.getElementById('affair-import-text'),ao=document.getElementById('affair-overwrite');applyAffairImport(at?at.value:'',!!(ao&&ao.checked))}
  else if(a==='go-notes'){hideSheet();go('notes')}
+ else if(a==='open-mistake-note'){var onid=el.getAttribute('data-nid');if(onid){hideSheet();UI.noteList=[{n:ST.notes.find(function(x){return x.id===onid})}].filter(function(x){return x.n});UI.noteIdx=0;noteFlash(onid)}}
  else if(a==='new-note'){noteForm(null,null)}
  else if(a==='edit-note'){noteForm(ST.notes.find(function(x){return x.id===id}),null)}
  else if(a==='del-note'){confirmBox('删除这条知识点？',function(){ST.notes=ST.notes.filter(function(x){return x.id!==id});save();renderNotes()})}
