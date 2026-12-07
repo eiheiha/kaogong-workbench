@@ -87,9 +87,16 @@ function insertFormulaToAnswer(kind){
 }
 /* 所见即所得编辑区：textarea 作为隐藏数据源，上方 div 渲染成真表格 / 竖式分数，点格子即改。 */
 var ZWSP='\u200b'; /* 零宽空格：放在分数 / 表格前后当光标锚点，让原子节点前后也能打字，序列化时过滤 */
+/* 占位提示只在编辑区真的没内容时显示；表格 / 分数 / 文字都算内容 */
+function syncAnsEmptyClass(){
+ var box=document.getElementById('m-answer-wysiwyg');if(!box)return;
+ var hasNode=box.querySelector('table,.ans-frac');
+ var txt=(box.textContent||'').replace(/\u200b/g,'').trim();
+ box.classList.toggle('empty',!hasNode&&!txt);
+}
 function refreshAnswerWYSIWYG(){
  var ta=document.getElementById('m-answer'),box=document.getElementById('m-answer-wysiwyg');if(!ta||!box)return;
- var raw=ta.value||'';box.innerHTML=ansHTML(raw);box.classList.toggle('empty',!raw);
+ var raw=ta.value||'';box.innerHTML=ansHTML(raw);syncAnsEmptyClass();
  Array.prototype.forEach.call(box.querySelectorAll('table'),function(tbl){tbl.title='点表格编辑行列与内容';tbl.style.cursor='pointer'});
  Array.prototype.forEach.call(box.querySelectorAll('.ans-frac'),function(fr){fr.title='点分数修改 / 剪切';fr.style.cursor='pointer'});
 }
@@ -144,7 +151,7 @@ function ansDOMToMarkup(root){
 }
 function syncAnswerFromWYSIWYG(){
  var ta=document.getElementById('m-answer'),box=document.getElementById('m-answer-wysiwyg');if(!ta||!box)return;
- ta.value=ansDOMToMarkup(box);
+ ta.value=ansDOMToMarkup(box);syncAnsEmptyClass();
 }
 /* 二级浮层：在错题编辑表单之上打开表格 / 分数编辑器，关闭后原表单内容不丢 */
 function openSubSheet(html){
@@ -4031,8 +4038,9 @@ function mistakeDetail(id){
    });
    h+='</div>';
   }
-  h+='<div class="grid2" style="margin-top:10px;gap:8px"><button class="btn primary" data-act="open-flash" data-id="'+m.id+'">去复盘这道题</button><button class="btn" data-act="edit-mistake" data-id="'+m.id+'">编辑</button></div>';
-  h+='<button class="btn wide" data-act="sheet-close" style="margin-top:8px;">关闭</button>';
+   h+='<div class="grid2" style="margin-top:10px;gap:8px"><button class="btn primary" data-act="open-flash" data-id="'+m.id+'">去复盘这道题</button><button class="btn" data-act="edit-mistake" data-id="'+m.id+'">编辑</button></div>';
+   h+='<button class="btn wide" data-act="open-mind" data-id="'+m.id+'" style="margin-top:8px;">📈 复盘历史</button>';
+   h+='<button class="btn wide" data-act="sheet-close" style="margin-top:8px;">关闭</button>';
   showSheet(h);loadStemImg(m,'md-stem');
  }
  var pq=m.imgId?idbGet(m.imgId).catch(function(){return null}):Promise.resolve(null);
@@ -5369,7 +5377,7 @@ else if(a==='new-mistake'){UI.newImg='';UI.newAimg='';UI.newStem='';UI.rmImg=fal
  else if(a==='note-filter'){UI.noteFilter=v;UI.wordGroup='全部组';UI.affairCat='全部';UI.affairWeek='全部周';renderNotes()}
  else if(a==='note-view'){UI.noteView=v;if(v==='mind'){UI.mindAutoFolded=false;UI.mindUserFold=false}renderNotes()}
  else if(a==='mind-node'){mindNodeSheet(id)}
- else if(a==='mind-open-mistake'){hideSheet();go('mistakes');setTimeout(function(){mindSheet(id)},50)}
+ else if(a==='mind-open-mistake'){mistakeDetail(id)}
  else if(a==='mm-fold'){var fk=el.getAttribute('data-k');UI.mindFold=UI.mindFold||{};UI.mindFold[fk]=!UI.mindFold[fk];UI.mindUserFold=true;renderNotes()}
  else if(a==='mm-fold-all'){UI.mindFold=UI.mindFold||{};noteTree(ST.notes).forEach(function(mo){UI.mindFold[mmFoldKey('mod',mo.name)]=true;mo.subs.forEach(function(sb){UI.mindFold[mmFoldKey('sub',mo.name+'/'+sb.name)]=true})});UI.mindUserFold=true;renderNotes()}
  else if(a==='mm-expand-all'){UI.mindFold={};UI.mindUserFold=true;renderNotes()}
@@ -5411,7 +5419,7 @@ else if(a==='new-mistake'){UI.newImg='';UI.newAimg='';UI.newStem='';UI.rmImg=fal
  else if(a==='note-from-mistake'){var nm=getMistake(id);noteForm(null,{type:'mistake',id:id,label:linkLabel({type:'mistake',id:id})})}
  else if(a==='note-from-rewatch'){var nc=ST.courses.find(function(x){return x.id===id}),nr=nc.reviews.find(function(x){return x.id===el.getAttribute('data-rid')});noteForm(null,{type:'course',id:id,lesson:nr.lesson,position:nr.position,label:linkLabel({type:'course',id:id,lesson:nr.lesson,position:nr.position})})}
  else if(a==='remove-note-link'){syncNoteDraft();UI.noteDraft.links.splice(parseInt(el.getAttribute('data-i'),10),1);renderNoteSheet()}
- else if(a==='preview-note-link'){syncNoteDraft();var pmid=document.getElementById('nt-mistake').value;if(!pmid){toast('请先选一道错题');return}var pm=getMistake(pmid);if(!pm)return;showSheet('<h2>错题题干与解析</h2><div class="tiny muted" style="margin-bottom:8px">'+esc((pm.sourceType||'')+' · '+(pm.module||'')+(pm.qNo?' · 第'+esc(pm.qNo)+'题':'')+' · '+(pm.sourceName||''))+'</div>'+stemBlockHTML(pm,'pv-stem')+'<div class="card tight"><div class="tiny muted" style="margin-bottom:5px">题目</div><div style="font-size:13px;line-height:1.6">'+esc(pm.content||'（没填文字题干，若挂了图片请到错题详情看）')+'</div></div><div class="card tight" style="margin-top:8px"><div class="tiny muted" style="margin-bottom:5px">答案 / 解析</div><div style="font-size:13px;line-height:1.6">'+esc(pm.answer||pm.reasonDetail||'（没填解析）')+'</div></div><button class="btn primary wide" data-act="back-note-sheet" style="margin-top:12px">返回关联</button>');loadStemImg(pm,'pv-stem')}
+ else if(a==='preview-note-link'){syncNoteDraft();var pmid=document.getElementById('nt-mistake').value;if(!pmid){toast('请先选一道错题');return}var pm=getMistake(pmid);if(!pm)return;showSheet('<h2>错题题干与解析</h2><div class="tiny muted" style="margin-bottom:8px">'+esc((pm.sourceType||'')+' · '+(pm.module||'')+(pm.qNo?' · 第'+esc(pm.qNo)+'题':'')+' · '+(pm.sourceName||''))+'</div>'+stemBlockHTML(pm,'pv-stem')+'<div class="card tight"><div class="tiny muted" style="margin-bottom:5px">题目</div>'+(pm.imgId?'<img id="pv-img" class="zoomimg" style="width:100%;max-height:300px;object-fit:contain;border-radius:10px;background:#F1EFE8;cursor:zoom-in" alt="题目图片（点开看大图）">':'')+'<div style="font-size:13px;line-height:1.6">'+esc(pm.content||(pm.imgId?'（题干是图片，看上图）':'（没填文字题干）'))+'</div></div><div class="card tight" style="margin-top:8px"><div class="tiny muted" style="margin-bottom:5px">答案 / 解析</div><div style="font-size:13px;line-height:1.6">'+ansHTML(pm.answer||pm.reasonDetail||'（没填解析）')+'</div>'+(pm.answerImgId?'<img id="pv-ansimg" class="zoomimg" style="width:100%;max-height:300px;object-fit:contain;border-radius:10px;background:#F1EFE8;margin-top:8px;cursor:zoom-in" alt="解析图（点开看大图）">':'')+'</div><button class="btn primary wide" data-act="back-note-sheet" style="margin-top:12px">返回关联</button>');loadStemImg(pm,'pv-stem');if(pm.imgId)idbGet(pm.imgId).then(function(v){var el=document.getElementById('pv-img');if(el&&v)el.src=v}).catch(function(){});if(pm.answerImgId)idbGet(pm.answerImgId).then(function(v){var el=document.getElementById('pv-ansimg');if(el&&v)el.src=v}).catch(function(){})}
  else if(a==='back-note-sheet'){renderNoteSheet()}
  else if(a==='add-note-link-mistake'){syncNoteDraft();var mid=document.getElementById('nt-mistake').value;if(!mid){toast('请先选一道错题');return}UI.noteDraft.links.push({type:'mistake',id:mid});renderNoteSheet()}
  else if(a==='add-note-link-course'){syncNoteDraft();var cid=document.getElementById('nt-course').value;if(!cid){toast('请先选一门课');return}UI.noteDraft.links.push({type:'course',id:cid,lesson:num(document.getElementById('nt-lesson').value)||1,position:document.getElementById('nt-position').value.trim()});renderNoteSheet()}
@@ -5432,7 +5440,7 @@ else if(a==='new-mistake'){UI.newImg='';UI.newAimg='';UI.newStem='';UI.rmImg=fal
  else if(a==='note-hide'){UI.noteRevealed=false;noteFlash(id)}
  else if(a==='rate-note'){rateNote(id,v)}
  else if(a==='note-skip'){UI.noteIdx++;var nqq=UI.noteList||[];if(UI.noteIdx>=nqq.length){hideSheet();toast('已跳过');go('work')}else noteFlash(nqq[UI.noteIdx].n.id)}
- else if(a==='open-link'){var ln=ST.notes.find(function(x){return x.id===id}).links[parseInt(el.getAttribute('data-i'),10)];if(ln.type==='mistake'){hideSheet();go('mistakes');setTimeout(function(){mindSheet(ln.id)},50)}else{hideSheet();go('work');setTimeout(function(){manageCourse(ln.id)},50)}}
+ else if(a==='open-link'){var ln=ST.notes.find(function(x){return x.id===id}).links[parseInt(el.getAttribute('data-i'),10)];if(ln.type==='mistake'){mistakeDetail(ln.id)}else{hideSheet();go('work');setTimeout(function(){manageCourse(ln.id)},50)}}
  else if(a==='save-target'){var n2=num(document.getElementById('set-target').value);if(n2!=null){ST.settings.target=n2;save();toast('目标已保存')}}
  else if(a==='copy-tool-url'){var ti=document.getElementById('tool-url');if(ti){try{ti.select();document.execCommand('copy');toast('地址已复制')}catch(e){toast('请长按地址手动复制')}}}
  else if(a==='export-library'){exportLibrary()}
