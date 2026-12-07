@@ -1256,8 +1256,41 @@ function doneKey(t){return ST.taskDone[t]||(ST.taskDone[t]={})}
 function partOf(t,k){var v=doneKey(t)[k];if(!v)return 0;if(v===true)return 100;if(typeof v==='number')return Math.max(0,Math.min(100,v));if(v.p!=null)return Math.max(0,Math.min(100,v.p));return 100}
 function doneScore(t,k){return partOf(t,k)/100}
 function isDone(t,k){return partOf(t,k)>=100}
-function toggleDone(t,k){var d=doneKey(t);if(d[k])delete d[k];else d[k]=true;save()}
-function setPart(t,k,p){var d=doneKey(t);if(p<=0)delete d[k];else if(p>=100)d[k]=true;else d[k]={p:Math.round(p)};save()}
+function toggleDone(t,k){var d=doneKey(t);if(d[k])delete d[k];else d[k]=true;syncRefDone(k,!!d[k]);save()}
+function setPart(t,k,p){var d=doneKey(t);if(p<=0)delete d[k];else if(p>=100)d[k]=true;else d[k]={p:Math.round(p)};syncRefDone(k,p>=100);save()}
+/* 今日任务 / 今日安排打勾 → 引用到的网课讲次、资料专题同步打卡；取消勾则还原本次自动改动。
+   只动「这次由打卡自动改的」那一项：用户之前手动打过勾的进度不会被取消任务时抹掉。 */
+function taskByDoneKey(k){
+ var key=String(k||'');if(key.indexOf('t')!==0)return null;
+ var id=key.slice(1);return (ST.tasks||[]).find(function(x){return String(x.id)===id})||null;
+}
+function syncRefDone(k,on){
+ var x=taskByDoneKey(k);if(!x||!x.ref)return '';
+ var r=x.ref,msg='';
+ if(r.type==='course'){
+  var c=(ST.courses||[]).find(function(y){return y.id===r.id});if(!c)return '';
+  var lesson=Math.max(1,num(r.lesson)||1);c.covered=c.covered||[];
+  var had=c.covered.indexOf(lesson)>=0;
+  if(on&&!had){
+   c.covered.push(lesson);c.covered.sort(function(a,b){return a-b});
+   x.autoRef={type:'course',lesson:lesson};msg='网课第 '+lesson+' 讲已同步打卡';
+  }else if(!on&&had&&x.autoRef&&x.autoRef.type==='course'&&x.autoRef.lesson===lesson){
+   c.covered=c.covered.filter(function(n){return n!==lesson});delete x.autoRef;msg='网课第 '+lesson+' 讲已取消打卡';
+  }
+ }else if(r.type==='material'){
+  var m=(ST.materials||[]).find(function(y){return y.id===r.id});if(!m)return '';
+  var tp=(m.topics||[]).find(function(y){return y.id===r.topicId});
+  if(!tp&&r.topicId)tp=(m.topics||[]).find(function(y){return y.name&&String(x.text||'').indexOf(y.name)>=0});
+  if(!tp)return '';
+  if(on&&tp.status!=='已搞定'){
+   x.autoRef={type:'material',topicId:tp.id,prev:tp.status||'未开始'};tp.status='已搞定';msg='资料「'+tp.name+'」已同步打卡';
+  }else if(!on&&tp.status==='已搞定'&&x.autoRef&&x.autoRef.type==='material'&&x.autoRef.topicId===tp.id){
+   tp.status=x.autoRef.prev||'未开始';delete x.autoRef;msg='资料「'+tp.name+'」已取消打卡';
+  }
+ }
+ if(msg)toast(msg);
+ return msg;
+}
 function rolloverTasks(){
  var t=today(),changed=false;
  (ST.tasks||[]).forEach(function(x){
