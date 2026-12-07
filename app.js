@@ -85,7 +85,8 @@ function mBindImageDrop(div){
  div.addEventListener('paste',function(e){
   var items=(e.clipboardData&&e.clipboardData.items)||[],files=[];
   for(var i=0;i<items.length;i++)if(items[i].kind==='file'&&/^image\//.test(items[i].type||'')){var f=items[i].getAsFile();if(f)files.push(f)}
-  if(files.length){e.preventDefault();mInsertImage(div,files[0])}
+  if(files.length){e.preventDefault();mInsertImage(div,files[0]);return}
+  setTimeout(function(){normalizeEditorImgs(div)},0);
  });
  div.addEventListener('dragover',function(e){e.preventDefault();div.classList.add('dragover')});
  div.addEventListener('dragleave',function(){div.classList.remove('dragover')});
@@ -95,8 +96,8 @@ function mBindImageDrop(div){
 function mPickImage(box){var inp=document.createElement('input');inp.type='file';inp.accept='image/*';inp.style.display='none';document.body.appendChild(inp);inp.onchange=function(){var f=inp.files[0];if(f)mInsertImage(box,f);setTimeout(function(){inp.remove()},0)};inp.click()}
 function mMakeTplEditor(div,markup){
  if(!div||div._tplEditor)return div;
- div._tplEditor=true;div.contentEditable='true';div.innerHTML=ansHTML(markup||'');fillInlineImgs(div);
- Object.defineProperty(div,'value',{configurable:true,get:function(){return ansDOMToMarkup(div)},set:function(v){div.innerHTML=ansHTML(v||'');fillInlineImgs(div)}});
+ div._tplEditor=true;div.contentEditable='true';div.innerHTML=ansHTML(markup||'');fillInlineImgs(div);normalizeEditorImgs(div);
+ Object.defineProperty(div,'value',{configurable:true,get:function(){return ansDOMToMarkup(div)},set:function(v){div.innerHTML=ansHTML(v||'');fillInlineImgs(div);normalizeEditorImgs(div)}});
  mBindImageDrop(div);return div;
 }
 function mTplMgrHTML(){
@@ -196,7 +197,8 @@ function bindAnsImageDrop(box){
  box.addEventListener('paste',function(e){
   var items=(e.clipboardData&&e.clipboardData.items)||[],files=[];
   for(var i=0;i<items.length;i++)if(items[i].kind==='file'&&/^image\//.test(items[i].type||'')){var f=items[i].getAsFile();if(f)files.push(f)}
-  if(files.length){e.preventDefault();ansInsertImages(files)}
+  if(files.length){e.preventDefault();ansInsertImages(files);return}
+  setTimeout(function(){if(normalizeEditorImgs(box))syncAnswerFromWYSIWYG()},0);
  });
  box.addEventListener('dragover',function(e){e.preventDefault();box.classList.add('dragover')});
  box.addEventListener('dragleave',function(){box.classList.remove('dragover')});
@@ -240,6 +242,7 @@ function refreshAnswerWYSIWYG(){
  var raw=ta.value||'';box.innerHTML=ansHTML(raw);syncAnsEmptyClass();
  Array.prototype.forEach.call(box.querySelectorAll('table'),function(tbl){tbl.title='点表格编辑行列与内容';tbl.style.cursor='pointer'});
  Array.prototype.forEach.call(box.querySelectorAll('.ans-frac'),function(fr){fr.title='点分数修改 / 剪切';fr.style.cursor='pointer'});
+ normalizeEditorImgs(box);
  Array.prototype.forEach.call(box.querySelectorAll('img.ans-inline-img'),function(img){img.title='点图看大图 · 选中后按 Delete 删除';img.style.cursor='pointer'});
  fillInlineImgs(box);
 }
@@ -285,8 +288,12 @@ function ansDOMToMarkup(root){
    var n=node.querySelector('.n'),d=node.querySelector('.d');
    out+='〔'+(n?n.textContent:'')+'/'+(d?d.textContent:'')+'〕';return;
   }
-  if(node.tagName==='IMG'&&node.classList&&node.classList.contains('ans-inline-img')){
-   var key=node.getAttribute('data-inline');if(key)out+=imToken(key,node.getAttribute('data-w')||'80%');return;
+  if(node.tagName==='IMG'){
+   var ww=node.getAttribute('data-w')||'80%';
+   if(node.classList&&node.classList.contains('ans-inline-img')){
+    var key=node.getAttribute('data-inline');if(key){out+=imToken(imKey(key),ww);return}
+   }
+   var isrc=node.getAttribute('src')||'';if(imgUsableSrc(isrc))out+='〔图D:'+isrc+'|'+ww+'〕';return;
   }
   if(node.tagName==='BR'){out+='\n';return}
   Array.prototype.forEach.call(node.childNodes,walk);
@@ -448,6 +455,23 @@ function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'
 function imKey(tok){return String(tok==null?'':tok).split('|')[0]}
 function imWidth(tok){var w=String(tok==null?'':tok).split('|')[1]||'';return /^\d{1,3}(\.\d+)?(px|%)$/.test(w)?w:'80%'}
 function imToken(key,w){return '〔图:'+key+(w?'|'+w:'')+'〕'}
+/* 整段图文粘贴进来的普通 <img> 也要保住：纳入图片体系，避免打字/保存时被丢掉 */
+function imgUsableSrc(src){return !!src&&src!=='undefined'&&src!=='null'&&/^(data:|blob:|https?:|\/|\.{1,2}\/)/i.test(src)}
+function normalizeEditorImgs(box){
+ var changed=false;
+ Array.prototype.forEach.call(box&&box.querySelectorAll?box.querySelectorAll('img'):[],function(img){
+  if(img.classList&&img.classList.contains('ans-inline-img')&&img.getAttribute('data-inline'))return;
+  var src=img.getAttribute('src')||'';if(!imgUsableSrc(src))return;
+  img.classList.add('ans-inline-img');
+  if(!img.getAttribute('data-w'))img.setAttribute('data-w','80%');
+  img.setAttribute('contenteditable','false');
+  if(!img.style.maxWidth)img.style.maxWidth='100%';
+  if(!img.style.width)img.style.width=img.getAttribute('data-w');
+  img.style.cursor='pointer';img.title='点图片改大小 / 删除';
+  changed=true;
+ });
+ return changed;
+}
 /* 点图片改宽度：浮层不打断当前编辑面板（模板管理 / 错题编辑都能用） */
 function openImgResize(img,after){
  if(!img)return;var old=document.getElementById('imgresizepop');if(old)old.remove();
