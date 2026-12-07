@@ -49,6 +49,67 @@ var FORMULA_SNIPPETS={
  gpos:'【图推·定位（刘一恒口诀）】\n元素相同 → 位置（平移/旋转/翻转）\n元素相似 → 样式（加减同异/黑白运算/遍历）\n元素不同 → 属性（对称/曲直/开闭）\n属性无果 → 数量（点/线/面/角/素）\n出现黑白块 → 先数个数：相等看位置/相邻比较/图形关系，不等看数量/部分数/黑白运算\n【本题特征】\n【定位考点】\n【规律】\n【答案】',
  grev:'【图推·考点框架（3+3）】\n位置：平移(方向/步数/轨迹)、旋转(角度/顺逆)、翻转、相邻比较、标记作用\n样式：黑白运算、加减同异(求同/求异/相加)、遍历\n属性：对称性(轴/中心/方向/数量)、曲直性、开闭性\n数量：面、笔画(奇点0或2一笔画)、点(交点/切点)、线(直/曲/平行)、元素(种类/个数/换算)、角(直角)\n图形间关系：相离/相交/包含/重合/公共边/距离\n其他：黑白块、汉字数字字母、复合、空间类\n【本题用的考点】\n【易错】'
 };
+/* ===== 常用模板自定义（手机版）：与电脑版分开存，避免同域名 localStorage 互相覆盖 ===== */
+var BUILTIN_TPL_NAMES={c:'C(n,m)',a:'A(n,m)',frac:'分数比例',prob:'概率模板',eng:'工程模板',eq:'方程模板',gpos:'图推·定位',grev:'图推·考点'};
+var M_TPL_KEY='tjfp_formula_tpls',M_TPL_HIDE_KEY='tjfp_formula_hidden',M_TPL_OVR_KEY='tjfp_formula_override',M_TPL_NAME_KEY='tjfp_formula_names';
+var M_TPLS=[],M_HIDDEN=[],M_OVR={},M_NAMES={};
+function mLoadTpls(){
+ try{M_TPLS=JSON.parse(localStorage.getItem(M_TPL_KEY)||'[]');if(!Array.isArray(M_TPLS))M_TPLS=[]}catch(e){M_TPLS=[]}
+ try{M_HIDDEN=JSON.parse(localStorage.getItem(M_TPL_HIDE_KEY)||'[]');if(!Array.isArray(M_HIDDEN))M_HIDDEN=[]}catch(e){M_HIDDEN=[]}
+ try{M_OVR=JSON.parse(localStorage.getItem(M_TPL_OVR_KEY)||'{}')||{}}catch(e){M_OVR={}}
+ try{M_NAMES=JSON.parse(localStorage.getItem(M_TPL_NAME_KEY)||'{}')||{}}catch(e){M_NAMES={}}
+}
+function mPersistTpls(){try{localStorage.setItem(M_TPL_KEY,JSON.stringify(M_TPLS));localStorage.setItem(M_TPL_HIDE_KEY,JSON.stringify(M_HIDDEN));localStorage.setItem(M_TPL_OVR_KEY,JSON.stringify(M_OVR));localStorage.setItem(M_TPL_NAME_KEY,JSON.stringify(M_NAMES))}catch(e){}}
+function mTplName(k){return M_NAMES[k]||BUILTIN_TPL_NAMES[k]||''}
+function mSnippet(k){if(Object.prototype.hasOwnProperty.call(M_OVR,k))return String(M_OVR[k]||'');if(Object.prototype.hasOwnProperty.call(FORMULA_SNIPPETS,k))return FORMULA_SNIPPETS[k];var t=M_TPLS.find(function(x){return x.id===k});return t?String(t.text||''):''}
+function openTplManager(){openSubSheet('<div id="mtplmgr"></div>');mRenderTplMgr()}
+function mTplMgrHTML(){
+ var built=Object.keys(BUILTIN_TPL_NAMES).map(function(k){
+  var hidden=M_HIDDEN.indexOf(k)>=0,edited=Object.prototype.hasOwnProperty.call(M_OVR,k)||!!M_NAMES[k];
+  return '<div class="card tight tplcard" data-kind="'+esc(k)+'"><div class="row" style="gap:6px;align-items:center"><input class="tpl-name" value="'+esc(mTplName(k))+'" placeholder="按钮名称" style="flex:1;min-width:0"><span class="tiny muted">'+(hidden?'已隐藏':'显示中')+(edited?' · 已改':'')+'</span></div><textarea class="tpl-text ta" rows="3" placeholder="点按钮时插入的内容">'+esc(mSnippet(k))+'</textarea><div class="row" style="gap:5px;flex-wrap:wrap"><button class="btn sm" data-tpl-act="save">保存</button><button class="btn sm" data-tpl-act="toggle">'+(hidden?'恢复显示':'隐藏按钮')+'</button>'+(edited?'<button class="btn sm" data-tpl-act="reset">恢复默认</button>':'')+'</div></div>';
+ }).join('');
+ var mine=M_TPLS.map(function(t){
+  return '<div class="card tight tplcard" data-kind="'+esc(t.id)+'"><div class="row" style="gap:6px;align-items:center"><input class="tpl-name" value="'+esc(t.name)+'" placeholder="按钮名称" style="flex:1;min-width:0"><span class="tiny muted">我的模板</span></div><textarea class="tpl-text ta" rows="3" placeholder="点按钮时插入的内容">'+esc(t.text||'')+'</textarea><div class="row" style="gap:5px;flex-wrap:wrap"><button class="btn sm" data-tpl-act="save">保存</button><button class="btn sm danger" data-tpl-act="del">删除</button></div></div>';
+ }).join('');
+ return '<h2>管理常用模板</h2><div class="note blue" style="margin-bottom:10px">改的是错题解析编辑区上面那排按钮。名称随便起，内容就是点按钮后插到光标处的文字（支持多行）。改完点「保存」或最下面「完成」，保存在这台手机上。</div>'
+  +'<div class="small" style="font-weight:600;margin:6px 0">内置模板（可改名、改内容、隐藏）</div>'+built
+  +'<div class="divider"></div><div class="small" style="font-weight:600;margin:6px 0">我添加的模板</div>'+(mine||'<div class="tiny muted" style="margin:6px 0">还没有自己的模板，在下面加一个。</div>')
+  +'<div class="divider"></div><div class="small" style="font-weight:600;margin:6px 0">＋ 添加新模板</div><div class="card tight"><input id="mtpl-new-name" placeholder="按钮名称，如：数量·容斥" style="margin-bottom:6px"><textarea id="mtpl-new-text" class="ta" rows="3" placeholder="插入的内容"></textarea><button class="btn primary wide" id="mtpl-new-add" style="margin-top:6px">添加模板</button></div>'
+  +'<button class="btn wide" id="mtpl-close" style="margin-top:12px">完成</button>';
+}
+function mSyncTplMgr(){
+ Array.prototype.forEach.call(document.querySelectorAll('#mtplmgr .tplcard'),function(card){
+  var k=card.getAttribute('data-kind'),name=((card.querySelector('.tpl-name')||{}).value||'').trim(),text=(card.querySelector('.tpl-text')||{}).value||'';
+  if(Object.prototype.hasOwnProperty.call(FORMULA_SNIPPETS,k)){M_NAMES[k]=name||BUILTIN_TPL_NAMES[k];M_OVR[k]=text}
+  else{var t=M_TPLS.find(function(x){return x.id===k});if(t){t.name=name||'未命名';t.text=text}}
+ });mPersistTpls();
+}
+function mBindTplMgr(){
+ var box=document.getElementById('mtplmgr');if(!box)return;
+ function rerender(){mSyncTplMgr();box.innerHTML=mTplMgrHTML();mBindTplMgr();mRefreshFormulaBar()}
+ Array.prototype.forEach.call(box.querySelectorAll('.tplcard'),function(card){var k=card.getAttribute('data-kind');Array.prototype.forEach.call(card.querySelectorAll('[data-tpl-act]'),function(btn){btn.onclick=function(){
+  var act=btn.getAttribute('data-tpl-act');
+  if(act==='save'){mSyncTplMgr();mRefreshFormulaBar();toast('模板已保存')}
+  else if(act==='toggle'){mSyncTplMgr();var i=M_HIDDEN.indexOf(k);if(i>=0)M_HIDDEN.splice(i,1);else M_HIDDEN.push(k);mPersistTpls();rerender()}
+  else if(act==='del'){M_TPLS=M_TPLS.filter(function(x){return x.id!==k});mPersistTpls();rerender()}
+  else if(act==='reset'){delete M_OVR[k];delete M_NAMES[k];var j=M_HIDDEN.indexOf(k);if(j>=0)M_HIDDEN.splice(j,1);mPersistTpls();rerender()}
+ }})});
+ var add=box.querySelector('#mtpl-new-add');if(add)add.onclick=function(){var name=(box.querySelector('#mtpl-new-name').value||'').trim(),text=box.querySelector('#mtpl-new-text').value||'';if(!name||!text)return toast('名称和插入内容都要填');if(name.length>18)return toast('名称太长，18 字以内');M_TPLS.push({id:'u-'+Date.now()+'-'+Math.floor(Math.random()*1000),name:name,text:text});mPersistTpls();rerender();toast('已添加「'+name+'」')};
+ var close=box.querySelector('#mtpl-close');if(close)close.onclick=function(){mSyncTplMgr();closeSubSheet();mRefreshFormulaBar()};
+}
+function mRenderTplMgr(){var box=document.getElementById('mtplmgr');if(!box)return;box.innerHTML=mTplMgrHTML();mBindTplMgr()}
+function mRefreshFormulaBar(){
+ var first=document.querySelector('#sheet [data-finsert]');if(!first||!first.parentNode)return;
+ var tmp=document.createElement('div');tmp.innerHTML=formulaBarHTML();var fresh=tmp.querySelector('.fbar-row');if(fresh)first.parentNode.outerHTML=fresh.outerHTML;
+ bindFormulaInserts();
+}
+mLoadTpls();
+function bindFormulaInserts(){
+ Array.prototype.forEach.call(document.querySelectorAll('#sheet [data-finsert]'),function(btn){
+  btn.addEventListener('mousedown',function(e){e.preventDefault();ansRememberCaret()});
+  btn.addEventListener('click',function(){insertFormulaToAnswer(btn.getAttribute('data-finsert'))});
+ });
+}
 /* 解析里的结构化表格：〔表〕{"r":2,"c":3,"h":1,"d":[...]}〔/表〕。
    一处数据既用于渲染（真 table）也用于回编辑（格子输入框），不再往解析里塞 Markdown 管道符。 */
 var ANS_TABLE_RE=/〔表〕(\{[\s\S]*?\})〔\/表〕/g;
@@ -114,8 +175,10 @@ function insertFormulaToAnswer(kind){
  if(kind==='image'){ansRememberCaret();var inp=document.getElementById('m-ans-file');if(inp)inp.click();return}
  if(kind==='table'){ansRememberCaret();openAnswerTableSheet(ta);return}
  if(kind==='fracnum'){ansRememberCaret();openFractionSheet(ta);return}
- var t=FORMULA_SNIPPETS[kind]||'',box=document.getElementById('m-answer-wysiwyg');
- if(box){ansInsertFragmentAtCaret('\u200b'+esc(t)+'\u200b',true);return}
+ if(kind==='tpl-manage'){openTplManager();return}
+ var t=mSnippet(kind);if(!t){toast('这个模板还没内容，点「⚙ 管理模板」填一下');return}
+ var box=document.getElementById('m-answer-wysiwyg');
+ if(box){ansInsertFragmentAtCaret('\u200b'+esc(t).replace(/\n/g,'<br>')+'\u200b',true);return}
  var s=ta.selectionStart==null?ta.value.length:ta.selectionStart,e=ta.selectionEnd==null?s:ta.selectionEnd;
  var before=ta.value.slice(0,s),after=ta.value.slice(e),sep=before&&!/\n$/.test(before)?'\n':'',tail=after&&!/\n$/.test(t)?'\n':'';
  ta.value=before+sep+t+tail+after;
@@ -213,7 +276,16 @@ function ansInsertAt(ta,text,start,end){
  var pos=(before+text).length;try{ta.setSelectionRange(pos,pos)}catch(e){}
  if(typeof refreshAnswerWYSIWYG==='function')refreshAnswerWYSIWYG();
 }
-function formulaBarHTML(){return '<div class="tiny muted" style="margin:7px 0 3px">插入图片 / 表格 / 分数 / 常用模板（点一下放到光标处）：</div><div class="row" style="flex-wrap:wrap;gap:5px;margin-top:5px">'+[['image','🖼 插入图片'],['table','▦ 插入表格'],['fracnum','½ 分数'],['c','C(n,m)'],['a','A(n,m)'],['frac','分数比例'],['prob','概率模板'],['eng','工程模板'],['eq','方程模板'],['gpos','图推·定位'],['grev','图推·考点']].map(function(x){var hot=x[0]==='image'||x[0]==='table'||x[0]==='fracnum';return '<button class="btn sm" type="button" data-finsert="'+x[0]+'" style="width:auto;flex:0 0 auto;margin-bottom:0'+(hot?';background:var(--tealbg);border-color:#B9E4D3;color:var(--teal);font-weight:600':'')+'">'+x[1]+'</button>'}).join('')+'</div>'}
+function formulaBarHTML(){
+ var fixed=[['image','🖼 插入图片'],['table','▦ 插入表格'],['fracnum','½ 分数']];
+ var built=Object.keys(BUILTIN_TPL_NAMES).filter(function(k){return M_HIDDEN.indexOf(k)<0}).map(function(k){return [k,mTplName(k)]});
+ var mine=M_TPLS.map(function(t){return [t.id,t.name]});
+ var list=fixed.concat(built,mine,[['tpl-manage','⚙ 管理模板']]);
+ return '<div class="tiny muted" style="margin:7px 0 3px">插入图片 / 表格 / 分数 / 常用模板（点一下放到光标处；「⚙ 管理模板」可自己增删改）：</div><div class="row fbar-row" style="flex-wrap:wrap;gap:5px;margin-top:5px">'+list.map(function(x){
+  var hot=x[0]==='image'||x[0]==='table'||x[0]==='fracnum',mg=x[0]==='tpl-manage';
+  return '<button class="btn sm" type="button" data-finsert="'+x[0]+'" style="width:auto;flex:0 0 auto;margin-bottom:0'+(hot?';background:var(--tealbg);border-color:#B9E4D3;color:var(--teal);font-weight:600':mg?';background:#F1EFFA;border-color:#D8CFF0;color:#6B55A8;font-weight:600':'')+'">'+esc(x[1])+'</button>';
+ }).join('')+'</div>'
+}
 var SOURCES=['国考','广东省考','陕西省考','模拟卷','其他'];
 /* 错题来源：固定四类（套卷/习题册/APP刷题/自由来），可增删改。老数据自动映射到这四类 */
 var DEFAULT_SRC_TYPES=['套卷','习题册','APP 刷题','自由来'];
@@ -3780,7 +3852,7 @@ function renderMe(){
 h+='<div class="card"><h2 style="margin-bottom:9px">数据管理 / 云备份</h2><div class="note blue" style="margin-bottom:10px">数据只存在这台手机的浏览器里。换手机或清理浏览器前，先备份。备份文件含错题图片和考场录音，可传到夸克网盘（只存你自己的网盘，不上传公开仓库）。</div><button class="qa" data-act="backup-sheet"><span class="ico" style="background:var(--tealbg);color:var(--teal)">云</span><span>备份到夸克网盘</span></button><div class="tiny muted" style="margin:-4px 0 9px 41px;">'+(lb?'上次备份 '+esc(lb.slice(0,16).replace('T',' ')):'还没备份过，建议现在做一次')+'</div><button class="qa" data-act="export"><span class="ico" style="background:var(--bluebg);color:var(--blue)">出</span><span>直接导出备份 JSON</span></button><button class="qa" data-act="import"><span class="ico" style="background:var(--purplebg);color:var(--purple)">入</span><span>从备份文件恢复</span></button><input type="file" id="import-file" accept="application/json" style="display:none"><button class="btn danger wide" data-act="clear-all">清空全部数据</button></div>';
  h+='<div class="card"><h2 style="margin-bottom:8px;">像 APP 一样全屏</h2><div class="note blue">用手机 Chrome 打开这个地址 → 右上角菜单 → 「添加到主屏幕」或「安装应用」，然后从桌面图标打开，就没有浏览器工具栏了。WorkBuddy 内置浏览器里点安装可能不生效。</div></div>';
 
-h+='<div class="card"><h2 style="margin-bottom:8px;">电脑端 PDF 框选工具</h2><div class="note blue" style="margin-bottom:10px">电脑上打开下面的地址，上传题目 PDF 和答案 PDF，用鼠标拖框选题目 → 导出框选包 JSON → 回到「错题本 → 导入框选包」传到手机。手机屏幕小，批量录题用电脑更省力。</div><div class="row"><input id="tool-url" readonly value="https://eiheiha.github.io/kaogong-workbench/pdf-tool.html" style="flex:1;font-size:12px" onclick="this.select()"><button class="btn primary" data-act="copy-tool-url">复制</button></div><button class="btn sm" data-act="export-library" style="margin-top:10px;">导出套卷 + 知识点给电脑</button><div class="tiny muted" style="margin-top:6px;">导出的 JSON 在电脑工具页顶部导入，来源名称就能下拉选已有套卷，错题也能关联已有知识点。</div></div>';
+h+='<div class="card"><h2 style="margin-bottom:8px;">电脑端 PDF 框选工具</h2><div class="note blue" style="margin-bottom:10px">电脑上打开下面的地址，上传题目 PDF 和答案 PDF，用鼠标拖框选题目 → 导出框选包 JSON → 回到「错题本 → 导入框选包」传到手机。手机屏幕小，批量录题用电脑更省力。</div><div class="row"><input id="tool-url" readonly value="https://eiheiha.github.io/kaogong-workbench/pdf-tool.html" style="flex:1;font-size:12px" onclick="this.select()"><button class="btn primary" data-act="copy-tool-url">复制</button></div><button class="btn sm" data-act="export-library" style="margin-top:10px;">导出套卷 + 知识点 + 资料/练习册给电脑</button><div class="tiny muted" style="margin-top:6px;">导出的 JSON 在电脑工具页顶部导入：套卷、资料库书名都能作为新题默认来源，知识点可关联错题，练习册专题正确率在电脑端也能查看。</div></div>';
 
  h+='<div class="card"><h2 style="margin-bottom:8px;">让 AI 帮我做词表 / 时政考点</h2><div class="note" style="margin-bottom:10px">这里存着两段提示词，复制给任意 AI 就能按统一格式生成词表或考点，回来一键导入。不用再翻文档、也不怕忘。</div><button class="btn primary wide" data-act="word-import-sheet">导入词表</button><button class="btn wide" data-act="affair-import-sheet" style="margin-top:8px;">导入时政 / 内置考点（8 条）</button><button class="btn wide" data-act="prompt-sheet" style="margin-top:8px;">打开提示词（可一键复制）</button></div>';
 
@@ -3870,7 +3942,12 @@ function backupSheet(){
 function cleanSourceName(s){var v=String(s||'').trim().replace(/\s+/g,' ');if(!v||v.length>40)return '';if(v.length>24&&/[，。；？！、：]/.test(v))return '';if(/^\d/.test(v)&&/[一二三四五六七八九十]、/.test(v))return '';return v}
 function exportLibrary(){var sources=[];function add(s){var v=cleanSourceName(s);if(v&&sources.indexOf(v)<0)sources.push(v)}
  (ST.papers||[]).forEach(function(p){add(p&&p.name)});(ST.mistakes||[]).forEach(function(m){add(m&&m.sourceName)});
- var notes=(ST.notes||[]).map(function(n){var o={};Object.keys(n||{}).forEach(function(k){if(['links','srs','rounds','id','createdAt'].indexOf(k)<0)o[k]=n[k]});o.term=n.term||'';return o}).filter(function(n){return n.term});var out={app:'kaogong-workbench',type:'library',version:3,createdAt:new Date().toISOString(),sources:sources,papers:(ST.papers||[]).map(function(p){return{id:p.id,name:p.name,date:p.date,source:p.source}}),notes:notes};var blob=new Blob([JSON.stringify(out)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='考公资料给电脑-'+today()+'.json';a.click();setTimeout(function(){URL.revokeObjectURL(a.href)},1000);toast('已导出 '+sources.length+' 个套卷/来源、'+notes.length+' 个知识点')}
+ (ST.materials||[]).forEach(function(m){add(m&&m.name)});
+ var notes=(ST.notes||[]).map(function(n){var o={};Object.keys(n||{}).forEach(function(k){if(['links','srs','rounds','id','createdAt'].indexOf(k)<0)o[k]=n[k]});o.term=n.term||'';return o}).filter(function(n){return n.term});
+ var materials=(ST.materials||[]).map(function(m){return{id:m.id,name:m.name,module:m.module||'',topics:(m.topics||[]).map(function(t){return{id:t.id,name:t.name,status:t.status||'',subKey:t.subKey||'',position:t.position||''}})}}).filter(function(m){return m.name});
+ var logs=(ST.practiceLogs||[]).map(function(x){return{id:x.id,materialId:x.materialId,topicId:x.topicId,materialName:x.materialName||'',topicName:x.topicName||'',module:x.module||'',subKey:x.subKey||'',total:num(x.total),correct:num(x.correct),tier:x.tier||'',planRate:x.planRate==null?null:num(x.planRate),note:x.note||'',date:x.date||'',createdAt:x.createdAt||Date.now()}}).filter(function(x){return x.total&&x.correct!=null});
+ var out={app:'kaogong-workbench',type:'library',version:4,createdAt:new Date().toISOString(),sources:sources,papers:(ST.papers||[]).map(function(p){return{id:p.id,name:p.name,date:p.date,source:p.source}}),notes:notes,materials:materials,practiceLogs:logs};
+ var blob=new Blob([JSON.stringify(out)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='考公资料给电脑-'+today()+'.json';a.click();setTimeout(function(){URL.revokeObjectURL(a.href)},1000);toast('已导出 '+sources.length+' 个来源、'+notes.length+' 个知识点、'+materials.length+' 本资料、'+logs.length+' 条练习册记录')}
 
 /* ============ 错题导出（Excel 分 Sheet + PDF 刷题/复盘版） ============ */
 function loadVendor(file,globalCheck){
@@ -4192,10 +4269,7 @@ function mistakeForm(m){
    if(tbl&&wysi.contains(tbl)){var ts=answerTableMarkers(document.getElementById('m-answer')),idx=[].indexOf.call(wysi.querySelectorAll('table'),tbl);if(ts[idx])openAnswerTableSheet(document.getElementById('m-answer'),idx)}
   });
  }
- Array.prototype.forEach.call(document.querySelectorAll('#sheet [data-finsert]'),function(btn){
-  btn.addEventListener('mousedown',function(e){e.preventDefault();ansRememberCaret()});
-  btn.addEventListener('click',function(){insertFormulaToAnswer(btn.getAttribute('data-finsert'))});
- });
+ bindFormulaInserts();
  document.getElementById('m-add-reason').addEventListener('click',function(){var used=UI.editReasons.map(function(r){return r.category}),c=CATS.find(function(x){return used.indexOf(x)<0})||CATS[0];UI.editReasons.push({category:c,reasonCode:defaultReasonFor(c),reasonDetail:'',fixMethod:defaultFixFor(c),concrete:''});renderReasonCards()});
  var typeSel=document.getElementById('m-type'),modSel=document.getElementById('m-module'),subSel=document.getElementById('m-sub');
  function refreshMods(){var names=moduleNames(document.getElementById('m-exam').value==='xingce');modSel.innerHTML=names.map(function(n){return '<option>'+n+'</option>'}).join('');refreshSubs()}

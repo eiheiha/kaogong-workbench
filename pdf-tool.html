@@ -188,11 +188,12 @@ button:disabled{opacity:.45;cursor:not-allowed}
 <div class="field"><label>清晰度</label><select id="quality"><option value="1">标准</option><option value="2" selected>高清</option><option value="3">超清</option></select></div>
 <div class="field"><label>起始题号</label><input id="startNo" type="number" value="1" onchange="applyStartNo(this.value)" title="改动后，未手动改过题号的错题会立即重排，不用刷新页面"></div>
 <div class="field"><label>首页页码（试卷第一页上印的页码）</label><div class="row" style="gap:5px"><input id="startPage" type="text" inputmode="numeric" placeholder="如 P27" onchange="pickStartPage(this.value)"><button class="sm" style="white-space:nowrap" onclick="anchorCurrentPage()" title="把左栏当前 PDF 页设为首页">设为首页</button></div></div>
-<div class="field"><label>手机资料（套卷 / 知识点）</label><input type="file" id="libfile" accept="application/json,.json"></div>
+<div class="field"><label>手机资料（套卷 / 知识点 / 资料库 / 练习册）</label><input type="file" id="libfile" accept="application/json,.json"></div>
 </div>
 <div id="startPageInfo" class="small muted" style="margin:-2px 0 6px">留空 = 来源位置按 PDF 文件页码显示。填试卷第一页上印的页码（不是 PDF 阅读器页码），再翻到那一页点「设为首页」。如果题目框比首页还早，系统会自动把首页锚点前移到最早题目框页，保证题目从你填的页码起算。</div>
 <div id="libstat" class="libstat" style="display:none"></div>
-<div id="libPick" class="libstat" style="display:none">新题默认来源：<select id="sourcePick" style="width:auto;min-width:240px;padding:3px 6px" onchange="pickSource(this.value)"></select><span class="small muted">（切换后新框的题自动用这个名字）</span></div>
+<div id="libPick" class="libstat" style="display:none">新题默认来源：<select id="sourcePick" style="width:auto;min-width:240px;padding:3px 6px" onchange="pickSource(this.value)"></select><span class="small muted">（切换后新框的题自动用这个名字）</span> <button class="sm" onclick="openSourceManager()">✎ 管理来源</button></div>
+<div id="libacts" style="margin-top:6px"><button class="sm" onclick="openLibraryView()">📚 查看资料 / 练习册</button></div>
 <div class="smartbar">
  <div class="row"><b>新题默认模块</b><select id="defaultModule" style="width:auto;min-width:140px" onchange="pickDefaultModule(this.value)"></select><span class="small muted">细分（可直接输入）</span><input id="defaultSubModule" data-subpick style="width:auto;min-width:150px" placeholder="如 图形推理 / 法律常识" onchange="pickDefaultSubModule(this.value)"><span class="small muted">像做套卷一样一个模块一个模块录，换模块时在这里改；已录的题单独改不受影响。细分空白处可直接打字，预设值只是建议</span><button class="sm" onclick="openRuleSheet()">⚙ 错因识别规则 <span id="ruleCount" class="muted">(0)</span></button></div>
  <div id="ruleHint" class="small muted" style="margin-top:6px"></div>
@@ -448,16 +449,18 @@ document.addEventListener('click',function(e){
  if(SUBPICK&&!SUBPICK.contains(e.target)&&(!e.target.classList||!e.target.classList.contains('subpick-btn')))closeSubPicker();
 });
 if(window.pdfjsLib)pdfjsLib.GlobalWorkerOptions.workerSrc='vendor/pdf.worker.min.js';
-var S={qDoc:null,aDoc:null,qPage:1,aPage:1,qBoxes:{},aBoxes:{},items:[],qCanvas:null,aCanvas:null,qCrops:{},aCrops:{},quality:2,append:null,activeItem:0,lastSourceName:'',renderTimer:null,sources:[],notes:[],papers:[],noteOpen:{},noteEdit:{},defaultSubModule:'',stemMode:false,stemBoxes:{},stemCrops:{},stemImg:'',stemLabel:''};
+var S={qDoc:null,aDoc:null,qPage:1,aPage:1,qBoxes:{},aBoxes:{},items:[],qCanvas:null,aCanvas:null,qCrops:{},aCrops:{},quality:2,append:null,activeItem:0,lastSourceName:'',renderTimer:null,sources:[],notes:[],papers:[],materials:[],practiceLogs:[],noteOpen:{},noteEdit:{},defaultSubModule:'',stemMode:false,stemBoxes:{},stemCrops:{},stemImg:'',stemLabel:''};
 try{S.lastSourceName=localStorage.getItem('kg-tool-source-name')||''}catch(err){}
 function cleanSourceName(s){var v=String(s||'').trim().replace(/\s+/g,' ');if(!v||v.length>40)return '';if(v.length>24&&/[，。；？！、：]/.test(v))return '';if(/^\d/.test(v)&&/[一二三四五六七八九十]、/.test(v))return '';return v}
-function persistLibrary(){try{localStorage.setItem('kg-tool-library',JSON.stringify({sources:S.sources,notes:S.notes,papers:S.papers}))}catch(err){}}
+function persistLibrary(){try{localStorage.setItem('kg-tool-library',JSON.stringify({sources:S.sources,notes:S.notes,papers:S.papers,materials:S.materials,practiceLogs:S.practiceLogs}))}catch(err){}}
 function shortLabel(s){return s.length>18?s.slice(0,18)+'…':s}
 try{
  var lib=JSON.parse(localStorage.getItem('kg-tool-library')||'null');
  if(lib&&lib.sources)S.sources=lib.sources.map(cleanSourceName).filter(function(s){return s});
  if(lib&&lib.notes)S.notes=lib.notes;
  if(lib&&lib.papers)S.papers=lib.papers.filter(function(p){return cleanSourceName(p.name)});
+ if(lib&&Array.isArray(lib.materials))S.materials=lib.materials.filter(function(m){return m&&m.name});
+ if(lib&&Array.isArray(lib.practiceLogs))S.practiceLogs=lib.practiceLogs;
  if(S.lastSourceName&&!cleanSourceName(S.lastSourceName))S.lastSourceName='';
 }catch(err){}
 var DEFAULT_RULES=[{id:'builtin-common',field:'module',value:'常识',category:CATS[0],reasonCode:'1.3',enabled:true,label:'模块 = 常识 → 常识背记不足'},{id:'builtin-graphic',field:'subModule',value:'图形推理',category:CATS[0],reasonCode:'1.4',enabled:true,label:'细分模块 = 图形推理 → 规律识别失败'},{id:'builtin-logicfill',field:'subModule',value:'逻辑填空',category:CATS[0],reasonCode:'1.3',enabled:true,label:'细分模块 = 逻辑填空 → 词语积累不足'}];
@@ -594,17 +597,70 @@ function renderLibraryUI(){
  if(pick){
   var cur=S.lastSourceName,has=cur&&S.sources.indexOf(cur)>=0;
   var opt=function(s){return '<option value="'+esc(s)+'" '+(s===cur?'selected':'')+' title="'+esc(s)+'">'+esc(shortLabel(s))+'</option>'};
-  var paperNames=S.papers.map(function(p){return p.name}),otherNames=S.sources.filter(function(s){return paperNames.indexOf(s)<0});
+  var paperNames=S.papers.map(function(p){return p.name}),matNames=(S.materials||[]).map(function(m){return m.name}),otherNames=S.sources.filter(function(s){return paperNames.indexOf(s)<0&&matNames.indexOf(s)<0});
   var html=cur&&!has?opt(cur):'';
   if(paperNames.length)html+='<optgroup label="套卷">'+paperNames.map(opt).join('')+'</optgroup>';
+  if(matNames.length)html+='<optgroup label="资料库">'+matNames.map(opt).join('')+'</optgroup>';
   if(otherNames.length)html+='<optgroup label="其他来源">'+otherNames.map(opt).join('')+'</optgroup>';
   pick.innerHTML=html||'<option value="">（未载入套卷）</option>';
   $('libPick').style.display=(S.sources.length||cur)?'block':'none';
  }
- var st=$('libstat');st.style.display=(S.sources.length||S.notes.length)?'block':'none';
- st.textContent='已载入 '+S.sources.length+' 个套卷 / 来源、'+S.notes.length+' 个知识点（来源名称可直接下拉选）';
+ var st=$('libstat');st.style.display=(S.sources.length||S.notes.length||(S.materials||[]).length)?'block':'none';
+ st.textContent='已载入 '+S.sources.length+' 个来源（套卷 / 资料库）、'+S.notes.length+' 个知识点、'+(S.materials||[]).length+' 本资料、'+(S.practiceLogs||[]).length+' 条练习册记录（「✎ 管理来源」可增删改）';
  Array.prototype.forEach.call(document.querySelectorAll('#items select[data-f="addNote"]'),function(el){el.innerHTML=noteOptions()});
  var dl=$('noteList');if(dl)dl.innerHTML=S.notes.map(function(n){var term=typeof n==='string'?n:n.term,mod=typeof n==='string'?'':(n.module||''),pv=typeof n==='string'?'':String(n.meaning||n.summary||'');return '<option value="'+esc(term)+'">'+esc(mod+(pv?' · '+pv.slice(0,26):''))+'</option>'}).join('');
+}
+function sourceTypeOf(name){if((S.papers||[]).some(function(p){return p.name===name}))return '套卷';if((S.materials||[]).some(function(m){return m.name===name}))return '资料库';return '自定义'}
+function renameSource(oldName,newName){
+ newName=cleanSourceName(newName);if(!newName||oldName===newName)return false;
+ var i=S.sources.indexOf(oldName);if(i>=0)S.sources[i]=newName;else if(S.sources.indexOf(newName)<0)S.sources.push(newName);
+ (S.papers||[]).forEach(function(p){if(p.name===oldName)p.name=newName});
+ (S.materials||[]).forEach(function(m){if(m.name===oldName)m.name=newName});
+ (S.practiceLogs||[]).forEach(function(l){if(l.materialName===oldName)l.materialName=newName});
+ (S.items||[]).forEach(function(it){if(it.sourceName===oldName)it.sourceName=newName});
+ if(S.lastSourceName===oldName)S.lastSourceName=newName;
+ persistLibrary();renderItems();renderLibraryUI();return true;
+}
+function openSourceManager(){openSubSheet('<div id="srcmgr"></div>');srcMgrRender()}
+function srcMgrHTML(){
+ var rows=S.sources.map(function(name,i){
+  return '<div class="card tight srcrow" data-i="'+i+'"><div class="row" style="gap:6px;align-items:center"><input class="src-name" value="'+esc(name)+'" style="flex:1;min-width:0"><span class="tiny muted">'+sourceTypeOf(name)+'</span></div><div class="row" style="gap:5px;flex-wrap:wrap"><button class="btn sm" data-src-act="save">保存改名</button><button class="btn sm danger" data-src-act="del">从下拉移除</button></div></div>';
+ }).join('');
+ return '<h2>管理新题默认来源</h2><div class="tiny muted" style="margin:-6px 0 10px">套卷、资料库书名和自定义来源都在这里。改名会同步已框题目、资料/练习册；「从下拉移除」只移出选择列表，已录错题和资料数据保留。</div>'
+  +(rows||'<div class="tiny muted" style="margin:8px 0">还没有来源，在下面加一个。</div>')
+  +'<div class="divider"></div><div class="small" style="font-weight:600;margin:6px 0">＋ 添加来源</div><div class="card tight"><input id="src-new-name" placeholder="来源名称，如：2026 国考行测" style="margin-bottom:6px"><button class="btn primary wide" id="src-new-add">添加</button></div><button class="btn wide" id="src-close" style="margin-top:12px">完成</button>';
+}
+function srcMgrRender(){
+ var box=document.getElementById('srcmgr');if(!box)return;box.innerHTML=srcMgrHTML();
+ function rerender(){srcMgrRender();renderLibraryUI()}
+ Array.prototype.forEach.call(box.querySelectorAll('.srcrow'),function(row){var i=parseInt(row.getAttribute('data-i'),10),old=S.sources[i];Array.prototype.forEach.call(row.querySelectorAll('[data-src-act]'),function(btn){btn.onclick=function(){
+  var act=btn.getAttribute('data-src-act'),val=(row.querySelector('.src-name').value||'').trim();
+  if(act==='save'){if(renameSource(old,val)){pdfToast('已改名');rerender()}else pdfToast('名称无效或没变')}
+  else if(act==='del'){S.sources.splice(i,1);if(S.lastSourceName===old)S.lastSourceName='';persistLibrary();rerender();pdfToast('已从下拉移除')}
+ }})});
+ var add=box.querySelector('#src-new-add');if(add)add.onclick=function(){var v=(box.querySelector('#src-new-name').value||'').trim(),c=cleanSourceName(v);if(!c)return pdfToast('来源名称无效');if(S.sources.indexOf(c)>=0)return pdfToast('已经有这个来源了');S.sources.push(c);persistLibrary();rerender();pdfToast('已添加「'+c+'」')};
+ var close=box.querySelector('#src-close');if(close)close.onclick=function(){closeSubSheet();renderLibraryUI()};
+}
+function openLibraryView(){
+ var mats=S.materials||[],logs=S.practiceLogs||[];
+ var h='<h2>资料 / 练习册（手机导入）</h2><div class="tiny muted" style="margin:-6px 0 10px">来自手机「导出套卷 + 知识点 + 资料/练习册给电脑」。这里只读展示，改正确率请回手机记卷。</div>';
+ if(!mats.length)h+='<div class="note blue">还没导入资料库。先在手机上导出资料包，再在顶部「手机资料」处导入。</div>';
+ mats.forEach(function(m){
+  h+='<div class="card tight" style="margin-bottom:8px"><div class="small" style="font-weight:600">'+esc(m.name)+(m.module?' · '+esc(m.module):'')+'</div>';
+  (m.topics||[]).forEach(function(t){
+   var ls=logs.filter(function(l){return l.materialId===m.id&&l.topicId===t.id}).slice().sort(function(a,b){return (a.date||'')<(b.date||'')?1:-1});
+   h+='<div style="padding:6px 0;border-top:.5px solid #EFEFE9"><div class="small">'+esc(t.name)+(ls.length?' <span class="tiny muted">'+ls.length+' 次</span>':'')+'</div>';
+   ls.slice(0,8).forEach(function(l){var c=num(l.correct),tt=num(l.total),r=(c!=null&&tt)?Math.round(c/tt*100):null;h+='<div class="tiny muted" style="padding:2px 0">'+esc(l.date||'')+' · '+esc(String(c))+'/'+esc(String(tt))+(r!=null?' = <b style="color:#0F6E56">'+r+'%</b>':'')+(l.planRate!=null?' · 计划 '+Math.round(num(l.planRate)*100)+'%':'')+(l.note?' · '+esc(l.note):'')+'</div>'});
+   if(ls.length>8)h+='<div class="tiny muted">…另有 '+(ls.length-8)+' 次记录</div>';
+   h+='</div>';
+  });
+  h+='</div>';
+ });
+ var known={};mats.forEach(function(m){known[m.id]=1});
+ var orphan=logs.filter(function(l){return !known[l.materialId]});
+ if(orphan.length)h+='<div class="card tight"><div class="small" style="font-weight:600">其他练习册记录</div>'+orphan.slice().reverse().slice(0,20).map(function(l){var c=num(l.correct),tt=num(l.total),r=(c!=null&&tt)?Math.round(c/tt*100):null;return '<div class="tiny muted" style="padding:3px 0">'+esc(l.materialName||'未命名资料')+' · '+esc(l.topicName||'')+' · '+esc(l.date||'')+' · '+esc(String(c))+'/'+esc(String(tt))+(r!=null?' = '+r+'%':'')+'</div>'}).join('')+'</div>';
+ h+='<button class="btn wide" id="libview-close" style="margin-top:12px">关闭</button>';
+ var s=openSubSheet(h);s.querySelector('#libview-close').onclick=closeSubSheet;
 }
 function pickSource(v){rememberSource(v);renderLibraryUI()}
 document.getElementById('libfile').addEventListener('change',function(e){
@@ -612,14 +668,17 @@ document.getElementById('libfile').addEventListener('change',function(e){
  r.onload=function(){
   var d;try{d=JSON.parse(r.result)}catch(err){alert('资料文件解析失败');return}
   if(!d||d.type!=='library'){alert('这不是「套卷+知识点」导出文件');return}
-  var names=[];
-  (d.papers||[]).forEach(function(p){if(p&&p.name&&names.indexOf(p.name)<0)names.push(p.name)});
-  (d.sources||[]).forEach(function(s){var c=cleanSourceName(s);if(c&&names.indexOf(c)<0)names.push(c)});
+  var names=[];function addName(v){var c=cleanSourceName(v);if(c&&names.indexOf(c)<0)names.push(c)}
+  (d.papers||[]).forEach(function(p){addName(p&&p.name)});
+  (d.sources||[]).forEach(function(s){addName(s)});
+  (d.materials||[]).forEach(function(m){addName(m&&m.name)});
   S.papers=(d.papers||[]).map(function(p){return{id:p.id||'',name:cleanSourceName(p.name),date:p.date||''}}).filter(function(p){return p.name});
+  S.materials=(d.materials||[]).map(function(m){return{id:String(m.id||''),name:String(m.name||''),module:String(m.module||''),topics:(m.topics||[]).map(function(t){return{id:String(t.id||''),name:String(t.name||''),status:String(t.status||''),subKey:String(t.subKey||''),position:String(t.position||'')}}).filter(function(t){return t.name})}}).filter(function(m){return m.name});
+  S.practiceLogs=Array.isArray(d.practiceLogs)?d.practiceLogs:[];
   S.sources=names;S.notes=(d.notes||[]).map(function(n){return typeof n==='string'?{term:n,module:''}:Object.assign({},n,{term:String(n.term||''),module:String(n.module||'')})}).filter(function(n){return n.term});S.noteOpen={};S.noteEdit={};
   persistLibrary();
   if(S.papers.length)rememberSource(S.papers[S.papers.length-1].name);
-  renderLibraryUI();alert('已载入 '+S.sources.length+' 个套卷 / 来源、'+S.notes.length+' 个知识点\n新题默认来源：'+(S.lastSourceName||'未设置'));
+  renderLibraryUI();alert('已载入 '+S.sources.length+' 个来源、'+S.notes.length+' 个知识点、'+S.materials.length+' 本资料、'+S.practiceLogs.length+' 条练习册记录\n新题默认来源：'+(S.lastSourceName||'未设置'));
  };
  r.readAsText(f);
 });
