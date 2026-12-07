@@ -31,6 +31,45 @@ textarea{resize:vertical;min-height:62px;line-height:1.5}input:focus,select:focu
 .ans-rich table{border-collapse:collapse;width:100%;margin:7px 0;font-size:12px;background:#fff}
 .ans-rich table td,.ans-rich table th{border:.5px solid var(--line);padding:5px 8px;text-align:left;vertical-align:top}
 .ans-rich table th{background:var(--tealbg);color:var(--teal);font-weight:600}
+.ans-rich table.has-head thead th{background:var(--tealbg);color:var(--teal)}
+/* MarginNote 式脑图：大纲 / 脑图 / 复习 */
+.mm-toolbar{display:flex;align-items:center;gap:7px;margin-bottom:10px}.mm-toolbar .seg{flex:1}
+.mm-outline{font-size:12px;line-height:2.05}
+.mm-l0{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:700;padding:5px 0;border-bottom:.5px solid var(--line);margin-bottom:3px}
+.mm-l1{display:flex;align-items:center;gap:7px;padding-left:16px;color:var(--muted2);font-weight:600}
+.mm-node{display:flex;align-items:center;gap:7px;width:100%;text-align:left;border:0;background:transparent;border-radius:8px;padding:4px 8px;margin:1px 0;font-size:12px;color:var(--muted2);font-family:inherit;cursor:pointer}
+.mm-node:hover,.mm-node:active{background:var(--tealbg)}
+.mm-l1+.mm-node,.mm-l0+.mm-node{margin-left:30px}
+.mm-node .grow{flex:1;min-width:0}
+.mm-dot{width:8px;height:8px;border-radius:50%;flex:none;background:#C9C9C0}
+.mm-dot.red{background:var(--red)}.mm-dot.amber{background:var(--amber)}.mm-dot.green{background:var(--teal)}.mm-dot.gray{background:#C9C9C0}
+.mm-lk{font-size:10px;color:var(--purple);background:var(--purplebg);border-radius:8px;padding:0 6px}
+.mm-map{background:var(--card);border:.5px solid var(--line);border-radius:var(--r);padding:13px;overflow-x:auto}
+.mm-root{display:inline-block;background:var(--teal);color:#fff;font-size:12px;font-weight:700;border-radius:10px;padding:6px 13px;margin-bottom:10px}
+.mm-branch{position:relative;margin-left:10px;padding:8px 0 8px 18px;border-left:1.5px solid #DDDCD4}
+.mm-branch:before{content:"";position:absolute;left:-1px;top:25px;width:18px;border-top:1.5px solid #DDDCD4}
+.mm-mod{display:inline-flex;align-items:center;background:var(--bluebg);color:var(--blue);border:.5px solid #C7DDF2;border-radius:9px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit}
+.mm-mod.on{background:var(--amberbg);color:var(--amber);border-color:#EAD5AC}
+.mm-sub{font-size:11px;color:var(--muted);margin:8px 0 3px 6px}
+.mm-card{position:relative;display:block;width:100%;text-align:left;border:.5px solid var(--line);border-radius:10px;background:#fff;padding:8px 10px;margin:6px 0 6px 12px;font-size:12px;color:var(--text);font-family:inherit;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.03)}
+.mm-card:before{content:"";position:absolute;left:-12px;top:18px;width:12px;border-top:1.5px solid #DDDCD4}
+.mm-card .mm-dot{display:inline-block;margin-right:5px;vertical-align:middle}
+.mm-card b{font-weight:600}
+.mm-cf{display:block;font-size:10.5px;color:var(--muted2);line-height:1.5;margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mm-card .mm-lk{display:inline-block;margin-top:5px}
+/* WPS 式插入表格：网格选行列 + 逐格编辑 */
+.submask{position:fixed;inset:0;background:rgba(0,0,0,.32);z-index:60;display:none}.submask.on{display:block}
+.subsheet{position:fixed;left:0;bottom:0;width:100%;max-width:none;background:#fff;border-radius:18px 18px 0 0;padding:18px 16px calc(20px + env(safe-area-inset-bottom));z-index:61;display:none;max-height:90vh;overflow:auto;transform:none}
+.subsheet.on{display:block}.subsheet .btn{width:100%;margin-bottom:8px}.subsheet .btn.sm{width:auto;flex:none;margin-bottom:0}
+@media (min-width:1024px){.subsheet{left:50%;transform:translateX(-50%);max-width:480px}}
+.tblpick{display:grid;grid-template-columns:repeat(10,1fr);gap:4px;background:#fff;border:.5px solid var(--line);border-radius:12px;padding:9px;margin:8px 0}
+.tblpick i{display:block;aspect-ratio:1;border:.5px solid #DCDCD4;border-radius:3px;background:#fff;cursor:pointer}
+.tblpick i.on{background:var(--tealbg);border-color:var(--teal)}
+.tblwrap{overflow-x:auto;border:.5px solid var(--line);border-radius:10px;padding:8px}
+.tbledit{border-collapse:collapse;width:100%;font-size:12px}
+.tbledit td{border:.5px solid var(--line);padding:2px;min-width:66px}
+.tbledit td.sel{background:var(--tealbg);outline:1px solid var(--teal)}
+.tbledit textarea{font-size:12px;min-height:44px;padding:5px;border:0;background:transparent;resize:vertical}
 .ans-frac{display:inline-flex;flex-direction:column;align-items:center;vertical-align:middle;line-height:1.05;margin:0 2px}
 .ans-frac .n{padding:0 3px;border-bottom:1px solid currentColor}
 .ans-frac .d{padding:0 3px}
