@@ -418,9 +418,10 @@ function buildPlanPrompt(){
  var t=today(),target=(ST.studyPlan&&ST.studyPlan.target)||addDays(t,60);
  var lines=[];
  lines.push('你是一位公考备考规划师。请根据下面我的真实情况，制定从 '+t+' 到 '+target+' 的每日备考计划。');
- lines.push('要求：①尊重我列出的固定时段（那些时间不排学习）和固定背诵时段（那些时段固定用来背诵、到点会推送给我，同样别排其它学习），并且严格按每个方案标注的生效周几来避让——比如某方案只在每周六、周日生效，那工作日就照常排、只有周末才避开它；②结合我的网课进度、资料库专题、错题、知识点、背诵清单来排，而不是写通用套话；③内容具体到"做哪一讲/哪一章/哪类题/复盘哪道题"，不要"等/…"这类省略；④一周7天内容要错开、有专项侧重，不要7天重复；⑤输出 JSON。');
+ lines.push('要求：①尊重我列出的固定时段（那些时间不排学习）和固定背诵时段（那些时段固定用来背诵、到点会推送给我，同样别排其它学习），并且严格按每个方案标注的生效周几来避让——比如某方案只在每周六、周日生效，那工作日就照常排、只有周末才避开它；②结合我的网课进度、资料库专题、错题、知识点、背诵清单来排，而不是写通用套话；③内容具体到"做哪一讲/哪一章/哪类题/复盘哪道题"，不要"等/…"这类省略；④一周7天内容要错开、有专项侧重，不要7天重复；⑤每条任务都必须给 start 和 end（24 小时制 HH:MM），end 减 start 等于 est 分钟；⑥ start/end 只能落在当天没被固定时段和固定背诵时段占用的空档里（按周几判断哪些方案生效），同一天任务时间不要重叠，依次往后排；⑦当天空档不够就少排几条，不要硬塞、不要排进固定时段；⑧输出 JSON。');
  lines.push('JSON 格式（只输出 JSON，不要解释）：');
- lines.push('{"type":"kaogong-plan","version":1,"days":[{"date":"YYYY-MM-DD","tasks":[{"text":"具体任务","est":分钟,"slot":"上午/下午/晚上","ref":{"type":"course","id":"照抄下面 c1 后的 id= 原文","lesson":6}}]}]}');
+ lines.push('{"type":"kaogong-plan","version":1,"days":[{"date":"YYYY-MM-DD","tasks":[{"text":"具体任务","est":分钟,"start":"HH:MM","end":"HH:MM","slot":"上午/下午/晚上","ref":{"type":"course","id":"照抄下面 c1 后的 id= 原文","lesson":6}}]}]}');
+ lines.push('时间示例：某天 09:00-11:30 空着、12:00-13:00 吃饭，排一条 90 分钟任务就写 start="09:00",end="10:30"，下一条接着 start="10:30"，不能写 start="12:00"。导入后任务会严格排在你写的时间段里，系统只负责避开固定时段。');
  lines.push('ref 是可选的"身份证"：只要任务是在学我某门网课的某一讲、或练我资料库的某个专题，就务必带上。网课写 {"type":"course","id":"下面 [cN] 后 id= 那一串","lesson":讲次数字}；资料写 {"type":"material","id":"下面 [mN] 后 id= 那一串","topicId":"下面专题 tN 后 id= 那一串"}。id 必须照抄原文，不要自己编、也不要只写 c1/m1/t1。刷题、模考、背诵这类没有对应课程/资料的任务不要带 ref。带上 ref 后，我改课程名、加新讲次或新专题时，计划文案会自动跟着更新，不用重排整份计划。');
  lines.push('');
  lines.push('=== 我的固定时段（这些时间不排学习；按方案+周几区分）===');
@@ -537,6 +538,11 @@ function taskText(x){
  }
  return s;
 }
+/* AI 给的具体时间段：HH:MM → 当天分钟数；格式不对就当没写，交给通用排程兜底 */
+function planTimeMin(s){
+ var m=String(s||'').match(/^(\d{1,2}):(\d{2})$/);if(!m)return null;
+ var h=num(m[1]),mi=num(m[2]);return (h<=23&&mi<=59)?h*60+mi:null;
+}
 function parseAIPlan(text){
  var t=stripFence(text),o=null;
  try{o=JSON.parse(t)}catch(e){return {error:'JSON 解析失败，请确认 AI 输出的是完整 JSON'}}
@@ -548,7 +554,10 @@ function parseAIPlan(text){
    var text=String(x.text||'').trim(),ref=normAIRef(x.ref);
    if(!ref)ref=guessRefByText(text);                       // AI 没给 / 给错，也按文案反查补上
    else if(ref.type==='material'&&!ref.topicId){var g=guessRefByText(text);if(g&&g.type==='material')ref.topicId=g.topicId}
-   return {text:text,est:Math.max(5,num(x.est)||20),slot:String(x.slot||''),ref:ref};
+   var task={text:text,est:Math.max(5,num(x.est)||20),slot:String(x.slot||''),ref:ref};
+   var st=planTimeMin(x.start),en=planTimeMin(x.end);
+   if(st!=null){task.timeStart=st;if(en!=null&&en>st)task.timeEnd=en}
+   return task;
   }).filter(function(x){return x.text});
   if(tasks.length)days.push({date:date,tasks:tasks.slice(0,20)});
  });
@@ -579,6 +588,8 @@ function importAIPlan(days,mode){
    }
    if(mode==='refs'){skipped++;return}                      // 只补引用：不新增、不清空
    var o={id:uid(),date:day.date,text:t.text,est:t.est,done:false,createdAt:Date.now(),source:'AI计划',planId:planId,slot:t.slot};
+   if(t.timeStart!=null)o.timeStart=t.timeStart;
+   if(t.timeEnd!=null)o.timeEnd=t.timeEnd;
    if(ref)o.ref=ref;
    ST.tasks.push(o);added++;
    byKey[k]=o;byText[String(t.text||'').replace(/\s+/g,'').trim()]=o;
@@ -587,7 +598,7 @@ function importAIPlan(days,mode){
  save();return {added:added,skipped:skipped,linked:linked,planned:planned,planId:planId};
 }
 function aiPlanSheet(){
- var h='<h2>导入 AI 备考计划</h2><div class="note blue" style="margin-bottom:10px;">①点"复制提示词"，把你的真实进度一起发给任意 AI（<b>固定时段已按各方案连周几一起列全</b>，AI 会按当天是周几来避让；课程/资料带身份证，AI 会在任务里带上引用）；②把 AI 输出的 JSON 粘回来导入。导入的任务会按日期出现在"今日安排/今日任务"，照常打卡、修改比例。</div>';
+ var h='<h2>导入 AI 备考计划</h2><div class="note blue" style="margin-bottom:10px;">①点"复制提示词"，把你的真实进度一起发给任意 AI（<b>固定时段已按各方案连周几一起列全</b>，AI 会按当天是周几来避让；课程/资料带身份证，AI 会在任务里带上引用）；②把 AI 输出的 JSON 粘回来导入。AI 会给每条任务写具体起止时间，导入后严格排在你写的时间段里（只避开固定时段）；任务按日期出现在"今日安排/今日任务"，照常打卡、修改比例。</div>';
  h+=promptSummary();
  h+='<button class="btn primary wide" data-act="copy-prompt" data-v="plan" style="margin-bottom:8px">复制 AI 提示词（含我的全部进度）</button>';
  h+='<div class="field" style="margin-top:10px"><label>粘贴 AI 输出的 JSON</label><textarea id="ai-plan-json" style="min-height:150px;font-size:12px" placeholder=\'{"type":"kaogong-plan","version":1,"days":[...]}\'></textarea></div>';
@@ -1608,7 +1619,9 @@ function batchCleanSheet(){
  UI.cleanSel=UI.cleanSel||{};
  var groups=taskGroupedBySource(),selN=Object.keys(UI.cleanSel).filter(function(k){return UI.cleanSel[k]}).length;
  var h='<h2>批量清理任务</h2><div class="note" style="margin-bottom:10px;">任务按<b>来源</b>分类。勾选后可一次删除，也可整组删除；「保留」可只删选中的、留下没勾的。删除不可恢复，打卡记录会一起移除。</div>';
- h+='<div class="row" style="gap:6px;margin-bottom:10px"><button class="btn sm" data-act="clean-sel-all">全选</button><button class="btn sm" data-act="clean-sel-none">清空选择</button><span class="grow tiny muted" style="text-align:right">已选 '+selN+' 条 · 共 '+ST.tasks.length+' 条</span></div>';
+ /* 工具栏吸顶：几百条任务滚到哪儿都能直接全选/删除，不用再滑回底部 */
+ h+='<div class="row cleanbar" style="gap:6px;margin-bottom:8px"><button class="btn sm" data-act="clean-sel-all">全选</button><button class="btn sm" data-act="clean-sel-none">清空选择</button><button class="btn sm danger" data-act="clean-apply" style="margin-left:auto">删除选中的 '+selN+' 条</button></div>';
+ h+='<div class="tiny muted" style="text-align:right;margin-bottom:10px">已选 '+selN+' 条 · 共 '+ST.tasks.length+' 条</div>';
  if(!groups.length)h+='<div class="empty">当前没有任务</div>';
  groups.forEach(function(g){
   var gSel=g.list.filter(function(x){return UI.cleanSel[x.id]}).length;
@@ -1793,7 +1806,11 @@ function collectTasks(){
  noteQueue().list.forEach(function(x){recite.push({key:'n'+x.n.id,label:x.n.term+' · 知识点',est:nMins,source:'知识点',module:x.n.module||'未分模块',date:x.date,score:x.score})});
  interleaveByModule(recite,function(x){return x.module}).forEach(function(x){push(x.key,x.label,x.est,x.source)});
  ST.habits.filter(function(h){return habitDueOn(h,t)}).forEach(function(x){push('h'+x.id,x.text,10,'固定习惯')});
- ST.tasks.filter(function(x){return x.date===t&&!x.noSchedule}).forEach(function(x){push('t'+x.id,cleanTaskText(taskText(x)),x.est||15,x.source||'临时清单')});
+ ST.tasks.filter(function(x){return x.date===t&&!x.noSchedule}).forEach(function(x){
+  push('t'+x.id,cleanTaskText(taskText(x)),x.est||15,x.source||'临时清单');
+  var added=tasks[tasks.length-1];
+  if(added&&added.key==='t'+x.id&&x.timeStart!=null)added.timeStart=x.timeStart;
+ });
  ST.materials.forEach(function(m){var tp=(m.topics||[]).find(function(x){return x.status==='在看'});if(!tp)return;if(ST.tasks.some(function(x){return x.date===t&&x.planId&&x.ref&&x.ref.type==='material'&&x.ref.id===m.id}))return;push('m'+m.id,m.name+' · '+tp.name,20,'学习资料')});
  ST.courses.forEach(function(c){if(ST.tasks.some(function(x){return x.date===t&&x.planId&&x.ref&&x.ref.type==='course'&&x.ref.id===c.id}))return;push('c'+c.id,c.name+' · 第'+(c.mainNext||1)+'讲',25,'网课进度')});
  (pd.custom||[]).forEach(function(c){if(pd.removed[c.key])return;tasks.push({key:c.key,label:c.label,est:c.est,dispEst:c.dispEst,type:c.type||'focus',source:'今日安排',custom:c})});
@@ -1811,12 +1828,15 @@ function buildPlan(){
  free.forEach(function(b){b.used=b.start});
  var assigned=[],overflow=[],prefs=ST.prefs||defaultPrefs();
  tasks.forEach(function(task){
-  var c=task.custom;if(!c)return;
+  var c=task.custom,ts=c&&c.start!=null?c.start:(task.timeStart!=null?task.timeStart:null);
+  if(ts==null)return;
   /* 固定时段占满全天时 free 为空，跳过定时任务的排程，不能取 free[0].start 让整个工作台崩掉 */
   if(!free.length)return;
-  var ci=0;for(var i=0;i<free.length;i++){if(c.start>=free[i].start)ci=i}
+  var ci=0;for(var i=0;i<free.length;i++){if(ts>=free[i].start)ci=i}
   var cb=free[ci];if(!cb)return;
-  var cs=Math.max(cb.start,Math.min(c.start,cb.end-task.est));
+  var cs=Math.max(cb.start,Math.min(ts,cb.end-task.est));
+  if(!c)cs=Math.max(cs,cb.used);                  /* AI 指定的时间任务彼此不重叠 */
+  if(cs+task.est>cb.end)return;                   /* 这段塞不下就交给后面的通用排程兜底 */
   assigned.push({task:task,block:ci,start:cs,end:cs+task.est});cb.used=Math.max(cb.used,cs+task.est)
  });
  function place(list,onlyPref){
