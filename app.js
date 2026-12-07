@@ -1096,15 +1096,25 @@ function subGroup(id,title,count,body,defFold){
 // 按模块字段分组，保持出现顺序
 /* 今日任务里的「闪卡 / 知识点」联动板块：不再逐条列内容（那些已在上方「今日安排」按时段推送），
    只显示今日安排里该板块的推送时段、项数、完成数，点按钮跳回今日安排逐条打卡。打卡 key 沿用 r-/n-，不丢进度。 */
+/* 卡片上的时间取「背诵时段规划」设的推送时段，而不是闪卡被排程算法挤到的落点——
+   后者会随前面任务多少漂移（曾有用户看到 08:40，实际规划是 07:35），容易被误读成推送时间。 */
+function reciteHubTime(kind){
+ var k=kind==='flash'?'mistake':'note',hits=recitePlanHitToday().filter(function(p){return (p.kind||'note')===k});
+ if(hits.length){
+  var s=Math.min.apply(null,hits.map(function(p){return minOf(p.start)}));
+  return fmtMin(s)+' 起';
+ }
+ return '';
+}
 function reciteLinkGroupHTML(kind,hubAt,cnt,doneCnt,t2,rest,list){
  var isFlash=kind==='flash';
  var title=isFlash?'闪卡':'知识点',icon=isFlash?'🃏':'📚',color=isFlash?'teal':'purple';
- var at=hubAt<1440?fmtMin(hubAt):'—';
+ var planAt=reciteHubTime(kind),at=planAt||(hubAt<1440?fmtMin(hubAt)+' 起':'未定时段');
  var body='';
  if(!cnt)body='<div class="tiny muted" style="padding:4px 0;">今天没有待背的'+(isFlash?'错题':'知识点')+'（背诵时段未命中或都背完了）</div>';
  else{
   var items=list||[],nc=items.filter(function(x){return x.isNew}).length,oc=items.length-nc;
-  body='<div class="tiny muted" style="padding:2px 0 6px;">今天背 <b>'+cnt+'</b> '+(isFlash?'道':'条')+'（新 '+nc+' · 旧 '+oc+'，约 1:2）· 已完成 <b>'+doneCnt+'</b> · 推送时段 '+at+' 起，逐条在上方「今日安排」。</div>';
+  body='<div class="tiny muted" style="padding:2px 0 6px;">今天背 <b>'+cnt+'</b> '+(isFlash?'道':'条')+'（新 '+nc+' · 旧 '+oc+'，约 1:2）· 已完成 <b>'+doneCnt+'</b>。<br>推送时段 '+at+'，逐条在上方「今日安排」。</div>';
   if(rest)body+='<div class="tiny muted" style="padding:0 0 6px;">待背池还有 '+rest+' '+(isFlash?'道':'条')+'，按你的时段节奏明天接着来</div>';
   body+='<button class="btn wide" data-act="work-jump" data-m="arrange">去今日安排逐条背 →</button>';
  }
@@ -1916,20 +1926,25 @@ function applyRecitePlans(){
   var key='rp-'+p.id;
   var exist=pd.custom.find(function(x){return x.key===key});
   /* 旧数据 est=整段时长会重复占位，每次打开都校正为 0（即使今天已写入过也要校正），并显示真实时长 */
-  if(exist){exist.est=0;exist.dispEst=c.span;exist.label=label}
+  /* 改了时段起止也要同步到已写入的块，不能只改 label */
+  if(exist){exist.est=0;exist.dispEst=c.span;exist.label=label;exist.start=minOf(p.start);exist.end=minOf(p.end);exist.kind=p.kind}
   if(pd.rpApplied[p.id])return;
   if(!exist&&!pd.removed[key]){
    /* est=0：时段块只标注「这个时间背 N 项」，不占排程空间；逐条闪卡/知识点仍排进这个时段，避免重复占位把别的任务挤到「排不下」 */
-   pd.custom.push({key:key,label:label,est:0,dispEst:c.span,start:minOf(p.start),end:minOf(p.end),type:'recite'});
+   pd.custom.push({key:key,label:label,est:0,dispEst:c.span,start:minOf(p.start),end:minOf(p.end),type:'recite',kind:p.kind});
   }
   pd.rpApplied[p.id]=true;
  });
  save();
 }
-/* 改了规划（保存/删除/启停）后，当天时间轴立刻重算；用户手动点「不安排」移除的仍保持移除 */
-function resyncRecitePlans(){
+/* 改了规划（保存/删除/启停）后，当天时间轴立刻重算。
+   force=true 只在「规划本身变了」时传：此时旧块的「不安排」标记作废，否则改时间后 rp- 块永远回不来，
+   时间轴会退回按里程碑在 0 点附近乱排，看着像「改了时间却没同步」。
+   批量移除后走普通重排（force 缺省）仍保持移除，手动移除的普通任务也一律不受影响。 */
+function resyncRecitePlans(force){
  var pd=planData();
  pd.custom=(pd.custom||[]).filter(function(x){return String(x.key).indexOf('rp-')!==0});
+ if(force)Object.keys(pd.removed||{}).forEach(function(k){if(String(k).indexOf('rp-')===0)delete pd.removed[k]});
  pd.rpApplied={};applyRecitePlans();
 }
 /* ===== 批量移除「自动加入今日安排」：勾选多条一次性标 removed，可「恢复今天跳过的任务」还原 ===== */
@@ -4891,11 +4906,11 @@ else if(a==='schemes-sheet'){schemesSheet()}
  else if(a==='recite-edit'){if(el.getAttribute('data-k')==='mistake'){UI.newImg='';UI.newAimg='';UI.newStem='';UI.rmImg=false;UI.rmAimg=false;UI.rmStem=false;mistakeForm(getMistake(id))}else{var en=ST.notes.find(function(x){return x.id===id});if(en)noteForm(en)}}
  else if(a==='rp-sheet'){recitePlanSheet()}
  else if(a==='rate-rule-sheet'){rateRuleSheet()}
- else if(a==='rp-save'){recitePlanSave();resyncRecitePlans();if(UI.tab==='work')renderWork()}
+ else if(a==='rp-save'){recitePlanSave();resyncRecitePlans(true);if(UI.tab==='work')renderWork()}
  else if(a==='rp-cancel'){UI.recitePlanEdit=null;recitePlanSheet()}
  else if(a==='rp-day'){var rpd=UI.recitePlanEdit||{},dv2=parseInt(v,10),rpi=(rpd.days||[]).indexOf(dv2);rpd.days=rpd.days||[];if(rpi>=0)rpd.days.splice(rpi,1);else rpd.days.push(dv2);UI.recitePlanEdit=rpd;recitePlanSheet()}
- else if(a==='rp-toggle'){var rpt=ST.recitePlans[parseInt(el.getAttribute('data-i'),10)];if(rpt){rpt.enabled=rpt.enabled===false;save();resyncRecitePlans();recitePlanSheet();if(UI.tab==='work')renderWork()}}
- else if(a==='rp-del'){var rpx=parseInt(el.getAttribute('data-i'),10);confirmBox('删除这条背诵时段规划？',function(){ST.recitePlans.splice(rpx,1);save();resyncRecitePlans();recitePlanSheet();if(UI.tab==='work')renderWork()})}
+ else if(a==='rp-toggle'){var rpt=ST.recitePlans[parseInt(el.getAttribute('data-i'),10)];if(rpt){rpt.enabled=rpt.enabled===false;save();resyncRecitePlans(true);recitePlanSheet();if(UI.tab==='work')renderWork()}}
+ else if(a==='rp-del'){var rpx=parseInt(el.getAttribute('data-i'),10);confirmBox('删除这条背诵时段规划？',function(){ST.recitePlans.splice(rpx,1);save();resyncRecitePlans(true);recitePlanSheet();if(UI.tab==='work')renderWork()})}
  else if(a==='rp-edit'){var rpe=ST.recitePlans[parseInt(el.getAttribute('data-i'),10)];if(rpe){UI.recitePlanEdit=JSON.parse(JSON.stringify(rpe));recitePlanSheet()}}
  else if(a==='go-work'){go('work')}
  else if(a==='ms-new'){var mtype=el.getAttribute('data-type'),mlist=mtype==='note'?ST.notes.filter(function(n){return UI.noteFilter==='全部'||n.module===UI.noteFilter}):ST.mistakes.filter(function(x){return UI.mistakeFilter==='全部'||x.sourceType===UI.mistakeFilter});milestoneSheet(mtype,(mtype==='note'?'全部 · 知识点':'全部 · 错题'),mlist.length)}
