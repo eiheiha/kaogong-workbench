@@ -35,6 +35,8 @@ textarea{resize:vertical;min-height:62px;line-height:1.5}input:focus,select:focu
 /* 答案解析：所见即所得编辑区（表格 / 分数直接显示成最终样子） */
 .ans-editor{min-height:112px;padding:9px 11px;border:.5px solid #BFE3D4;border-radius:10px;background:#FDFEFC;line-height:1.75;white-space:pre-wrap;outline:none;font-size:13px;color:var(--text);overflow-x:auto}
 .ans-editor:focus{border-color:var(--teal);box-shadow:0 0 0 2px var(--tealbg)}
+.ans-editor.dragover{border-color:var(--teal);background:#EAF7F1;box-shadow:0 0 0 3px var(--tealbg)}
+.ans-inline-img{max-width:100%}
 .ans-editor.empty:before{content:attr(data-ph);color:#B6B6AD;pointer-events:none}
 .ans-editor table{border-collapse:collapse;width:100%;margin:6px 0;font-size:12px;background:#fff}
 .ans-editor table td,.ans-editor table th{border:.5px solid var(--line);padding:5px 8px;min-width:34px;cursor:text}
