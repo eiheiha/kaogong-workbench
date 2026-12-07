@@ -83,6 +83,51 @@ function insertFormulaToAnswer(kind){
  var before=ta.value.slice(0,s),after=ta.value.slice(e),sep=before&&!/\n$/.test(before)?'\n':'',tail=after&&!/\n$/.test(t)?'\n':'';
  ta.value=before+sep+t+tail+after;ta.focus();
  var pos=(before+sep+t+tail).length;try{ta.setSelectionRange(pos,pos)}catch(err){}
+ refreshAnswerWYSIWYG();
+}
+/* 所见即所得编辑区：textarea 作为隐藏数据源，上方 div 渲染成真表格 / 竖式分数，点格子即改。 */
+function refreshAnswerWYSIWYG(){
+ var ta=document.getElementById('m-answer'),box=document.getElementById('m-answer-wysiwyg');if(!ta||!box)return;
+ var raw=ta.value||'';box.innerHTML=ansHTML(raw);box.classList.toggle('empty',!raw);
+ Array.prototype.forEach.call(box.querySelectorAll('table'),function(tbl){
+  tbl.title='点表格编辑行列与内容';tbl.style.cursor='pointer';
+  tbl.addEventListener('click',function(){
+   var ts=answerTableMarkers(ta),idx=[].indexOf.call(box.querySelectorAll('table'),tbl);
+   if(ts[idx])openAnswerTableSheet(ta,idx);
+  });
+ });
+ Array.prototype.forEach.call(box.querySelectorAll('.ans-frac'),function(fr){
+  fr.title='点分数修改分子 / 分母';fr.style.cursor='pointer';
+  fr.addEventListener('click',function(){openFractionSheet(ta,fr)});
+ });
+}
+/* 所见即所得区 → 标记文本：全量反向序列化，用户在富文本区改的任何文字都能写回 */
+function ansDOMToMarkup(root){
+ var out='';
+ function walk(node){
+  if(node.nodeType===3){out+=node.nodeValue;return}
+  if(node.nodeType!==1)return;
+  if(node.tagName==='TABLE'){
+   var trs=node.querySelectorAll('tr'),rows=[];
+   Array.prototype.forEach.call(trs,function(tr){rows.push(Array.prototype.map.call(tr.querySelectorAll('th,td'),function(td){return ansDOMToMarkup(td)}))});
+   var cols=0,data=[];rows.forEach(function(r){cols=Math.max(cols,r.length)});
+   rows.forEach(function(r){for(var j=0;j<cols;j++)data.push(r[j]||'')});
+   out+=ansTableSerialize({r:rows.length,c:cols,h:node.querySelector('thead')?1:0,d:data});return;
+  }
+  if(node.classList&&node.classList.contains('ans-frac')){
+   var n=node.querySelector('.n'),d=node.querySelector('.d');
+   out+='〔'+(n?n.textContent:'')+'/'+(d?d.textContent:'')+'〕';return;
+  }
+  if(node.tagName==='BR'){out+='\n';return}
+  Array.prototype.forEach.call(node.childNodes,walk);
+  if(node.tagName==='DIV'||node.tagName==='P')out+='\n';
+ }
+ Array.prototype.forEach.call(root.childNodes,walk);
+ return out.replace(/\n+$/,'');
+}
+function syncAnswerFromWYSIWYG(){
+ var ta=document.getElementById('m-answer'),box=document.getElementById('m-answer-wysiwyg');if(!ta||!box)return;
+ ta.value=ansDOMToMarkup(box);
 }
 /* 二级浮层：在错题编辑表单之上打开表格 / 分数编辑器，关闭后原表单内容不丢 */
 function openSubSheet(html){
@@ -102,6 +147,7 @@ function ansInsertAt(ta,text,start,end){
  var before=ta.value.slice(0,start),after=ta.value.slice(end==null?start:end);
  ta.value=before+text+after;ta.focus();
  var pos=(before+text).length;try{ta.setSelectionRange(pos,pos)}catch(e){}
+ if(typeof refreshAnswerWYSIWYG==='function')refreshAnswerWYSIWYG();
 }
 function formulaBarHTML(){return '<div class="row" style="flex-wrap:wrap;gap:5px;margin-top:5px">'+[['table','插入表格'],['fracnum','分数 〔a/b〕'],['c','C(n,m)'],['a','A(n,m)'],['frac','分数比例'],['prob','概率模板'],['eng','工程模板'],['eq','方程模板'],['gpos','图推·定位'],['grev','图推·考点']].map(function(x){return '<button class="btn sm" type="button" data-finsert="'+x[0]+'" style="width:auto;flex:0 0 auto;margin-bottom:0">'+x[1]+'</button>'}).join('')+'</div>'}
 var SOURCES=['国考','广东省考','陕西省考','模拟卷','其他'];
@@ -290,11 +336,17 @@ function tableStructEdit(ta,act){
  else if(act==='head'){d.h=!d.h}
  renderTableCellSheet(ta);
 }
-function openFractionSheet(ta){
- var s=openSubSheet('<h2>插入分数</h2><div class="tiny muted" style="margin:-6px 0 10px">输入分子和分母，解析里会显示成竖式分数（横杠在中间）。</div><div class="grid2"><div class="field"><label>分子（上）</label><input id="frac-n" placeholder="如 400"></div><div class="field"><label>分母（下）</label><input id="frac-d" placeholder="如 9"></div></div><div class="card tight" style="text-align:center;min-height:66px"><div class="tiny muted">预览</div><div id="frac-preview" style="font-size:18px;margin-top:6px">—</div></div><button class="btn primary wide" id="frac-ok" style="margin-top:12px">插入分数</button><button class="btn wide" id="frac-cancel">取消</button>');
+function openFractionSheet(ta,editFr){
+ var editing=!!editFr,oldN=editing?(editFr.querySelector('.n')?editFr.querySelector('.n').textContent:''):'',oldD=editing?(editFr.querySelector('.d')?editFr.querySelector('.d').textContent:''):'';
+ var s=openSubSheet('<h2>'+(editing?'编辑分数':'插入分数')+'</h2><div class="tiny muted" style="margin:-6px 0 10px">输入分子和分母，解析里会显示成竖式分数（横杠在中间）。</div><div class="grid2"><div class="field"><label>分子（上）</label><input id="frac-n" value="'+esc(oldN)+'" placeholder="如 400"></div><div class="field"><label>分母（下）</label><input id="frac-d" value="'+esc(oldD)+'" placeholder="如 9"></div></div><div class="card tight" style="text-align:center;min-height:66px"><div class="tiny muted">预览</div><div id="frac-preview" style="font-size:18px;margin-top:6px">—</div></div><button class="btn primary wide" id="frac-ok" style="margin-top:12px">'+(editing?'保存分数':'插入分数')+'</button>'+(editing?'<button class="btn wide danger" id="frac-del">删除这个分数</button>':'')+'<button class="btn wide" id="frac-cancel">取消</button>');
  function preview(){var n=s.querySelector('#frac-n').value.trim(),d=s.querySelector('#frac-d').value.trim();s.querySelector('#frac-preview').innerHTML=(n&&d)?'<span class="ans-frac"><span class="n">'+esc(n)+'</span><span class="d">'+esc(d)+'</span></span>':'—'}
- s.querySelector('#frac-n').addEventListener('input',preview);s.querySelector('#frac-d').addEventListener('input',preview);
- s.querySelector('#frac-ok').addEventListener('click',function(){var n=s.querySelector('#frac-n').value.trim(),d=s.querySelector('#frac-d').value.trim();if(!n||!d)return toast('分子分母都要填');ansInsertAt(ta,'〔'+n+'/'+d+'〕',ta.selectionStart,ta.selectionEnd);closeSubSheet();toast('分数已插入')});
+ s.querySelector('#frac-n').addEventListener('input',preview);s.querySelector('#frac-d').addEventListener('input',preview);preview();
+ s.querySelector('#frac-ok').addEventListener('click',function(){
+  var n=s.querySelector('#frac-n').value.trim(),d=s.querySelector('#frac-d').value.trim();if(!n||!d)return toast('分子分母都要填');
+  if(editing&&editFr.parentNode){editFr.querySelector('.n').textContent=n;editFr.querySelector('.d').textContent=d;syncAnswerFromWYSIWYG();closeSubSheet();refreshAnswerWYSIWYG();toast('分数已更新')}
+  else{ansInsertAt(ta,'〔'+n+'/'+d+'〕',ta.selectionStart,ta.selectionEnd);closeSubSheet();toast('分数已插入')}
+ });
+ if(editing)s.querySelector('#frac-del').addEventListener('click',function(){if(editFr.parentNode)editFr.parentNode.removeChild(editFr);syncAnswerFromWYSIWYG();closeSubSheet();refreshAnswerWYSIWYG();toast('分数已删除')});
  s.querySelector('#frac-cancel').addEventListener('click',closeSubSheet);
 }
 function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,7)}
@@ -3804,7 +3856,7 @@ function mistakeForm(m){
  h+='<div class="grid2"><div class="field"><label>模块</label><select id="m-module">'+mods.map(function(x){return '<option '+(m&&m.module===x?'selected':'')+'>'+x+'</option>'}).join('')+'</select></div><div class="field"><label>子模块</label><select id="m-sub"><option value="">无</option>'+subNames(exam==='xingce',m?m.module:mods[0]).map(function(x){return '<option '+(m&&m.subModule===x?'selected':'')+'>'+x+'</option>'}).join('')+'</select></div></div>';
  h+='<div class="grid2"><div class="field"><label>题号</label><input id="m-qno" value="'+esc(m?m.qNo:'')+'" placeholder="如 23"></div><div class="field"><label>录入日期</label><input type="date" id="m-date" value="'+(m?m.baseDate:today())+'"></div></div>';
  h+='<div class="field"><label>题目内容 / 关键词（闪卡正面）</label><textarea id="m-content" style="min-height:50px">'+esc(m?m.content:'')+'</textarea></div>';
- h+='<div class="field"><label>答案 / 解析（闪卡背面，默认折叠）</label><textarea id="m-answer" style="min-height:58px" placeholder="写这道题的正确思路或答案">'+esc(m?(m.answer!=null?m.answer:m.reasonDetail||''):'')+'</textarea>'+formulaBarHTML()+'<div id="m-tablebar"></div></div>';
+ h+='<div class="field"><label>答案 / 解析（所见即所得 · 闪卡背面默认折叠）</label><div class="ans-editor" id="m-answer-wysiwyg" contenteditable="true" data-ph="写这道题的正确思路或答案，表格和分数直接显示为最终样子"></div><textarea id="m-answer" style="display:none">'+esc(m?(m.answer!=null?m.answer:m.reasonDetail||''):'')+'</textarea><div class="ans-hint">上面就是保存后的样子：表格是真表格、分数是竖式。点表格改行列，点分数改数字；也可以直接打字。</div>'+formulaBarHTML()+'<div id="m-tablebar"></div></div>';
  h+='<div class="field"><label>题目图片（可选 · 点图片看大图）</label><input type="file" id="m-img" accept="image/*"><div id="m-img-preview"></div><div class="row" style="gap:6px;margin-top:6px"><button class="btn sm" type="button" data-act="img-crop" data-f="img">裁剪图片</button><button class="btn sm danger" type="button" data-act="img-remove" data-f="img">移除图片</button></div></div>';
  h+='<div class="field"><label>答案 / 解析图片（可选 · 点图片看大图）</label><input type="file" id="m-aimg" accept="image/*"><div id="m-aimg-preview"></div><div class="row" style="gap:6px;margin-top:6px"><button class="btn sm" type="button" data-act="img-crop" data-f="aimg">裁剪解析图</button><button class="btn sm danger" type="button" data-act="img-remove" data-f="aimg">移除解析图</button></div></div>';
  h+='<div class="field"><label>🖍️ 我自己的理解图（可选 · 手绘笔记 / 批注）</label><input type="file" id="m-uimg" accept="image/*"><div id="m-uimg-preview"></div><div class="row" style="gap:6px;margin-top:6px"><button class="btn sm" type="button" data-act="img-crop" data-f="uimg">裁剪理解图</button><button class="btn sm danger" type="button" data-act="img-remove" data-f="uimg">移除理解图</button></div><div class="tiny muted" style="margin-top:4px">这张图不是题目自带的答案图，是你自己画的思路。保存后，闪卡背面「答案 / 解析」下面会多一个默认折叠的「🖍️ 我的理解图」小板块，点开就能看大图；和上面的「解析图」分开存、互不覆盖。</div><div class="note blue" style="margin-top:8px;font-size:11px;line-height:1.6">保存后在闪卡背面看到的顺序：<br>① 答案 / 解析（文字 + 解析图）<br>② ▸ 🖍️ 我的理解图（默认收起，点一下展开大图）</div></div>';
@@ -3837,7 +3889,9 @@ function mistakeForm(m){
   })});
   Array.prototype.forEach.call(box.querySelectorAll('[data-rm]'),function(btn){btn.addEventListener('click',function(){UI.editReasons.splice(parseInt(btn.getAttribute('data-rm'),10),1);if(!UI.editReasons.length)UI.editReasons.push({category:CATS[0],reasonCode:defaultReasonFor(CATS[0]),reasonDetail:'',fixMethod:defaultFixFor(CATS[0]),concrete:''});renderReasonCards()})});
  }
- showSheet(h);loadThumbs();renderReasonCards();renderNoteLinks();renderTableEditBar();
+ showSheet(h);loadThumbs();renderReasonCards();renderNoteLinks();renderTableEditBar();refreshAnswerWYSIWYG();
+ var wysi=document.getElementById('m-answer-wysiwyg');
+ if(wysi)wysi.addEventListener('input',function(){syncAnswerFromWYSIWYG();renderTableEditBar()});
  Array.prototype.forEach.call(document.querySelectorAll('#sheet [data-finsert]'),function(btn){btn.addEventListener('click',function(){insertFormulaToAnswer(btn.getAttribute('data-finsert'))})});
  document.getElementById('m-add-reason').addEventListener('click',function(){var used=UI.editReasons.map(function(r){return r.category}),c=CATS.find(function(x){return used.indexOf(x)<0})||CATS[0];UI.editReasons.push({category:c,reasonCode:defaultReasonFor(c),reasonDetail:'',fixMethod:defaultFixFor(c),concrete:''});renderReasonCards()});
  var typeSel=document.getElementById('m-type'),modSel=document.getElementById('m-module'),subSel=document.getElementById('m-sub');
@@ -3879,6 +3933,7 @@ function mistakeForm(m){
  ['img','aimg','uimg','stem'].forEach(paintImg);
 }
 function saveMistake(id){
+ if(typeof syncAnswerFromWYSIWYG==='function')syncAnswerFromWYSIWYG();
  var base=document.getElementById('m-date').value||today(),old=id?getMistake(id):null;
  var saveReasons=(UI.editReasons||[]).filter(function(r){return r.category||r.reasonCode||r.reasonDetail||r.fixMethod||r.concrete}).map(function(r){return{category:r.category||'',reasonCode:r.reasonCode||'',reasonDetail:r.reasonDetail||'',fixMethod:r.fixMethod||'',concrete:r.concrete||''}}),rp=saveReasons[0]||{};
  var noteLinks=(UI.editNoteLinks||[]).filter(function(l){return l&&l.id}).map(function(l){return{type:'note',id:l.id}});
@@ -3993,6 +4048,8 @@ function noteMastery(n){
  return lp>=2?'red':(it>=7&&lp===0?'green':(it>0||lp?'amber':'gray'));
 }
 function noteBrief(n){
+ if(n.kind==='affair')return String(n.summary||n.detail||n.meaning||'点击看详情').slice(0,72);
+ if(n.kind==='word')return String(n.meaning||n.nuance||'').slice(0,72);
  var keys=['formula','method','rule','point','tips','pitfall','memory','meaning'];
  for(var i=0;i<keys.length;i++)if(n[keys[i]])return String(n[keys[i]]).slice(0,72);
  return '点开看详情';
@@ -4000,46 +4057,86 @@ function noteBrief(n){
 function noteTree(list){
  var mods={};list.forEach(function(n){
   var mo=n.module||'未分类',sub=n.subModule||'未分细分';
+  if(n.kind==='word'){mo='词卡';sub=n.group||(n.category||'词表')}
+  else if(n.kind==='affair'){mo='时政';sub=n.category||n.week||'时政要点'}
   if(!mods[mo])mods[mo]={};if(!mods[mo][sub])mods[mo][sub]=[];mods[mo][sub].push(n);
  });
  return Object.keys(mods).map(function(mo){return{name:mo,subs:Object.keys(mods[mo]).map(function(sub){return{name:sub,notes:mods[mo][sub]}})}});
 }
-function mindViewHTML(list,mode){
- if(!list.length)return '<div class="card"><div class="empty">这个视图还没有知识点。切回「列表」记一条，或换个筛选条件。</div></div>';
- var tree=noteTree(list),total=list.length,mc=tree.length,h='';
- h+='<div class="card tight" style="margin-bottom:10px"><div class="row" style="gap:8px;flex-wrap:wrap"><span class="pill teal">'+total+' 条知识点</span><span class="pill gray">'+mc+' 个模块</span><span class="grow"></span><button class="btn sm" data-act="mind-help">怎么用？</button></div></div>';
- h+='<div class="mm-toolbar"><div class="seg" style="flex:1"><button class="'+(mode==='outline'?'on':'')+'" data-act="mind-mode" data-v="outline">大纲</button><button class="'+(mode==='mind'?'on':'')+'" data-act="mind-mode" data-v="mind">脑图</button><button class="'+(mode==='review'?'on':'')+'" data-act="mind-mode" data-v="review">复习</button></div></div>';
- if(mode==='outline'){
-  h+='<div class="card"><div class="tiny muted" style="margin-bottom:9px;">同一批知识点按「模块 → 细分」缩进；圆点表示掌握度：灰=未背，红=易错，黄=在巩固，绿=过关。点词条展开详情。</div><div class="mm-outline">';
-  tree.forEach(function(mo){
-   h+='<div class="mm-l0"><span class="mm-dot gray"></span><b>📚 '+esc(mo.name)+'</b><span class="tiny muted">'+mo.subs.reduce(function(a,s){return a+s.notes.length},0)+' 条</span></div>';
-   mo.subs.forEach(function(sb){
-    h+='<div class="mm-l1"><span class="mm-dot gray"></span>'+esc(sb.name)+'<span class="tiny muted">'+sb.notes.length+'</span></div>';
-    sb.notes.forEach(function(n){var g=noteMastery(n);h+='<button class="mm-node" data-act="mind-node" data-id="'+n.id+'"><span class="mm-dot '+g+'"></span><span class="grow">'+esc(n.term||'（未命名）')+'</span>'+((n.links||[]).length?'<span class="mm-lk">🔗'+n.links.length+'</span>':'')+'</button>'});
+/* 自由画布脑图：一份数据，可拖拽平移 / 滚轮缩放 / 模块与细分折叠收纳。
+   节点按「中心 → 模块 → 细分 → 知识点」四层横向排布，SVG 贝塞尔连线；全部节点都在 DOM 里，不再只显示一点点。 */
+var MM={cx:24,modX:210,subX:390,noteX:560,modW:132,subW:120,noteW:214,noteH:46,gap:8,subGap:14,modGap:22};
+function mmFoldKey(scope,name){return 'mm:'+scope+':'+name}
+function mindViewHTML(list){
+ if(!list.length)return '<div class="card"><div class="empty">还没有知识点。切回「列表」记一条，或换筛选条件。</div></div>';
+ var tree=noteTree(list),total=list.length,mc=tree.length;
+ var fold=UI.mindFold||{},nodes=[],edges=[],cursorY=20;
+ nodes.push({kind:'root',id:'root',x:MM.cx,y:0,w:116,h:40,label:'我的知识点',sub:total+' 条'});
+ tree.forEach(function(mo,mi){
+  var mk=mmFoldKey('mod',mo.name),mFold=!!fold[mk];
+  var modY=cursorY,modCount=mo.subs.reduce(function(a,s){return a+s.notes.length},0);
+  var modNode={kind:'mod',id:mk,x:MM.modX,y:modY,w:MM.modW,h:36,label:mo.name,sub:modCount+' 条',fold:mFold,fkey:mk};
+  nodes.push(modNode);edges.push(['root',mk]);cursorY+=42;
+  var visSubs=mFold?[]:mo.subs;
+  visSubs.forEach(function(sb){
+   var sk=mmFoldKey('sub',mo.name+'/'+sb.name),sFold=!!fold[sk];
+   var subY=cursorY;
+   var subNode={kind:'sub',id:sk,x:MM.subX,y:subY,w:MM.subW,h:30,label:sb.name,sub:sb.notes.length+' 条',fold:sFold,fkey:sk};
+   nodes.push(subNode);edges.push([mk,sk]);cursorY+=34;
+   var visNotes=sFold?[]:sb.notes;
+   visNotes.forEach(function(n){
+    var g=noteMastery(n),nid='note:'+n.id;
+    nodes.push({kind:'note',id:nid,x:MM.noteX,y:cursorY,w:MM.noteW,h:MM.noteH,label:n.term||n.title||'（未命名）',sub:noteBrief(n),dot:g,links:(n.links||[]).length,noteId:n.id});
+    edges.push([sk,nid]);cursorY+=MM.noteH+MM.gap;
    });
+   if(visNotes.length)cursorY-=MM.gap;
+   cursorY+=MM.subGap;
   });
-  return h+'</div></div>';
- }
- h+='<div class="mm-toolbar" style="margin-top:-4px"><button class="btn sm" data-act="mind-focus" data-v="'+((UI.mindFocus||'全部')==='全部'?(tree[0]&&tree[0].name||'全部'):'全部')+'">'+((UI.mindFocus||'全部')==='全部'?'⊞ 焦点模式（只看第一个模块）':'↩ 显示全部模块')+'</button></div>';
- if(mode==='review'){
-  var due=list.filter(function(n){return n.srs&&n.srs.due&&n.srs.due<=today()}),weak=list.filter(function(n){return noteMastery(n)==='red'});
-  h+='<div class="card"><h3 style="margin-bottom:8px;">遮挡回忆</h3><div class="tiny muted" style="margin-bottom:10px;">和背诵板块同一套三档评分：点卡片先看正面回想，再展开对答案；不会的优先排前面。</div><div class="row" style="gap:8px;flex-wrap:wrap"><span class="pill teal">今日到期 '+due.length+'</span><span class="pill" style="background:var(--redbg);color:var(--red)">需攻克 '+weak.length+'</span></div>';
-  var rev=(due.length?due:list).slice(0,20);
-  h+=rev.map(function(n){var g=noteMastery(n);return '<button class="mm-node" style="margin-top:7px" data-act="mind-review" data-id="'+n.id+'"><span class="mm-dot '+g+'"></span><span class="grow">'+esc(n.term||'（未命名）')+'</span><span class="tiny muted">'+(n.srs&&n.srs.due?cnDate(n.srs.due)+' 复习':'未背')+'</span></button>'}).join('');
-  return h+'</div>';
- }
- h+='<div class="mm-map"><div class="mm-root">📚 我的知识点</div>';
- tree.forEach(function(mo){
-  if(UI.mindFocus&&UI.mindFocus!=='全部'&&UI.mindFocus!==mo.name)return;
-  var cc=UI.mindFocus===mo.name?'on':'';
-  h+='<div class="mm-branch"><button class="mm-mod '+cc+'" data-act="mind-focus" data-v="'+esc(mo.name)+'">'+esc(mo.name)+'</button>';
-  mo.subs.forEach(function(sb){
-   h+='<div class="mm-sub">'+esc(sb.name)+'</div>';
-   sb.notes.forEach(function(n){var g=noteMastery(n);h+='<button class="mm-card" data-act="mind-node" data-id="'+n.id+'"><span class="mm-dot '+g+'"></span><b>'+esc(n.term||'（未命名）')+'</b><span class="mm-cf">'+esc(noteBrief(n))+'</span>'+((n.links||[]).length?'<span class="mm-lk">🔗 关联 '+n.links.length+' 处 · 回源</span>':'')+'</button>'});
-  });
-  h+='</div>';
+  if(visSubs.length)cursorY-=MM.subGap;
+  cursorY+=MM.modGap;
  });
- return h+'</div>';
+ var totalH=Math.max(400,cursorY+30),totalW=Math.max(860,MM.noteX+MM.noteW+80),rootNode=nodes[0];
+ rootNode.y=Math.max(20,(totalH-40)/2-20);
+ var pos={};nodes.forEach(function(n){pos[n.id]=n});
+ var h='<div class="card tight" style="margin-bottom:9px"><div class="row" style="gap:8px;flex-wrap:wrap"><span class="pill teal">'+total+' 条知识点</span><span class="pill gray">'+mc+' 个模块</span><span class="tiny muted">拖动画布平移 · 滚轮 / 双指缩放 · 点模块或细分折叠收纳</span><span class="grow"></span><button class="btn sm" data-act="mind-help">怎么用？</button></div></div>';
+ h+='<div class="mm-tools"><button class="btn sm" data-act="mm-fold-all">⊟ 全部收起</button><button class="btn sm" data-act="mm-expand-all">⊞ 全部展开</button><button class="btn sm" data-act="mm-zoom" data-v="out">－</button><span class="tiny muted" id="mm-zoom-label">'+Math.round((UI.mindZoom||1)*100)+'%</span><button class="btn sm" data-act="mm-zoom" data-v="in">＋</button><button class="btn sm" data-act="mm-reset">⤢ 回到中心</button></div>';
+ h+='<div class="mm-stage" id="mm-stage"><div class="mm-world" id="mm-world" style="width:'+totalW+'px;height:'+totalH+'px">';
+ var paths=edges.map(function(e){
+  var a=pos[e[0]],b=pos[e[1]];if(!a||!b)return '';
+  var x1=a.x+a.w,y1=a.y+a.h/2,x2=b.x,y2=b.y+b.h/2,mx=(x1+x2)/2;
+  return '<path d="M'+x1+' '+y1+' C'+mx+' '+y1+' '+mx+' '+y2+' '+x2+' '+y2+'" fill="none" stroke="#CFD8D2" stroke-width="1.6"/>';
+ }).join('');
+ h+='<svg class="mm-svg" width="'+totalW+'" height="'+totalH+'">'+paths+'</svg>';
+ nodes.forEach(function(n){
+  var style='left:'+n.x+'px;top:'+n.y+'px;width:'+n.w+'px;'+(n.h?'height:'+n.h+'px;':'');
+  if(n.kind==='root'){h+='<div class="mm-n mod" style="'+style+'background:var(--teal);color:#fff;border-color:var(--teal);justify-content:center">📚 '+esc(n.label)+' <span class="cnt">'+esc(n.sub)+'</span></div>';return}
+  if(n.kind==='mod'||n.kind==='sub'){
+   h+='<div class="mm-n '+n.kind+'" style="'+style+'"><button class="fold" data-act="mm-fold" data-k="'+esc(n.fkey)+'">'+(n.fold?'▸':'▾')+'</button><span class="grow" data-act="mm-node" data-id="'+esc(n.id)+'" style="cursor:pointer">'+esc(n.label)+'</span><span class="cnt">'+esc(n.sub)+'</span></div>';return;
+  }
+  h+='<div class="mm-n note" data-act="mind-node" data-id="'+n.noteId+'" style="'+style+'"><span class="t"><span class="mm-dot '+n.dot+'"></span>'+esc(n.label)+'</span><span class="d">'+esc(n.sub)+'</span>'+(n.links?'<span class="mm-lk">🔗 '+n.links+'</span>':'')+'</div>';
+ });
+ h+='</div></div>';
+ return h;
+}
+/* 画布交互：拖拽平移 + 滚轮 / 双指缩放，绑定在渲染后的元素上 */
+function bindMindCanvas(){
+ var stage=document.getElementById('mm-stage'),world=document.getElementById('mm-world');if(!stage||!world)return;
+ UI.mindPan=UI.mindPan||{x:12,y:14};UI.mindZoom=UI.mindZoom||1;
+ function apply(){world.style.transform='translate('+UI.mindPan.x+'px,'+UI.mindPan.y+'px) scale('+UI.mindZoom+')';var l=document.getElementById('mm-zoom-label');if(l)l.textContent=Math.round(UI.mindZoom*100)+'%'}
+ apply();
+ var drag=null;
+ stage.addEventListener('pointerdown',function(e){
+  if(e.target.closest('.mm-n')||e.target.closest('button'))return;
+  drag={sx:e.clientX,sy:e.clientY,px:UI.mindPan.x,py:UI.mindPan.y};stage.classList.add('drag');
+  try{stage.setPointerCapture(e.pointerId)}catch(err){}
+ });
+ stage.addEventListener('pointermove',function(e){if(!drag)return;UI.mindPan.x=drag.px+(e.clientX-drag.sx);UI.mindPan.y=drag.py+(e.clientY-drag.sy);apply()});
+ ['pointerup','pointercancel','pointerleave'].forEach(function(ev){stage.addEventListener(ev,function(){drag=null;stage.classList.remove('drag')})});
+ stage.addEventListener('wheel',function(e){e.preventDefault();var z=UI.mindZoom*(e.deltaY>0?.9:1.1);UI.mindZoom=Math.max(.35,Math.min(2.2,z));apply()},{passive:false});
+ var pinch=null;
+ stage.addEventListener('touchstart',function(e){if(e.touches.length===2){var a=e.touches[0],b=e.touches[1];pinch={d:Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY),z:UI.mindZoom}}},{passive:true});
+ stage.addEventListener('touchmove',function(e){if(pinch&&e.touches.length===2){e.preventDefault();var a=e.touches[0],b=e.touches[1],d=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);UI.mindZoom=Math.max(.35,Math.min(2.2,pinch.z*d/pinch.d));apply()}},{passive:false});
+ stage.addEventListener('touchend',function(){pinch=null},{passive:true});
 }
 function mindNodeSheet(id){
  var n=ST.notes.find(function(x){return x.id===id});if(!n)return;
@@ -4048,8 +4145,22 @@ function mindNodeSheet(id){
  var h='<h2>'+esc(n.term||'（未命名）')+'</h2><div class="row" style="gap:6px;margin:-6px 0 10px"><span class="pill '+(g==='green'?'teal':'gray')+'">'+gm[g]+'</span><span class="pill gray">'+esc(n.module||'')+(n.subModule?' · '+esc(n.subModule):'')+'</span></div>';
  h+='<div class="card tight"><div class="small" style="line-height:1.65">'+esc(n.meaning||'（没填释义）')+'</div>'+(n.example?'<div class="tiny muted" style="margin-top:6px">例：'+esc(n.example)+'</div>':'')+'</div>';
  h+='<div class="card tight" style="margin-top:8px">'+fields.filter(function(k){return n[k]}).map(function(k){var label={qtype:'题型 / 考点',formula:'核心公式',method:'思路 / 方法',tips:'技巧 / 速算',pitfall:'易错点',condition:'适用条件',rule:'判定规则',point:'考点内容',memory:'记忆要点',source:'出处 / 时间',note:'补充'}[k];return '<div style="margin-bottom:7px"><div class="tiny muted">'+label+'</div><div class="small" style="line-height:1.6">'+esc(n[k])+'</div></div>'}).join('')+'</div>';
- if((n.links||[]).length)h+='<div class="card tight" style="margin-top:8px"><div class="tiny muted" style="margin-bottom:6px">关联来源（点回原文）</div>'+n.links.map(function(l,i){return '<button class="btn sm" data-act="open-link" data-id="'+n.id+'" data-i="'+i+'" style="margin:0 5px 5px 0">'+esc(linkLabel(l))+'</button>'}).join('')+'</div>';
- h+='<button class="btn primary wide" data-act="mind-review" data-id="'+id+'" style="margin-top:10px">▶ 遮挡回忆这一条</button><button class="btn wide" data-act="edit-note" data-id="'+id+'">✎ 编辑这条知识点</button><button class="btn wide" data-act="sheet-close">返回脑图</button>';
+ /* 上面是知识点，下面直接列关联错题：点卡片直达错题复盘 */
+ var rel=ST.mistakes.filter(function(m){
+  return (m.noteLinks||[]).some(function(l){return l.id===id})||(n.links||[]).some(function(l){return l.type==='mistake'&&l.id===id});
+ });
+ h+='<div class="divider"></div><div class="row" style="margin-bottom:7px"><b class="small">关联错题</b><span class="pill gray">'+rel.length+' 道</span></div>';
+ if(!rel.length)h+='<div class="tiny muted" style="padding:6px 0">还没关联错题。点右上角「从错题关联」挑一道，或在错题编辑里关联这条知识点。</div>';
+ rel.forEach(function(m){
+  var mst=masteryOf(m),mg=mst==='已掌握'?'green':(mst==='复习中'?'amber':'gray'),face=String(m.content||m.stemText||'').replace(/\s+/g,' ').slice(0,54);
+  h+='<button class="card tight" data-act="mind-open-mistake" data-id="'+m.id+'" style="display:block;width:100%;text-align:left;margin-bottom:7px;cursor:pointer">'
+   +'<div class="row" style="gap:6px"><span class="mm-dot '+mg+'"></span><b class="small grow">'+esc(m.module||'错题')+(m.qNo?' · 第'+esc(m.qNo)+'题':'')+'</b><span class="tiny muted">'+esc(cnDate(m.srs&&m.srs.due||m.due))+'</span></div>'
+   +'<div class="tiny" style="margin-top:5px;line-height:1.55;color:var(--muted2)">'+esc(face||'（没填题干）')+'</div>'
+   +'<div class="tiny muted" style="margin-top:5px">点开看题干 / 解析 / 复盘历史 →</div></button>';
+ });
+ var other=(n.links||[]).filter(function(l){return l.type!=='mistake'});
+ if(other.length)h+='<div class="card tight" style="margin-top:6px"><div class="tiny muted" style="margin-bottom:6px">其他来源（点回原文）</div>'+other.map(function(l,i){return '<button class="btn sm" data-act="open-link" data-id="'+n.id+'" data-i="'+n.links.indexOf(l)+'" style="margin:0 5px 5px 0">'+esc(linkLabel(l))+'</button>'}).join('')+'</div>';
+ h+='<button class="btn primary wide" data-act="mind-review" data-id="'+id+'" style="margin-top:10px">▶ 遮挡回忆这一条</button><button class="btn wide" data-act="edit-note" data-id="'+id+'">✎ 编辑这条知识点</button><button class="btn wide" data-act="sheet-close">返回</button>';
  showSheet(h);
 }
 function renderNotes(){
@@ -4057,7 +4168,7 @@ function renderNotes(){
  var isWord=UI.noteFilter==='词卡',isAff=UI.noteFilter==='时政';
  var h='<div class="head"><h1>知识库</h1><div><button class="btn sm" data-act="batch-mode" data-scope="note">'+(UI.batchMode==='note'?'退出多选':'批量移动来源')+'</button> <button class="btn sm" data-act="word-import-sheet">词表</button> <button class="btn sm" data-act="affair-import-sheet">时政</button> <button class="btn sm" data-act="ms-new" data-type="note">里程碑</button> <button class="btn primary sm" data-act="new-note">+ 记一条</button></div></div>';
  h+='<div class="chips">'+mods.map(function(m){return '<button class="chip '+(UI.noteFilter===m?'on':'')+'" data-act="note-filter" data-v="'+m+'">'+m+'</button>'}).join('')+'</div>';
- h+='<div class="seg" style="margin-bottom:10px"><button class="'+(UI.noteView==='list'?'on':'')+'" data-act="note-view" data-v="list">列表</button><button class="'+(UI.noteView==='outline'?'on':'')+'" data-act="note-view" data-v="outline">大纲</button><button class="'+(UI.noteView==='mind'?'on':'')+'" data-act="note-view" data-v="mind">脑图</button><button class="'+(UI.noteView==='review'?'on':'')+'" data-act="note-view" data-v="review">复习</button></div>';
+ h+='<div class="seg" style="margin-bottom:10px"><button class="'+(UI.noteView==='list'?'on':'')+'" data-act="note-view" data-v="list">列表</button><button class="'+(UI.noteView==='mind'?'on':'')+'" data-act="note-view" data-v="mind">脑图</button></div>';
  h+=searchBoxHTML('note',UI.searchNote,0);
  var list=ST.notes.filter(function(n){return UI.noteFilter==='全部'||(isWord&&n.kind==='word')||(isAff&&n.kind==='affair')||(!isWord&&!isAff&&n.kind!=='word'&&n.kind!=='affair'&&n.module===UI.noteFilter)});
  if(UI.searchNote){var nq=UI.searchNote;list=list.filter(function(n){return fuzzyHit([n.term,n.meaning,n.example,n.module,n.subModule,n.kind,n.group,n.category].join(' '),nq)||(n.links||[]).some(function(l){return fuzzyHit([linkLabel(l),l.name||''].join(' '),nq)})})}
@@ -4081,8 +4192,9 @@ function renderNotes(){
   else if(wk!=='全部周')list=list.filter(function(n){return n.week===wk});
  }
  if(UI.noteView&&UI.noteView!=='list'){
-  h+=mindViewHTML(list.filter(function(n){return n.kind!=='word'&&n.kind!=='affair'}),UI.noteView);
-  document.getElementById('page-notes').innerHTML=h;return;
+  if(UI.noteView!=='mind')UI.noteView='mind';
+  h+=mindViewHTML(list);
+  document.getElementById('page-notes').innerHTML=h;bindMindCanvas();return;
  }
  if(UI.batchMode==='note'){UI.batchVisible.note=list.map(function(x){return x.id});h+=batchBarHTML('note')}
  h+='<div class="chips" style="margin-top:-2px"><button class="chip '+(UI.groupNote?'on':'')+'" data-act="group-note">按来源·模块·细分分组 '+(UI.groupNote?'✓':'')+'</button>'+(UI.groupNote?'<button class="chip" data-act="fold-all-groups" data-scope="note">'+(Object.keys(UI.foldGroups).some(function(k){return (k.indexOf('n:')===0||k.indexOf('n2:')===0||k.indexOf('n3:')===0)&&UI.foldGroups[k]})?'全部展开':'全部折叠')+'</button>':'')+'</div>';
@@ -5197,11 +5309,15 @@ else if(a==='new-mistake'){UI.newImg='';UI.newAimg='';UI.newStem='';UI.rmImg=fal
  else if(a==='save-reupload'){var rx=document.getElementById('ru-preview'),mm=getMistake(id);if(!rx||!rx._data){toast('请先选图片');return}mm.imgId='img-'+mm.id;idbPut(mm.imgId,rx._data).then(function(){save();hideSheet();toast('图片已保存');flashSheet(id,true)}).catch(function(){toast('图片保存失败')})}
  else if(a==='flash-skip'){UI.flashIdx++;var qq=UI.flashList||[];if(UI.flashIdx>=qq.length){hideSheet();toast('已跳过，明天再见');go('work')}else flashSheet(qq[UI.flashIdx].m.id)}
  else if(a==='note-filter'){UI.noteFilter=v;UI.wordGroup='全部组';UI.affairCat='全部';UI.affairWeek='全部周';renderNotes()}
- else if(a==='note-view'){UI.noteView=v;UI.mindFocus='全部';renderNotes()}
- else if(a==='mind-mode'){UI.noteView=v;renderNotes()}
+ else if(a==='note-view'){UI.noteView=v;renderNotes()}
  else if(a==='mind-node'){mindNodeSheet(id)}
- else if(a==='mind-focus'){var mv=el.getAttribute('data-v');UI.mindFocus=(UI.mindFocus===mv?'全部':(mv||'全部'));renderNotes()}
- else if(a==='mind-help'){showSheet('<h2>大纲 / 脑图 / 复习怎么用</h2><div class="note teal" style="margin-bottom:10px;">三视图用的是同一批知识点，不重复录入；列表视图和新增 / 编辑入口一直保留。</div><div class="small" style="line-height:1.8">① <b>大纲</b>：按「模块 → 细分」缩进，圆点=掌握度（灰未背 / 红易错 / 黄巩固 / 绿过关）。<br>② <b>脑图</b>：模块是树枝，每个知识点是一张卡片，卡片上能直接看到公式 / 方法和关联错题数；点模块名进入「焦点模式」只看这一支。<br>③ <b>复习</b>：到期和易错的先来，点一条走遮挡回忆，沿用「不会 / 模糊 / 会了」三档评分。<br>④ 点节点上的 🔗 可回到错题原文；知识点 ↔ 错题双向关联，v112 已跑通。</div><button class="btn primary wide" data-act="sheet-close" style="margin-top:12px">知道了</button>')}
+ else if(a==='mind-open-mistake'){hideSheet();go('mistakes');setTimeout(function(){mindSheet(id)},50)}
+ else if(a==='mm-fold'){var fk=el.getAttribute('data-k');UI.mindFold=UI.mindFold||{};UI.mindFold[fk]=!UI.mindFold[fk];renderNotes()}
+ else if(a==='mm-fold-all'){UI.mindFold=UI.mindFold||{};noteTree(ST.notes).forEach(function(mo){UI.mindFold[mmFoldKey('mod',mo.name)]=true;mo.subs.forEach(function(sb){UI.mindFold[mmFoldKey('sub',mo.name+'/'+sb.name)]=true})});renderNotes()}
+ else if(a==='mm-expand-all'){UI.mindFold={};renderNotes()}
+ else if(a==='mm-zoom'){UI.mindZoom=Math.max(.35,Math.min(2.2,(UI.mindZoom||1)*(v==='in'?1.2:1/1.2)));var wz=document.getElementById('mm-world');if(wz)wz.style.transform='translate('+((UI.mindPan||{}).x||12)+'px,'+((UI.mindPan||{}).y||14)+'px) scale('+UI.mindZoom+')';var zl=document.getElementById('mm-zoom-label');if(zl)zl.textContent=Math.round(UI.mindZoom*100)+'%'}
+ else if(a==='mm-reset'){UI.mindPan={x:12,y:14};UI.mindZoom=1;var wz2=document.getElementById('mm-world');if(wz2)wz2.style.transform='translate(12px,14px) scale(1)';var zl2=document.getElementById('mm-zoom-label');if(zl2)zl2.textContent='100%'}
+ else if(a==='mind-help'){showSheet('<h2>脑图怎么用</h2><div class="note teal" style="margin-bottom:10px;">脑图和「列表」是同一批知识点，不重复录入；所有知识点（含词卡、时政）都在里面，不是只显示一部分。</div><div class="small" style="line-height:1.8">① <b>平移</b>：在空白处按住拖动；<b>缩放</b>：滚轮或双指捏合，也可用 ＋ / － 按钮。<br>② <b>收纳</b>：点模块或细分名左边的 ▾ / ▸ 折叠那一支；「全部收起 / 全部展开」一键切换。<br>③ <b>看节点</b>：点知识点卡片打开详情，上面是知识点，下面直接列关联错题，点错题卡直达复盘。<br>④ <b>口决</b>：圆点=掌握度（灰未背 / 红易错 / 黄巩固 / 绿过关），🔗=关联来源数。复习 / 遮挡背诵统一在「背诵」板块做。</div><button class="btn primary wide" data-act="sheet-close" style="margin-top:12px">知道了</button>')}
  else if(a==='mind-review'){var rn=ST.notes.find(function(x){return x.id===id});if(!rn)return;var rl=ST.notes.filter(function(x){return x.kind!=='word'&&x.kind!=='affair'&&x.srs&&x.srs.due&&x.srs.due<=today()});if(!rl.some(function(x){return x.id===id}))rl.unshift(rn);UI.noteList=rl;UI.noteIdx=Math.max(0,rl.findIndex(function(x){return x.id===id}));UI.noteRevealed=false;UI.noteKey=null;noteFlash(id)}
  else if(a==='word-group'){UI.wordGroup=v;renderNotes()}
  else if(a==='affair-cat'){UI.affairCat=v;renderNotes()}
