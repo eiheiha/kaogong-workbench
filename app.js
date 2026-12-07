@@ -173,7 +173,7 @@ function ansInsertAt(ta,text,start,end){
  var pos=(before+text).length;try{ta.setSelectionRange(pos,pos)}catch(e){}
  if(typeof refreshAnswerWYSIWYG==='function')refreshAnswerWYSIWYG();
 }
-function formulaBarHTML(){return '<div class="row" style="flex-wrap:wrap;gap:5px;margin-top:5px">'+[['table','插入表格'],['fracnum','分数 〔a/b〕'],['c','C(n,m)'],['a','A(n,m)'],['frac','分数比例'],['prob','概率模板'],['eng','工程模板'],['eq','方程模板'],['gpos','图推·定位'],['grev','图推·考点']].map(function(x){return '<button class="btn sm" type="button" data-finsert="'+x[0]+'" style="width:auto;flex:0 0 auto;margin-bottom:0">'+x[1]+'</button>'}).join('')+'</div>'}
+function formulaBarHTML(){return '<div class="tiny muted" style="margin:7px 0 3px">插入表格 / 分数 / 常用模板（点一下放到光标处）：</div><div class="row" style="flex-wrap:wrap;gap:5px;margin-top:5px">'+[['table','▦ 插入表格'],['fracnum','½ 分数'],['c','C(n,m)'],['a','A(n,m)'],['frac','分数比例'],['prob','概率模板'],['eng','工程模板'],['eq','方程模板'],['gpos','图推·定位'],['grev','图推·考点']].map(function(x){var hot=x[0]==='table'||x[0]==='fracnum';return '<button class="btn sm" type="button" data-finsert="'+x[0]+'" style="width:auto;flex:0 0 auto;margin-bottom:0'+(hot?';background:var(--tealbg);border-color:#B9E4D3;color:var(--teal);font-weight:600':'')+'">'+x[1]+'</button>'}).join('')+'</div>'}
 var SOURCES=['国考','广东省考','陕西省考','模拟卷','其他'];
 var SRC_TYPES=['教材 / 习题册','APP 刷题','网课讲义','自由来源'];
 var ROUND_GAP=[1,3,7,15,30],ROUND_NAME=['第一轮','第二轮','第三轮','第四轮','第五轮'];
@@ -921,8 +921,8 @@ function copyPrompt(v,txt){
  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(s).then(function(){toast('提示词已复制')}).catch(fallback)}else fallback();
 }
 function toast(msg){var t=document.getElementById('toast');t.textContent=msg;t.className='toast on';clearTimeout(t._t);t._t=setTimeout(function(){t.className='toast'},1900)}
-function showSheet(html){var s=document.getElementById('sheet');s.innerHTML=html;s.classList.add('on');document.getElementById('mask').classList.add('on')}
-function hideSheet(){try{closeSubSheet(true)}catch(e){}if(UI.timer&&UI.timer.interval){clearInterval(UI.timer.interval);UI.timer.interval=null}studyTimerCancel();document.getElementById('sheet').classList.remove('on');document.getElementById('mask').classList.remove('on')}
+function showSheet(html,wide){var s=document.getElementById('sheet');s.innerHTML=html;s.classList.toggle('wide',!!wide);s.classList.add('on');document.getElementById('mask').classList.add('on')}
+function hideSheet(){try{closeSubSheet(true)}catch(e){}if(UI.timer&&UI.timer.interval){clearInterval(UI.timer.interval);UI.timer.interval=null}studyTimerCancel();document.getElementById('sheet').classList.remove('on');document.getElementById('sheet').classList.remove('wide');document.getElementById('mask').classList.remove('on')}
 
 /* ===== 全屏看大图：长条截图默认按宽度铺满，可双指/按钮缩放 ===== */
 var IV={z:1,mode:'width',rot:0,d1:0,z1:0,lastTap:0,full:false};
@@ -3953,7 +3953,7 @@ function mistakeForm(m){
   })});
   Array.prototype.forEach.call(box.querySelectorAll('[data-rm]'),function(btn){btn.addEventListener('click',function(){UI.editReasons.splice(parseInt(btn.getAttribute('data-rm'),10),1);if(!UI.editReasons.length)UI.editReasons.push({category:CATS[0],reasonCode:defaultReasonFor(CATS[0]),reasonDetail:'',fixMethod:defaultFixFor(CATS[0]),concrete:''});renderReasonCards()})});
  }
- showSheet(h);loadThumbs();renderReasonCards();renderNoteLinks();renderTableEditBar();refreshAnswerWYSIWYG();
+ showSheet(h,true);loadThumbs();renderReasonCards();renderNoteLinks();renderTableEditBar();refreshAnswerWYSIWYG();
  var wysi=document.getElementById('m-answer-wysiwyg');
  if(wysi){
   wysi.addEventListener('input',function(){syncAnswerFromWYSIWYG();renderTableEditBar()});
