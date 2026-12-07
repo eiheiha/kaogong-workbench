@@ -736,6 +736,12 @@ function lessonTag(c,lesson){
 function taskText(x){
  var s=String((x&&x.text)||''),r=x&&x.ref;
  if(!r||!r.type)return s;
+ /* 网课回看：文案跟着课程名、回看时间点和完成状态实时走 */
+ if(r.type==='review'){
+  var rc=(ST.courses||[]).find(function(y){return y.id===r.courseId});if(!rc)return s;
+  var rr=(rc.reviews||[]).find(function(y){return y.id===r.reviewId});if(!rr)return s;
+  return '回看 · '+(rc.teacher?rc.teacher+' · ':'')+rc.name+' 第 '+num(r.lesson)+' 讲'+(rr.position?' '+rr.position:'')+'（'+String(rr.reason||'回头再看一遍')+'） '+(num(x.est)||0)+' 分'+(rr.done?' ✓已回看':'');
+ }
  if(r.type==='course'){
   var c=(ST.courses||[]).find(function(y){return y.id===r.id});if(!c)return s;
   var lesson=num(r.lesson)||0,done=(c.covered||[]).indexOf(lesson)>=0;
@@ -1287,9 +1293,36 @@ function syncRefDone(k,on){
   }else if(!on&&tp.status==='已搞定'&&x.autoRef&&x.autoRef.type==='material'&&x.autoRef.topicId===tp.id){
    tp.status=x.autoRef.prev||'未开始';delete x.autoRef;msg='资料「'+tp.name+'」已取消打卡';
   }
+ }else if(r.type==='review'){
+  var rc=(ST.courses||[]).find(function(y){return y.id===r.courseId});if(!rc)return '';
+  var rr=(rc.reviews||[]).find(function(y){return y.id===r.reviewId});if(!rr)return '';
+  if(on&&!rr.done){
+   rr.done=true;x.autoRef={type:'review',reviewId:rr.id};msg='回看记录已同步完成';
+  }else if(!on&&rr.done&&x.autoRef&&x.autoRef.type==='review'&&x.autoRef.reviewId===rr.id){
+   rr.done=false;delete x.autoRef;msg='回看记录已恢复待回看';
+  }
  }
  if(msg)toast(msg);
  return msg;
+}
+/* 回看记录 ↔ 今日任务：按 reviewId 找那条自动生成的具体任务 */
+function reviewTaskOf(rid){return (ST.tasks||[]).find(function(x){return x.ref&&x.ref.type==='review'&&x.ref.reviewId===rid})||null}
+function makeReviewTask(c,rv,date,mins){
+ var task={id:uid(),date:date||today(),text:'回看 '+c.name+' 第 '+num(rv.lesson)+' 讲',est:Math.max(5,num(mins)||25),done:false,createdAt:Date.now(),source:'网课回看',ref:{type:'review',courseId:c.id,reviewId:rv.id,lesson:num(rv.lesson)}};
+ ST.tasks.push(task);return task;
+}
+/* 课程详情里勾/取消回看，反向同步今日任务的方框；只还原由回看自动勾上的，用户手动勾的不动 */
+function syncTaskFromReview(c,rv,on){
+ var x=reviewTaskOf(rv.id);if(!x)return false;
+ var d=doneKey(x.date),k='t'+x.id,wasAuto=!!(x.autoRef&&x.autoRef.type==='review');
+ if(on){if(!d[k]){d[k]=true;x.autoRef={type:'review',reviewId:rv.id}}}
+ else if(wasAuto&&d[k]){delete d[k];delete x.autoRef}
+ return true;
+}
+function dropReviewTask(rid){
+ var x=reviewTaskOf(rid);if(!x)return false;
+ try{delete doneKey(x.date)['t'+x.id]}catch(e){}
+ ST.tasks=ST.tasks.filter(function(y){return y!==x});return true;
 }
 function rolloverTasks(){
  var t=today(),changed=false;
@@ -4909,8 +4942,9 @@ function manageCourse(id){
  });
  h+='<div class="field" style="margin-top:12px;"><label>从课表批量生成讲次</label><textarea id="co-batch" style="min-height:80px" placeholder="每行一讲，如：&#10;5月11日 资料速算技巧加减乘&#10;第2讲 5月12日 判断推理入门"></textarea></div><button class="btn wide" data-act="import-course-lessons" data-id="'+id+'">批量生成讲次</button>';
  h+='<div class="divider"></div><div class="head" style="margin-bottom:8px;"><h3>回看记录</h3><span class="tiny muted">'+(c.reviews||[]).filter(function(x){return !x.done}).length+' 条待回看</span></div>';
- (c.reviews||[]).slice().reverse().forEach(function(r,i){h+='<div class="row" style="padding:6px 0;border-top:.5px solid #EFEFE9;"><span class="check '+(r.done?'on':'')+'" data-act="toggle-rewatch" data-id="'+id+'" data-rid="'+r.id+'">'+(r.done?'✓':'')+'</span><div class="grow"><div class="'+(r.done?'done':'')+'" style="font-size:12px;">第 '+esc(r.lesson)+' 讲 · '+esc(r.position||'')+'</div><div class="tiny muted">'+esc(r.reason||'')+' · '+cnDate(r.date)+'</div></div><button class="toggle" data-act="note-from-rewatch" data-id="'+id+'" data-rid="'+r.id+'">记知识点</button><button class="toggle" data-act="del-rewatch" data-id="'+id+'" data-rid="'+r.id+'">删</button></div>'});
- h+='<div class="field" style="margin-top:10px;"><label>新增回看</label><div class="grid3"><input id="rw-lesson" type="number" placeholder="第几讲"><input id="rw-pos" placeholder="时间点"><input id="rw-date" type="date" value="'+today()+'"></div></div><div class="field"><input id="rw-reason" placeholder="为什么回头看，如：图推交叉关系没懂"></div><button class="btn wide" data-act="add-rewatch" data-id="'+id+'">加一条回看</button>';
+ h+='<div class="tiny muted" style="margin:-4px 0 8px;">新增回看会按下面的日期自动写进当天「今日任务」，并排进「今日安排」时间轴；两边打勾互相同步。</div>';
+ (c.reviews||[]).slice().reverse().forEach(function(r,i){h+='<div class="row" style="padding:6px 0;border-top:.5px solid #EFEFE9;"><span class="check '+(r.done?'on':'')+'" data-act="toggle-rewatch" data-id="'+id+'" data-rid="'+r.id+'">'+(r.done?'✓':'')+'</span><div class="grow"><div class="'+(r.done?'done':'')+'" style="font-size:12px;">第 '+esc(r.lesson)+' 讲 · '+esc(r.position||'')+'</div><div class="tiny muted">'+esc(r.reason||'')+' · '+cnDate(r.date)+'</div></div>'+(!r.done&&!reviewTaskOf(r.id)?'<button class="toggle" data-act="review-to-task" data-id="'+id+'" data-rid="'+r.id+'">排进今日</button>':'')+'<button class="toggle" data-act="note-from-rewatch" data-id="'+id+'" data-rid="'+r.id+'">记知识点</button><button class="toggle" data-act="del-rewatch" data-id="'+id+'" data-rid="'+r.id+'">删</button></div>'});
+ h+='<div class="field" style="margin-top:10px;"><label>新增回看</label><div class="grid2"><input id="rw-lesson" type="number" placeholder="第几讲"><input id="rw-pos" placeholder="时间点，如 12:30"></div><div class="grid2"><input id="rw-date" type="date" value="'+today()+'"><input id="rw-est" type="number" value="'+(num(c.minPerLesson)||25)+'" placeholder="预计分钟"></div></div><div class="field"><input id="rw-reason" placeholder="为什么回头看，如：图推交叉关系没懂"></div><button class="btn wide" data-act="add-rewatch" data-id="'+id+'">加一条回看 · 同步当天任务</button>';
  h+='<button class="btn danger wide" data-act="del-course" data-id="'+id+'">删除课程</button>';
  showSheet(h);
 }
@@ -5197,10 +5231,18 @@ else if(a==='schemes-sheet'){schemesSheet()}
   if(!delIds.length){toast('还没勾选课程');return}
   confirmBox('删除选中的 '+delIds.length+' 门网课？',function(){ST.courses=ST.courses.filter(function(x){return delIds.indexOf(x.id)<0});save();hideSheet();renderWork();toast('已删除 '+delIds.length+' 门')});return;
  }
- else if(a==='add-rewatch'){var c3=ST.courses.find(function(x){return x.id===id}),ls=num(document.getElementById('rw-lesson').value);if(!ls){toast('请填第几讲');return}c3.reviews.push({id:uid(),lesson:ls,position:document.getElementById('rw-pos').value.trim(),reason:document.getElementById('rw-reason').value.trim(),date:document.getElementById('rw-date').value||today(),done:false});save();manageCourse(id);renderWork();toast('回看已记录')}
- else if(a==='toggle-rewatch'){var c4=ST.courses.find(function(x){return x.id===id}),rv=c4.reviews.find(function(x){return x.id===el.getAttribute('data-rid')});rv.done=!rv.done;save();manageCourse(id);renderWork()}
- else if(a==='del-rewatch'){var c5=ST.courses.find(function(x){return x.id===id});c5.reviews=c5.reviews.filter(function(x){return x.id!==el.getAttribute('data-rid')});save();manageCourse(id);renderWork()}
- else if(a==='del-course'){confirmBox('删除这门课程？',function(){ST.courses=ST.courses.filter(function(x){return x.id!==id});save();hideSheet();renderWork()})}
+ else if(a==='add-rewatch'){
+  var c3=ST.courses.find(function(x){return x.id===id}),ls=num(document.getElementById('rw-lesson').value);if(!ls){toast('请填第几讲');return}
+  var estEl=document.getElementById('rw-est');
+  var rv={id:uid(),lesson:ls,position:document.getElementById('rw-pos').value.trim(),reason:document.getElementById('rw-reason').value.trim(),date:document.getElementById('rw-date').value||today(),done:false};
+  c3.reviews=c3.reviews||[];c3.reviews.push(rv);
+  var tk=makeReviewTask(c3,rv,rv.date,estEl?estEl.value:25);
+  save();manageCourse(id);renderWork();toast('回看已记录 · 已写进 '+cnDate(tk.date)+' 的今日任务和安排');return;
+ }
+ else if(a==='toggle-rewatch'){var c4=ST.courses.find(function(x){return x.id===id}),rv=c4.reviews.find(function(x){return x.id===el.getAttribute('data-rid')});rv.done=!rv.done;syncTaskFromReview(c4,rv,rv.done);save();manageCourse(id);renderWork();toast(rv.done?'回看已完成 · 今日任务同步打勾':'回看已恢复待办 · 今日任务同步取消');return}
+ else if(a==='del-rewatch'){var c5=ST.courses.find(function(x){return x.id===id}),rid5=el.getAttribute('data-rid');dropReviewTask(rid5);c5.reviews=c5.reviews.filter(function(x){return x.id!==rid5});save();manageCourse(id);renderWork();toast('回看和对应任务已删除');return}
+ else if(a==='review-to-task'){var c6=ST.courses.find(function(x){return x.id===id}),rv6=(c6.reviews||[]).find(function(x){return x.id===el.getAttribute('data-rid')});if(rv6&&!reviewTaskOf(rv6.id)){makeReviewTask(c6,rv6,today(),c6.minPerLesson);save();manageCourse(id);renderWork();toast('已排进今天的今日任务和今日安排')}return}
+ else if(a==='del-course'){confirmBox('删除这门课程？对应的回看任务会一起移除。',function(){var dc=ST.courses.find(function(x){return x.id===id});(dc&&dc.reviews||[]).forEach(function(r){dropReviewTask(r.id)});ST.courses=ST.courses.filter(function(x){return x.id!==id});save();hideSheet();renderWork()})}
  else if(a==='new-paper'){UI.editPaper=null;UI.subAdd={};UI.draftMods=null;UI.paperType=UI.anaType;go('add')}
  else if(a==='edit-paper'){UI.editPaper=id;UI.paperType=getPaper(id).type;go('add')}
  else if(a==='cancel-edit'){UI.editPaper=null;go('work')}
