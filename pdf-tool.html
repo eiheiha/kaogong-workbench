@@ -433,9 +433,11 @@ function tplMgrHTML(){
   return '<div class="card tight tplcard" data-kind="'+esc(t.id)+'"><div class="row" style="gap:6px;align-items:center"><input class="tpl-name" value="'+esc(t.name)+'" placeholder="按钮名称" style="flex:1;min-width:0"><span class="tiny muted">我的模板</span></div><div class="ans-editor tpl-editor tpl-text ta" data-markup="'+esc(t.text||'')+'" contenteditable="true" data-ph="点按钮时插入的内容（可直接 Ctrl+V 粘贴图片）"></div><div class="row" style="gap:5px;flex-wrap:wrap"><button class="btn sm" data-tpl-act="image">🖼 插图</button><button class="btn sm" data-tpl-act="save">保存</button><button class="btn sm danger" data-tpl-act="del">删除</button></div></div>';
  }).join('');
  return '<h2>管理常用模板</h2><div class="tiny muted" style="margin:-6px 0 10px">这里改的是答案编辑区上面那排按钮。名称随便起，内容就是点按钮后插到光标处的内容（多行也可以）。编辑区里可以直接 Ctrl+V 粘贴截图 / 拖入图片 / 点「🖼 插图」，图片会跟着模板一起插入解析。改完点「保存」或最下面的「完成」，改动保存在这台电脑上。</div>'
+  +'<div class="row" style="gap:6px;margin:0 0 10px"><input id="tpl-search" placeholder="🔍 搜索模板名称或内容" style="flex:1;min-width:0"><span class="tiny muted" id="tpl-filter-count"></span></div>'
   +'<div class="small" style="font-weight:600;margin:6px 0">内置模板（可改名、改内容、隐藏）</div>'+built
   +'<div class="divider"></div><div class="small" style="font-weight:600;margin:6px 0">我添加的模板</div>'+(mine||'<div class="tiny muted" style="margin:6px 0">还没有自己的模板，在下面加一个。</div>')
   +'<div class="divider"></div><div class="small" style="font-weight:600;margin:6px 0">＋ 添加新模板</div><div class="card tight"><input id="tpl-new-name" placeholder="按钮名称，如：数量·容斥" style="margin-bottom:6px"><div class="ans-editor tpl-editor tpl-text" id="tpl-new-text" contenteditable="true" data-ph="插入的内容，可直接 Ctrl+V 粘贴图片"></div><div class="row" style="gap:5px;margin-top:6px"><button class="btn sm" id="tpl-new-image">🖼 插图</button><button class="btn primary" id="tpl-new-add" style="flex:1">添加模板</button></div></div>'
+  +'<div class="divider"></div><div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn" id="tpl-export" style="flex:1">📤 导出模板包</button><button class="btn" id="tpl-import" style="flex:1">📥 导入模板包</button></div><div class="tiny muted" style="margin-top:5px;line-height:1.5">跨设备同步：一台设备导出 JSON 发到另一台导入，自定义模板、改名、隐藏设置和模板里的图片都会跟着走。</div>'
   +'<button class="btn wide" id="tpl-close" style="margin-top:12px">完成</button>';
 }
 function syncTplMgr(){
@@ -450,7 +452,9 @@ function tplPickImage(box){var inp=document.createElement('input');inp.type='fil
 function bindTplMgr(){
  var box=document.getElementById('tplmgr');if(!box)return;
  Array.prototype.forEach.call(box.querySelectorAll('.tpl-text'),function(el){tplMakeEditor(el,el.getAttribute('data-markup')||'')});
- function rerender(){syncTplMgr();box.innerHTML=tplMgrHTML();bindTplMgr();refreshFormulaBars()}
+ var search=box.querySelector('#tpl-search');
+ function rerender(){var term=search?search.value:'';syncTplMgr();box._filter=term;box.innerHTML=tplMgrHTML();bindTplMgr();refreshFormulaBars()}
+ if(search){search.value=box._filter||'';search.oninput=function(){box._filter=search.value;applyTplFilter(box,search.value)};applyTplFilter(box,search.value)}
  Array.prototype.forEach.call(box.querySelectorAll('.tplcard'),function(card){
   var k=card.getAttribute('data-kind');
   Array.prototype.forEach.call(card.querySelectorAll('[data-tpl-act]'),function(btn){btn.onclick=function(){
@@ -470,9 +474,60 @@ function bindTplMgr(){
   CUSTOM_TPLS.push({id:'u-'+Date.now()+'-'+Math.floor(Math.random()*1000),name:name,text:text});
   persistTpls();rerender();refreshFormulaBars();pdfToast('已添加「'+name+'」');
  };
+ var ex=box.querySelector('#tpl-export');if(ex)ex.onclick=exportTplPack;
+ var im=box.querySelector('#tpl-import');if(im)im.onclick=tplPickPack;
  var close=box.querySelector('#tpl-close');if(close)close.onclick=function(){syncTplMgr();closeSubSheet();refreshFormulaBars()};
 }
 function renderTplMgr(){var box=document.getElementById('tplmgr');if(!box)return;box.innerHTML=tplMgrHTML();bindTplMgr()}
+/* 模板多了以后按名称 + 内容即时筛选；隐藏只影响显示，不动数据 */
+function applyTplFilter(box,term){
+ term=String(term||'').trim().toLowerCase();var n=0;
+ Array.prototype.forEach.call(box.querySelectorAll('.tplcard'),function(card){
+  var name=(card.querySelector('.tpl-name')||{}).value||'',txt=(card.querySelector('.tpl-text')||{}).value||'';
+  var show=!term||(name+' '+txt).toLowerCase().indexOf(term)>=0;
+  card.style.display=show?'':'none';if(show)n++;
+ });
+ var lab=box.querySelector('#tpl-filter-count');if(lab)lab.textContent=term?('匹配 '+n+' 个'):'';
+}
+/* 跨设备同步：模板包含自定义模板、内置改名/覆盖/隐藏、以及模板里的图片 */
+function tplExportTexts(){
+ var a=[];
+ Object.keys(BUILTIN_TPL_NAMES).forEach(function(k){if(Object.prototype.hasOwnProperty.call(TPL_OVERRIDE,k))a.push(TPL_OVERRIDE[k]);if(TPL_NAMES[k])a.push(TPL_NAMES[k])});
+ CUSTOM_TPLS.forEach(function(t){a.push(t.text||'')});return a.join('\n');
+}
+function exportTplPack(){
+ syncTplMgr();
+ var keys=[],texts=tplExportTexts();
+ texts.replace(/〔图:([^〕]+)〕/g,function(m,tok){var k=imKey(tok);if(k&&keys.indexOf(k)<0)keys.push(k);return m});
+ Promise.all(keys.map(function(k){return tplIdbGet(k).catch(function(){return ''})})).then(function(vals){
+  var images={};keys.forEach(function(k,i){if(vals[i])images[k]=vals[i]});
+  var pack={app:'kaogong-workbench',type:'formula-tpls',version:1,createdAt:new Date().toISOString(),custom:CUSTOM_TPLS,names:TPL_NAMES,overrides:TPL_OVERRIDE,hidden:HIDDEN_TPLS,images:images};
+  var blob=new Blob([JSON.stringify(pack)],{type:'application/json'}),a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);a.download='考公模板包-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(function(){URL.revokeObjectURL(a.href)},1000);
+  pdfToast('已导出 '+CUSTOM_TPLS.length+' 个自定义模板、'+Object.keys(images).length+' 张图片，发到另一台设备导入即可');
+ }).catch(function(){pdfToast('导出失败：图片读取出错')});
+}
+function importTplPack(file){
+ if(!file)return;var r=new FileReader();
+ r.onload=function(){
+  var d;try{d=JSON.parse(r.result)}catch(err){pdfToast('模板包解析失败');return}
+  if(!d||d.type!=='formula-tpls'){pdfToast('这不是模板包文件');return}
+  if(!confirm('导入模板包？\n\n自定义模板按 ID 合并，同 ID 以导入包为准；内置模板的改名 / 内容 / 隐藏以导入包为准；图片一起带入。本机原有模板不会被删除。'))return;
+  var byId={};CUSTOM_TPLS.forEach(function(t){byId[t.id]=t});
+  (Array.isArray(d.custom)?d.custom:[]).forEach(function(t){if(t&&t.id&&t.name)byId[t.id]={id:t.id,name:String(t.name),text:String(t.text||'')}});
+  CUSTOM_TPLS=Object.keys(byId).map(function(k){return byId[k]});
+  TPL_NAMES=Object.assign({},TPL_NAMES,d.names||{});TPL_OVERRIDE=Object.assign({},TPL_OVERRIDE,d.overrides||{});
+  if(Array.isArray(d.hidden))HIDDEN_TPLS=d.hidden.filter(function(k){return Object.prototype.hasOwnProperty.call(BUILTIN_TPL_NAMES,k)});
+  persistTpls();
+  var imgs=d.images||{},keys=Object.keys(imgs);
+  Promise.all(keys.map(function(k){return tplIdbPut(k,imgs[k]).catch(function(){})})).then(function(){
+   var box=document.getElementById('tplmgr');if(box){box.innerHTML=tplMgrHTML();applyTplFilter(box,box._filter);bindTplMgr()}
+   refreshFormulaBars();pdfToast('已导入 '+CUSTOM_TPLS.length+' 个自定义模板、'+keys.length+' 张图片');
+  });
+ };
+ r.readAsText(file);
+}
+function tplPickPack(){var inp=document.createElement('input');inp.type='file';inp.accept='application/json,.json';inp.style.display='none';document.body.appendChild(inp);inp.onchange=function(){var f=inp.files[0];if(f)importTplPack(f);setTimeout(function(){inp.remove()},0)};inp.click()}
 function insertFormula(btn,kind){
  var ta=btn.closest('.field')?btn.closest('.field').querySelector('textarea[data-f="answer"]'):null;
  if(!ta)return;
