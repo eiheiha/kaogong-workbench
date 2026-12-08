@@ -1698,6 +1698,32 @@ function guessMaterialForPreview(x){
  });
  return best?{matId:best.matId,topicId:best.topicId}:null;
 }
+/* 分段任务（1/2、2/2 这类）归组：去掉 part/parts 后按引用身份认作同一件事。
+   整组全部完成才算 100%，才联动资料库专题 / 课程讲次；取消任一段就还原整组的联动。 */
+function refGroupKey(r){
+ if(!r||!r.type)return '';
+ var ph=(r.type==='course')?(normalizePhase(r.phase)||'learn'):(normalizePhase(r.phase)||'');
+ return [r.type,String(r.id||''),String(r.lesson||''),String(r.topicId||''),String(r.matId||''),ph].join('|');
+}
+function isPartTask(y){var r=y&&y.ref;return !!(r&&num(r.part)>0&&num(r.parts)>1&&num(r.part)<=num(r.parts))}
+function refGroup(x){
+ /* 只有带 part/parts 的分段任务才归组；普通任务各自独立，避免跨天重排的同讲任务被误绑在一起 */
+ if(!isPartTask(x))return [x];
+ var gk=refGroupKey(x.ref);
+ return (ST.tasks||[]).filter(function(y){return y&&isPartTask(y)&&refGroupKey(y.ref)===gk});
+}
+function refGroupAllDone(x){
+ var g=refGroup(x);
+ return g.length>0&&g.every(function(y){return isDone(y.date||today(),'t'+y.id)});
+}
+/* 找组内持有本次自动联动标记的任务（可能是另一段完成的），用来在取消时还原 */
+function refAutoHolder(x,type,id){
+ var hit=null;
+ refGroup(x).forEach(function(y){
+  if(y.autoRef&&y.autoRef.type===type&&(id==null||y.autoRef.topicId===id||y.autoRef.lesson===id))hit=y;
+ });
+ return hit;
+}
 function syncRefDone(k,on){
  var rx=reviewExtra(k);
  if(rx){
@@ -1707,12 +1733,19 @@ function syncRefDone(k,on){
  }
  var x=taskByDoneKey(k);if(!x||!x.ref)return '';
  var r=x.ref,msg='';
+ /* 分段任务：只在整组全完成时联动；部分段打勾不改进度，取消任一段则还原整组联动。
+    普通任务沿用传入的 on，保持 toggleDone / setPart 的既有语义。 */
+ var grouped=isPartTask(x)&&refGroup(x).length>1;
+ var allDone=grouped?refGroupAllDone(x):!!on;
  if(r.type==='course'){
   var ph=normalizePhase(r.phase)||'learn';
   /* 预习=做资料库资料：不联动课程进度，改为联动配套资料专题打勾 */
   if(ph==='preview'){
    var gm=guessMaterialForPreview(x);
-   if(gm&&gm.matId){msg=syncMaterialTopic(x,gm.matId,gm.topicId,x.text,on);if(msg){toast(msg);return msg}}
+   if(!gm||!gm.matId)return '';
+   if(allDone){msg=syncMaterialTopic(x,gm.matId,gm.topicId,x.text,true)}
+   else{var ph2=refAutoHolder(x,'material',gm.topicId||null);if(ph2)msg=syncMaterialTopic(ph2,gm.matId,gm.topicId,x.text,false)}
+   if(msg){toast(msg);return msg}
    return '';
   }
   /* 复盘不动课程进度 */
@@ -1720,14 +1753,16 @@ function syncRefDone(k,on){
   var c=(ST.courses||[]).find(function(y){return y.id===r.id});if(!c)return '';
   var lesson=Math.max(1,num(r.lesson)||1);c.covered=c.covered||[];
   var had=c.covered.indexOf(lesson)>=0;
-  if(on&&!had){
+  if(allDone&&!had){
    c.covered.push(lesson);c.covered.sort(function(a,b){return a-b});
    x.autoRef={type:'course',lesson:lesson};msg='网课第 '+lesson+' 讲已同步打卡';
-  }else if(!on&&had&&x.autoRef&&x.autoRef.type==='course'&&x.autoRef.lesson===lesson){
-   c.covered=c.covered.filter(function(n){return n!==lesson});delete x.autoRef;msg='网课第 '+lesson+' 讲已取消打卡';
+  }else if(!allDone&&had){
+   var ch=refAutoHolder(x,'course',lesson);
+   if(ch){c.covered=c.covered.filter(function(n){return n!==lesson});delete ch.autoRef;msg='网课第 '+lesson+' 讲已取消打卡'}
   }
  }else if(r.type==='material'){
-  msg=syncMaterialTopic(x,r.id,r.topicId,x.text,on);
+  if(allDone)msg=syncMaterialTopic(x,r.id,r.topicId,x.text,true);
+  else{var mh=refAutoHolder(x,'material',r.topicId||null);if(mh)msg=syncMaterialTopic(mh,r.id,r.topicId,x.text,false)}
  }else if(r.type==='review'){
   var rc=(ST.courses||[]).find(function(y){return y.id===r.courseId});if(!rc)return '';
   var rr=(rc.reviews||[]).find(function(y){return y.id===r.reviewId});if(!rr)return '';
