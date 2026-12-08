@@ -1122,6 +1122,31 @@ function taskDedupeKey(x){
  }
  return d+'|'+String((x&&x.text)||'').replace(/\s+/g,'').trim();
 }
+/* 从 AI 原文里提取这一讲的具体名称：去掉阶段前缀、时长、分段，保留 AI/用户写明的讲次内容。
+   带 ref 的任务文案会被 taskText() 重建，原文里明确写的讲次名会丢，这里单独取出来放到紫色高亮位。 */
+function aiLessonText(x){
+ var s=String((x&&(x.aiText||x.text))||'').trim();
+ if(!s)return '';
+ s=s.replace(/^(资料\s*[·•]\s*预习|网课|复盘|回看)\s*[·•：:\s]*/,'');
+ s=s.replace(/[（(]\s*\d+\s*\/\s*\d+\s*[)）]\s*$/,'');
+ s=s.replace(/\s+\d+\s*分(钟)?\s*$/,'');
+ s=s.replace(/\s+✓已(看|搞定|回看)\s*$/,'');
+ s=s.replace(/^第\s*[0-9零一二三四五六七八九十百]+\s*讲\s*[·•：:\s]*/,'');
+ return s.trim();
+}
+/* 讲次日期：优先课表上录的该讲日期，没有就退回任务当天 */
+function lessonDateText(x,c,lesson){
+ var ls=(c&&c.lessons||[]).find(function(y){return num(y.no)===lesson});
+ var d=ls&&String(ls.date||'').trim();
+ if(!d&&x&&x.date)d=cnDate(x.date);
+ return d||'';
+}
+/* 这一讲在紫色高亮位的展示：「日期 · 讲次名称」 */
+function lessonHiText(x,c,lesson){
+ var n=aiLessonText(x),d=lessonDateText(x,c,lesson);
+ if(n&&d)return d+' · '+n;
+ return n||d||'';
+}
 /* 课表上的讲次日期 + 讲次标题，一并带进任务文案，照着就能找到是哪一讲 */
 function lessonTag(c,lesson){
  var ls=(c.lessons||[]).find(function(y){return num(y.no)===lesson});if(!ls)return '';
@@ -1228,13 +1253,13 @@ function importAIPlan(days,mode){
      /* 重新导入计划时同步 AI 给的新时间：否则删掉固定时段后重导，旧任务时间仍旧、新时段一直空着 */
      hit.timeStart=t.timeStart;
      if(t.timeEnd!=null)hit.timeEnd=t.timeEnd;else delete hit.timeEnd;
-     hit.text=t.text;hit.est=t.est;updated++;
+     hit.text=t.text;hit.aiText=t.text;hit.est=t.est;updated++;
     }
     else if(!filled)skipped++;
     return;
    }
    if(mode==='refs'){skipped++;return}                      // 只补引用：不新增、不清空
-   var o={id:uid(),date:day.date,text:t.text,est:t.est,done:false,createdAt:Date.now(),source:'AI计划',planId:planId,slot:t.slot};
+   var o={id:uid(),date:day.date,text:t.text,aiText:t.text,est:t.est,done:false,createdAt:Date.now(),source:'AI计划',planId:planId,slot:t.slot};
    if(t.timeStart!=null)o.timeStart=t.timeStart;
    if(t.timeEnd!=null)o.timeEnd=t.timeEnd;
    if(ref)o.ref=ref;
@@ -1778,12 +1803,15 @@ function previewTopicsSheet(key){
 /* v139 时间轴标题结构化：第一行只放阶段前缀，第二行放课程/资料/篇数/时长；资料名单独配色，
    和篇数、进度区分开。只是展示层，taskText() 纯text 保持原样供清单/导入/去重使用。 */
 function rowTitleFields(pt){
- var f={label0:'',mats:[],partTag:'',doneMark:''};
+ var f={label0:'',mats:[],partTag:'',doneMark:'',hi:''};
  if(!pt||!pt.ref)return f;
  var r=pt.ref,c=(ST.courses||[]).find(function(y){return y.id===r.id});
  if(c){
-  f.label0=esc(c.name)+' 第 '+num(r.lesson)+' 讲'+esc(lessonTag(c,num(r.lesson)));
-  if(normalizePhase(r.phase)==='learn'&&(c.covered||[]).indexOf(num(r.lesson))>=0)f.doneMark='✓已看';
+  f.label0=esc(c.name)+' 第 '+num(r.lesson)+' 讲';
+  var ph=normalizePhase(r.phase)||'learn';
+  /* 紫色高亮位放最重要的定位信息：日期 + AI 原文里明确的讲次名称 */
+  f.hi=esc(lessonHiText(pt,c,num(r.lesson)));
+  if(ph==='learn'&&(c.covered||[]).indexOf(num(r.lesson))>=0)f.doneMark='✓已看';
  }
  if(num(r.parts)>1)f.partTag='（'+(num(r.part)||1)+'/'+num(r.parts)+'）';
  var mt=previewTopicsOf(pt),map={};
@@ -1795,13 +1823,13 @@ function rowTitleFields(pt){
  return f;
 }
 function taskTitleHTML(r,done){
- var pre='',main='',meta='';
+ var pre='',main='',meta='',hi=r.hi||'';
  if(r.preview){
   pre='资料 · 预习';
   var mnames=[];
   (r.preview.mats||[]).forEach(function(g){if(g.name&&mnames.indexOf(g.name)<0)mnames.push(g.name)});
   var mtxt=mnames.length<=2?mnames.join('、'):(mnames.slice(0,2).join('、')+' 等 '+mnames.length+' 份');
-  main=(r.label0||'')+(mtxt?' <span class="tl-mat">'+esc(mtxt)+'</span>':'')+' '+r.preview.total+' 篇';
+  main=(r.label0||'')+(mtxt?' '+esc(mtxt):'')+' '+r.preview.total+' 篇';
   meta='<span class="tl-ok">'+r.preview.done+'/'+r.preview.total+' 已搞定</span> · '+(num(r.est)||0)+' 分';
  }else{
   var m=String(r.label||'').match(/^(资料 · 预习|网课|复盘|回看) · (.*)$/);
@@ -1812,9 +1840,11 @@ function taskTitleHTML(r,done){
  }
  if(r.partTag)meta+=' · '+esc(r.partTag);
  if(r.doneMark)meta+=' · '+esc(r.doneMark);
+ /* 第二行放课程名/讲次，高的紫色行单独放「日期 + 讲次名称」；打卡后这行不划删除线，仍看得出是哪讲 */
  return '<span class="tl-title'+(done?' done':'')+'">'+
   (pre?'<span class="tl-pre">'+esc(pre)+'</span>':'')+
   '<span class="tl-main">'+main+'</span>'+
+  (hi?'<span class="tl-hi">'+hi+'</span>':'')+
   '<span class="tl-meta">'+meta+'</span></span>';
 }
 /* 展开面板里单独给某一篇打勾：只改资料库那一篇的状态，不动任务本身的完成状态，
@@ -3449,9 +3479,9 @@ function renderWorkInner(){
     这里改用规划里的真实起止显示，元信息行才是用户设的时段，不再塞进标题括号。 */
  plan.assigned.forEach(function(a){
   var rc=a.task.custom,showReal=rc&&rc.type==='recite'&&rc.start!=null&&rc.end!=null;
-  var pt=previewTaskOfKey(a.task.key),pg=pt?previewProgressOf(pt):null,tf=rowTitleFields(pt);
+  var pt=previewTaskOfKey(a.task.key),pg=pt?previewProgressOf(pt):null,tf=rowTitleFields(taskByKey(a.task.key));
   if(pg)pg.mats=tf.mats;
-  rows.push({start:showReal?rc.start:a.start,end:showReal?rc.end:a.end,label:a.task.label,key:a.task.key,est:a.task.est,dispEst:a.task.dispEst,type:a.task.type,source:a.task.source,recite:showReal,kind:rc&&rc.kind,preview:pg&&pg.total>1?pg:null,label0:tf.label0,partTag:tf.partTag,doneMark:tf.doneMark});
+  rows.push({start:showReal?rc.start:a.start,end:showReal?rc.end:a.end,label:a.task.label,key:a.task.key,est:a.task.est,dispEst:a.task.dispEst,type:a.task.type,source:a.task.source,recite:showReal,kind:rc&&rc.kind,preview:pg&&pg.total>1?pg:null,label0:tf.label0,partTag:tf.partTag,doneMark:tf.doneMark,hi:tf.hi});
  });
  /* 跨午夜时段合并成一条：晚段(23:00-24:00 或结束小于开始)与同名凌晨段(00:00-xx)合成「23:00 – 次日 06:30」 */
  var fixedRows=[],skipMate={},mateEnd={};
