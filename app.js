@@ -673,13 +673,17 @@ function viewShift(n){viewSet(addDays(viewDay(),n))}
 function viewDateNavHTML(){
  var d=viewDay(),ro=!viewIsToday(),wd=['日','一','二','三','四','五','六'][new Date(d+'T00:00:00').getDay()];
  var lab=cnDate(d)+' 周'+wd;
- return '<div class="chips" style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin:-2px 0 8px;padding:5px 7px;background:var(--soft,#F7F6F1);border-radius:12px;">'+
-  '<button class="chip" data-act="view-shift" data-v="-1" title="前一天">‹ 前一天</button>'+
-  '<button class="chip '+(ro?'':'on')+'" data-act="view-today">今</button>'+
-  '<button class="chip" data-act="view-shift" data-v="1" title="后一天">后一天 ›</button>'+
-  '<button class="chip" data-act="view-cal" title="选任意日期">📅 选日期</button>'+
-  '<span class="tiny muted grow" style="text-align:right;">'+lab+(ro?' · 回看':'')+'</span>'+
-  (ro?'<button class="chip on" data-act="view-today">回今天</button>':'')+'</div>';
+ /* 日期单独占一行，按钮下面等宽排四个：避免窄屏把「12月9日 周三」挤成三行 */
+ return '<div style="margin:-2px 0 8px;padding:8px 9px;background:var(--soft,#F7F6F1);border-radius:14px;">'+
+  '<div class="row" style="gap:6px;margin-bottom:7px;"><span class="small" style="font-weight:600;white-space:nowrap;">'+lab+'</span>'+
+  (ro?'<span class="pill amber" style="white-space:nowrap;">回看</span>':'')+'<span class="grow"></span>'+
+  (ro?'<button class="chip on" data-act="view-today" style="white-space:nowrap;">回今天</button>':'')+'</div>'+
+  '<div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;">'+
+  '<button class="chip" data-act="view-shift" data-v="-1" title="前一天" style="white-space:nowrap;padding:6px 2px;overflow:hidden;text-overflow:ellipsis;">‹ 前一天</button>'+
+  '<button class="chip '+(ro?'':'on')+'" data-act="view-today" style="white-space:nowrap;padding:6px 2px;">今天</button>'+
+  '<button class="chip" data-act="view-shift" data-v="1" title="后一天" style="white-space:nowrap;padding:6px 2px;overflow:hidden;text-overflow:ellipsis;">后一天 ›</button>'+
+  '<button class="chip" data-act="view-cal" title="选任意日期" style="white-space:nowrap;padding:6px 2px;overflow:hidden;text-overflow:ellipsis;">📅 选日期</button>'+
+  '</div></div>';
 }
 function viewCalSheet(){
  var d=viewDay(),h='<h2>跳到某一天</h2><div class="note" style="margin:0 0 10px;">选好日期后，「今日安排」和「今日任务」会显示那天的计划与打卡状态；<b>只能打卡，改计划要先回今天</b>。</div>';
