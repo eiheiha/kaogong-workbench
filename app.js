@@ -932,11 +932,11 @@ function buildPlanPrompt(){
  lines.push('你是一位公考备考规划师。请根据下面我的真实情况，制定从 '+t+' 到 '+target+' 的每日备考计划。');
  lines.push('要求：①只避让下面【生效固定时段】里列出的时段，并严格按每个方案标注的生效周几来避让——比如某方案只在每周六、周日生效，那工作日就照常排、只有周末才避开它。标为「未启用」的方案不产生固定时段，已经删除的时段（哪怕以前叫「机动」）也完全空闲，这些时间必须正常排学习任务，不要再避让；②结合我的网课进度、资料库专题、错题、知识点、背诵清单来排，而不是写通用套话；③内容具体到"做哪一讲/哪一章/哪类题/复盘哪道题"，不要"等/…"这类省略；④一周7天内容要错开、有专项侧重，不要7天重复；⑤每条任务都必须给 start 和 end（24 小时制 HH:MM），end 减 start 等于 est 分钟；⑥ start/end 只能落在当天没被固定时段和固定背诵时段占用的空档里（按周几判断哪些方案生效），同一天任务时间不要重叠，依次往后排；⑦当天空档不够就少排几条，不要硬塞、不要排进固定时段；⑧输出 JSON。');
  lines.push('JSON 格式（只输出 JSON，不要解释）：');
- lines.push('{"type":"kaogong-plan","version":1,"days":[{"date":"YYYY-MM-DD","tasks":[{"text":"具体任务","est":分钟,"start":"HH:MM","end":"HH:MM","slot":"上午/下午/晚上","ref":{"type":"course","id":"照抄下面 c1 后的 id= 原文","lesson":6,"phase":"learn","part":1,"parts":2}},{"text":"资料 · 预习 具体任务","est":分钟,"start":"HH:MM","end":"HH:MM","ref":{"type":"course","id":"课程 id","lesson":6,"phase":"preview","matId":"照抄下面 m1 后 id= 原文","topicId":"照抄该资料专题 tN 后 id= 原文"}}]}]}');
+ lines.push('{"type":"kaogong-plan","version":1,"days":[{"date":"YYYY-MM-DD","tasks":[{"text":"具体任务","est":分钟,"start":"HH:MM","end":"HH:MM","slot":"上午/下午/晚上","ref":{"type":"course","id":"照抄下面 c1 后的 id= 原文","lesson":6,"phase":"learn","part":1,"parts":2}},{"text":"资料 · 预习 具体任务","est":分钟,"start":"HH:MM","end":"HH:MM","ref":{"type":"course","id":"课程 id","lesson":6,"phase":"preview","topics":[{"matId":"照抄下面 m1 后 id= 原文","topicId":"照抄该资料专题 tN 后 id= 原文"},{"matId":"资料 id","topicId":"另一个专题 tN 的 id"}]}}]}]}');
  lines.push('时间示例：某天 09:00-11:30 空着、12:00-13:00 吃饭，排一条 90 分钟任务就写 start="09:00",end="10:30"，下一条接着 start="10:30"，不能写 start="12:00"。导入后任务会严格排在你写的时间段里，系统只负责避开固定时段。');
  lines.push('ref 是可选的"身份证"：只要任务是在学我某门网课的某一讲、或练我资料库的某个专题，就务必带上。网课写 {"type":"course","id":"下面 [cN] 后 id= 那一串","lesson":讲次数字,"phase":"阶段"}；资料写 {"type":"material","id":"下面 [mN] 后 id= 那一串","topicId":"下面专题 tN 后 id= 那一串"}。id 必须照抄原文，不要自己编、也不要只写 c1/m1/t1。刷题、模考、背诵这类没有对应课程/资料的任务不要带 ref。带上 ref 后，我改课程名、加新讲次或新专题时，计划文案会自动跟着更新，不用重排整份计划。');
  lines.push('同一讲分三阶段，务必分别排成三条任务并各给一个 start/end，phase 只能取 preview / learn / review：preview=预习，就是做资料库里的资料（这一讲配套的讲义/专题），text 开头写「资料 · 预习」；learn=真正听网课，text 开头写「网课」；review=听完整理这一讲错题，text 开头写「复盘」。三阶段的 text 不要都写成「网课」，否则会被当成同一条任务跳过。');
- lines.push('重要：预习阶段是在做资料库的资料，必须在它的 ref 里额外带上 matId 和 topicId——matId 照抄下面资料库清单里对应资料 [mN] 后的 id= 原文，topicId 照抄该资料下要做的那个专题 tN 后的 id= 原文（挑最贴合这一讲内容的专题）。这样给预习打卡时，系统会自动把资料库里这份专题也标为「已搞定」，取消打卡会还原。如果实在没有对应资料/专题，可以不写，但写完预习请让资料库进度能跟上。learn 完成联动课程讲次打勾，preview 完成联动资料库专题打勾，review 不动进度。');
+ lines.push('重要：预习阶段是在做资料库的资料，必须在它的 ref 里写 topics 数组，列出这一讲要做的【全部】资料专题——每项 {"matId":"资料 id","topicId":"专题 id"}，id 都照抄下面资料库清单原文。课表和资料的对应关系不是死的 1 对 1：可能一节课对应多篇专题（1 对多），也可能两节课分别对应同一本资料的不同专题（多对多）。【具体哪一讲做哪几篇、几节课分完一本资料，以我在「我补充的要求」里跟你说的为准；我没特别说明时按专题内容和讲次顺序合理对应，并把每一讲要做的专题 id 都写进它那条任务的 topics。】预习打卡时，系统会把 topics 里这几篇专题【一起】标为「已搞定」，取消打卡会一起还原；只写单篇也兼容（可写 matId/topicId 或只含一项的 topics）。如果确实没有对应资料/专题，可以不写。learn 完成联动课程讲次打勾，preview 完成联动资料库专题打勾，review 不动进度。');
  lines.push('网课 / 资料可以拆成几段时间学：同一讲或同一专题若分成两条任务，text 里写清「（1/2）」「（2/2）」这类百分比，并在 ref 里同时写 part=第几段、parts=一共几段（两段就分别写 1/2 和 2/2），每条各给自己的 start/end，不要合并成一条。系统会显示成「（1/2）」并当作两条独立任务打卡，拆解比例由你按内容多少决定。');
  lines.push('');
  lines.push('=== 我的固定时段（这些时间不排学习；按方案+周几区分）===');
@@ -999,10 +999,22 @@ function normAIRef(r){
   if(ph)o.phase=ph;
   var pa=num(r.part)||0,pb=num(r.parts)||0;
   if(pa>0&&pb>1&&pa<=pb){o.part=pa;o.parts=pb}
-  /* 预习=做资料库资料：带上配套资料/专题，打勾时联动资料库专题打勾 */
+  /* 预习=做资料库资料：支持一对多（一节课多篇）/ 多对多（两节课分多篇）。
+     ref.topics=[{matId,topicId},...]；也兼容旧的单 matId/topicId 指针。 */
   var rawMat=String(r.matId||r.materialId||'').trim();
   if(rawMat){var matId=refIdOf(rawMat,'material');if(matId)o.matId=matId}
   if(o.matId&&r.topicId){var ma=(ST.materials||[]).find(function(x){return x.id===o.matId});var tid=topicIdOf(r.topicId,ma);if(tid)o.topicId=tid}
+  if(Array.isArray(r.topics)&&r.topics.length){
+   var ts=[],seen={};
+   r.topics.forEach(function(t){
+    var rm=String((t&&(t.matId||t.materialId))||'').trim();if(!rm)return;
+    var mid=refIdOf(rm,'material');if(!mid)return;
+    var m2=(ST.materials||[]).find(function(x){return x.id===mid});
+    var t2=topicIdOf((t&&(t.topicId||t.topic)),m2);if(!t2)return;
+    if(!seen[mid+'|'+t2]){seen[mid+'|'+t2]=1;ts.push({matId:mid,topicId:t2})}
+   });
+   if(ts.length){o.topics=ts;o.matId=ts[0].matId;o.topicId=ts[0].topicId}  /* 首条同时写顶层，兼容旧读法与文案 */
+  }
   return o;
  }
  if(type==='material'){
@@ -1102,10 +1114,16 @@ function taskText(x){
   var tail=ph==='preview'?'（做资料库资料）':ph==='review'?'（整理错题）':'';
   var part=r.parts>1?('（'+(r.part||1)+'/'+r.parts+'）'):'';
   var matTail='';
-  if(ph==='preview'&&r.matId){
-   var pm=(ST.materials||[]).find(function(y){return y.id===r.matId});
-   if(pm){var pt=(pm.topics||[]).find(function(y){return y.id===r.topicId});
-    matTail=' · '+pm.name+(pt?' · '+pt.name:'')+(pt&&pt.status==='已搞定'?' ✓已搞定':'');}
+  if(ph==='preview'){
+   var mt=previewTopicsOf(x),mnames=[],mdone=0,mseen={};
+   mt.forEach(function(t){
+    var pm=(ST.materials||[]).find(function(y){return y.id===t.matId});if(!pm)return;
+    var pt=(pm.topics||[]).find(function(y){return y.id===t.topicId});if(!pt)return;
+    var nm=pt.name;if(!mseen[pm.name]){mnames.push(pm.name);mseen[pm.name]=1}
+    if(mnames.indexOf(nm)<0&&mnames.length<=4)mnames.push(nm);
+    if(pt.status==='已搞定')mdone++;
+   });
+   if(mnames.length)matTail=' · '+mnames.slice(0,5).join(' / ')+(mt.length>1?'（'+mdone+'/'+mt.length+' 篇已搞定）':(mdone?' ✓已搞定':''));
   }
   return prefix+' · '+(c.teacher?c.teacher+' · ':'')+c.name+' 第 '+lesson+' 讲'+lessonTag(c,lesson)+tail+matTail+' '+(num(x.est)||0)+' 分'+part+(ph==='learn'&&done?' ✓已看':'');
  }
@@ -1189,7 +1207,7 @@ function importAIPlan(days,mode){
  save();return {added:added,skipped:skipped,linked:linked,updated:updated,planned:planned,planId:planId};
 }
 function aiPlanSheet(){
- var h='<h2>导入 AI 备考计划</h2><div class="note blue" style="margin-bottom:10px;">①点"复制提示词"，把你的真实进度一起发给任意 AI（<b>只列已启用、当天生效的固定时段</b>；未启用方案和已删除的时段会写明"完全空闲、可以排任务"，避免 AI 继续避让；课程/资料带身份证，预习=做资料库资料（会带资料/专题 id，打卡后自动联动资料库打勾）、网课=听课，拆成 1/2、2/2 两段也会写清）；②把 AI 输出的 JSON 粘回来导入。AI 会给每条任务写具体起止时间，导入后严格排在你写的时间段里（只避开固定时段）；任务按日期出现在"今日安排/今日任务"，照常打卡、修改比例。</div>';
+ var h='<h2>导入 AI 备考计划</h2><div class="note blue" style="margin-bottom:10px;">①点"复制提示词"，把你的真实进度一起发给任意 AI（<b>只列已启用、当天生效的固定时段</b>；未启用方案和已删除的时段会写明"完全空闲、可以排任务"，避免 AI 继续避让；课程/资料带身份证，预习=做资料库资料（可带多篇专题 id，打卡后一起联动资料库打勾；课表与资料支持 1 对多 / 多对多，具体哪课做哪几篇由你和 AI 说好）、网课=听课，拆成 1/2、2/2 两段也会写清）；②把 AI 输出的 JSON 粘回来导入。AI 会给每条任务写具体起止时间，导入后严格排在你写的时间段里（只避开固定时段）；任务按日期出现在"今日安排/今日任务"，照常打卡、修改比例。</div>';
  h+=promptSummary();
  h+='<button class="btn primary wide" data-act="copy-prompt" data-v="plan" style="margin-bottom:8px">复制 AI 提示词（含我的全部进度）</button>';
  h+='<div class="field" style="margin-top:10px"><label>粘贴 AI 输出的 JSON</label><textarea id="ai-plan-json" style="min-height:150px;font-size:12px" placeholder=\'{"type":"kaogong-plan","version":1,"days":[...]}\'></textarea></div>';
@@ -1671,17 +1689,37 @@ function reviewExtra(k){
  for(var i=0;i<cs.length;i++){var rv=(cs[i].reviews||[]).find(function(x){return x.id===rid});if(rv)return {c:cs[i],rv:rv}}
  return null;
 }
-/* 把某条资料专题按 on/off 联动打勾，返回提示文字；只还原本任务 autoRef 记下的改动，不碰用户原有进度 */
+/* 取一条课表任务关联的【全部】资料专题：ref.topics 数组优先（一节课多篇/两节课分多篇），
+   其次旧的单 matId/topicId，最后按文案反查。返回 [{matId,topicId},...]。 */
+function previewTopicsOf(x){
+ var r=(x&&x.ref)||{},out=[],seen={};
+ if(Array.isArray(r.topics)&&r.topics.length)r.topics.forEach(function(t){
+  if(t&&t.matId&&t.topicId&&!seen[t.matId+'|'+t.topicId]){seen[t.matId+'|'+t.topicId]=1;out.push({matId:t.matId,topicId:t.topicId})}
+ });
+ if(!out.length&&r.matId)out.push({matId:r.matId,topicId:r.topicId||''});
+ if(!out.length){var gm=guessMaterialForPreview(x);if(gm&&gm.matId)out.push({matId:gm.matId,topicId:gm.topicId||''})}
+ return out;
+}
+/* 把一条资料专题按 on/off 联动打勾，返回提示文字；只还原本任务记录下的改动，不碰用户原有进度。
+   记录写在 x.autoRefs 数组（支持一任务多篇），同时兼容旧的单 x.autoRef。 */
 function syncMaterialTopic(x,matId,topicId,text,on){
  var m=(ST.materials||[]).find(function(y){return y.id===matId});if(!m)return '';
  var tp=(m.topics||[]).find(function(y){return y.id===topicId});
  if(!tp&&topicId)tp=(m.topics||[]).find(function(y){return y.name&&String(text||'').indexOf(y.name)>=0});
  if(!tp)return '';
+ x.autoRefs=x.autoRefs||[];
+ var rec=x.autoRefs.find(function(z){return z.type==='material'&&z.matId===m.id&&z.topicId===tp.id});
  if(on&&tp.status!=='已搞定'){
-  x.autoRef={type:'material',topicId:tp.id,prev:tp.status||'未开始'};tp.status='已搞定';return '资料「'+tp.name+'」已同步打卡';
+  /* 每次联动都刷新原状态：用户中途手动改过（如未开始→在看）再联动，取消时要还原到「在看」 */
+  if(rec)rec.prev=tp.status||'未开始';
+  else{rec={type:'material',matId:m.id,topicId:tp.id,prev:tp.status||'未开始'};x.autoRefs.push(rec)}
+  x.autoRef={type:'material',topicId:tp.id,prev:rec.prev};   /* 旧字段兼容 */
+  tp.status='已搞定';return '资料「'+tp.name+'」已同步打卡';
  }
- if(!on&&tp.status==='已搞定'&&x.autoRef&&x.autoRef.type==='material'&&x.autoRef.topicId===tp.id){
-  tp.status=x.autoRef.prev||'未开始';delete x.autoRef;return '资料「'+tp.name+'」已取消打卡';
+ if(!on&&tp.status==='已搞定'&&rec){
+  tp.status=rec.prev||'未开始';x.autoRefs=x.autoRefs.filter(function(z){return z!==rec});
+  if(x.autoRef&&x.autoRef.topicId===tp.id)delete x.autoRef;
+  return '资料「'+tp.name+'」已取消打卡';
  }
  return '';
 }
@@ -1716,11 +1754,13 @@ function refGroupAllDone(x){
  var g=refGroup(x);
  return g.length>0&&g.every(function(y){return isDone(y.date||today(),'t'+y.id)});
 }
-/* 找组内持有本次自动联动标记的任务（可能是另一段完成的），用来在取消时还原 */
+/* 找组内持有本次自动联动标记的任务（可能是另一段完成的），用来在取消时还原。
+   同时认旧的单 autoRef 和新的多专题 autoRefs 数组。 */
 function refAutoHolder(x,type,id){
  var hit=null;
  refGroup(x).forEach(function(y){
   if(y.autoRef&&y.autoRef.type===type&&(id==null||y.autoRef.topicId===id||y.autoRef.lesson===id))hit=y;
+  if(y.autoRefs&&y.autoRefs.some(function(z){return z.type===type&&(id==null||z.topicId===id||z.lesson===id)}))hit=y;
  });
  return hit;
 }
@@ -1741,10 +1781,22 @@ function syncRefDone(k,on){
   var ph=normalizePhase(r.phase)||'learn';
   /* 预习=做资料库资料：不联动课程进度，改为联动配套资料专题打勾 */
   if(ph==='preview'){
-   var gm=guessMaterialForPreview(x);
-   if(!gm||!gm.matId)return '';
-   if(allDone){msg=syncMaterialTopic(x,gm.matId,gm.topicId,x.text,true)}
-   else{var ph2=refAutoHolder(x,'material',gm.topicId||null);if(ph2)msg=syncMaterialTopic(ph2,gm.matId,gm.topicId,x.text,false)}
+   var tps=previewTopicsOf(x);
+   if(!tps.length)return '';
+   var doneN=0,undoneN=0;
+   if(allDone){
+    tps.forEach(function(t){if(syncMaterialTopic(x,t.matId,t.topicId,x.text,true))doneN++});
+    if(doneN>1)msg='资料共 '+doneN+' 篇已同步打卡';
+    else if(doneN===1)msg='资料 1 篇已同步打卡';
+   }else{
+    /* 取消任一段使整组不满：找持有 autoRefs 的段（可能不是当前段），逐篇还原它记下的改动 */
+    var holder=refAutoHolder(x,'material');
+    if(holder&&holder.autoRefs&&holder.autoRefs.length){
+     holder.autoRefs.slice().forEach(function(rec){if(syncMaterialTopic(holder,rec.matId,rec.topicId,'',false))undoneN++});
+     if(undoneN>1)msg='资料共 '+undoneN+' 篇已取消打卡';
+     else if(undoneN===1)msg='资料 1 篇已取消打卡';
+    }
+   }
    if(msg){toast(msg);return msg}
    return '';
   }
