@@ -1146,7 +1146,7 @@ function taskText(x){
   var ph=normalizePhase(r.phase)||'learn';
   /* 预习在用户口径里=做资料库资料；阶段名保留，同时把「资料 / 网课」摆在开头好一眼区分 */
   var prefix=ph==='preview'?'资料 · 预习':ph==='review'?'复盘':'网课';
-  var tail=ph==='preview'?'（做资料库资料）':ph==='review'?'（整理错题）':'';
+  var tail='';   /* v139：阶段前缀已表明身份，不再重复括号说明，避免一长串 */
   var part=r.parts>1?('（'+(r.part||1)+'/'+r.parts+'）'):'';
   var matTail='';
   if(ph==='preview'){
@@ -1163,7 +1163,7 @@ function taskText(x){
    if(mt.length>1)matTail=' · '+mtxt+' '+mt.length+' 篇（'+mdone+'/'+mt.length+' 已搞定）';
    else if(mt.length===1&&mnames.length)matTail=' · '+mnames[0]+(mdone?' ✓已搞定':'');
   }
-  return prefix+' · '+c.name+' 第 '+lesson+' 讲'+lessonTag(c,lesson)+tail+matTail+' '+(num(x.est)||0)+' 分'+part+(ph==='learn'&&done?' ✓已看':'');
+  return prefix+' · '+c.name+' 第 '+lesson+' 讲'+lessonTag(c,lesson)+matTail+' '+(num(x.est)||0)+' 分'+part+(ph==='learn'&&done?' ✓已看':'');
  }
  if(r.type==='material'){
   var m=(ST.materials||[]).find(function(y){return y.id===r.id});if(!m)return s;
@@ -1759,7 +1759,7 @@ function previewTopicsSheet(key){
   map[m.id].tps.push(tp);
  });
  var pg=previewProgressOf(x);
- var h='<h2>这讲要做 '+pg.total+' 篇</h2><div class="note" style="margin:0 0 10px;">已搞定 <b>'+pg.done+'</b> / '+pg.total+' 篇。打勾这条安排会一起联动这些专题；取消则一起还原。</div>';
+ var h='<h2>这讲要做 '+pg.total+' 篇</h2><div class="note" style="margin:0 0 10px;">已搞定 <b>'+pg.done+'</b> / '+pg.total+' 篇。可直接点每篇左边的方框单独打勾（只联动那一篇）；在外面打勾这条安排则 6 篇一起联动。</div>';
  if(!groups.length)h+='<div class="empty" style="padding:10px;">对应的资料或专题已不存在，任务文案仍是'+esc(taskText(x))+'</div>';
  groups.forEach(function(g){
   var dn=g.tps.filter(function(t){return t.status==='已搞定'}).length,pr=g.tps.length?Math.round(dn/g.tps.length*100):0;
@@ -1767,12 +1767,65 @@ function previewTopicsSheet(key){
   h+='<div class="bar" style="margin:7px 0"><i style="width:'+pr+'%;background:#1D9E75;"></i></div>';
   g.tps.forEach(function(tp){
    var cls=tp.status==='已搞定'?'teal':tp.status==='在看'?'amber':'gray';
-   h+='<div class="row" style="padding:3px 0;"><span class="dot" style="background:'+(tp.status==='已搞定'?'#1D9E75':tp.status==='在看'?'#BA7517':'#B4B2A9')+'"></span><span class="tiny grow">'+esc(tp.name)+'</span><span class="pill '+cls+'">'+esc(tp.status||'未开始')+'</span></div>';
+   var on=tp.status==='已搞定';
+   h+='<div class="row" style="padding:3px 0;"><span class="check '+(on?'on':'')+'" data-act="preview-topic-done" data-key="'+esc(key)+'" data-mid="'+esc(g.m.id)+'" data-tid="'+esc(tp.id)+'" title="'+(on?'取消这一篇':'搞定这一篇')+'">'+(on?'✓':'')+'</span><span class="tiny grow">'+esc(tp.name)+'</span><span class="pill '+cls+'">'+esc(tp.status||'未开始')+'</span></div>';
   });
   h+='</div>';
  });
  h+='<button class="btn wide" data-act="sheet-close">关闭</button>';
  showSheet(h);
+}
+/* v139 时间轴标题结构化：第一行只放阶段前缀，第二行放课程/资料/篇数/时长；资料名单独配色，
+   和篇数、进度区分开。只是展示层，taskText() 纯text 保持原样供清单/导入/去重使用。 */
+function rowTitleFields(pt){
+ var f={label0:'',mats:[],partTag:'',doneMark:''};
+ if(!pt||!pt.ref)return f;
+ var r=pt.ref,c=(ST.courses||[]).find(function(y){return y.id===r.id});
+ if(c){
+  f.label0=esc(c.name)+' 第 '+num(r.lesson)+' 讲'+esc(lessonTag(c,num(r.lesson)));
+  if(normalizePhase(r.phase)==='learn'&&(c.covered||[]).indexOf(num(r.lesson))>=0)f.doneMark='✓已看';
+ }
+ if(num(r.parts)>1)f.partTag='（'+(num(r.part)||1)+'/'+num(r.parts)+'）';
+ var mt=previewTopicsOf(pt),map={};
+ mt.forEach(function(t){
+  var m=(ST.materials||[]).find(function(y){return y.id===t.matId});if(!m)return;
+  if(!map[m.id])map[m.id]={name:m.name};
+ });
+ f.mats=Object.keys(map).map(function(k){return map[k]});
+ return f;
+}
+function taskTitleHTML(r,done){
+ var pre='',main='',meta='';
+ if(r.preview){
+  pre='资料 · 预习';
+  var mnames=[];
+  (r.preview.mats||[]).forEach(function(g){if(g.name&&mnames.indexOf(g.name)<0)mnames.push(g.name)});
+  var mtxt=mnames.length<=2?mnames.join('、'):(mnames.slice(0,2).join('、')+' 等 '+mnames.length+' 份');
+  main=(r.label0||'')+(mtxt?' <span class="tl-mat">'+esc(mtxt)+'</span>':'')+' '+r.preview.total+' 篇';
+  meta='<span class="tl-ok">'+r.preview.done+'/'+r.preview.total+' 已搞定</span> · '+(num(r.est)||0)+' 分';
+ }else{
+  var m=String(r.label||'').match(/^(资料 · 预习|网课|复盘|回看) · (.*)$/);
+  if(m){pre=m[1];main=esc(m[2])}
+  else main=esc(r.label||'');
+  main=main.replace(/\s*\d+\s*分$/,'');
+  meta=(num(r.est)||0)+' 分';
+ }
+ if(r.partTag)meta+=' · '+esc(r.partTag);
+ if(r.doneMark)meta+=' · '+esc(r.doneMark);
+ return '<span class="tl-title'+(done?' done':'')+'">'+
+  (pre?'<span class="tl-pre">'+esc(pre)+'</span>':'')+
+  '<span class="tl-main">'+main+'</span>'+
+  '<span class="tl-meta">'+meta+'</span></span>';
+}
+/* 展开面板里单独给某一篇打勾：只改资料库那一篇的状态，不动任务本身的完成状态，
+   也不写整条联动的 autoRefs（那是整条打卡用的）。 */
+function togglePreviewTopic(key,matId,topicId){
+ var x=previewTaskOfKey(key);if(!x)return;
+ var m=(ST.materials||[]).find(function(y){return y.id===matId});if(!m)return;
+ var tp=(m.topics||[]).find(function(y){return y.id===topicId});if(!tp)return;
+ tp.status=tp.status==='已搞定'?'未开始':'已搞定';
+ save();previewTopicsSheet(key);renderWork();
+ toast(tp.status==='已搞定'?'这篇已搞定':'这篇已取消搞定');
 }
 /* 把一条资料专题按 on/off 联动打勾，返回提示文字；只还原本任务记录下的改动，不碰用户原有进度。
    记录写在 x.autoRefs 数组（支持一任务多篇），同时兼容旧的单 x.autoRef。 */
@@ -2679,11 +2732,7 @@ function collectTasks(d){
   var added=tasks[tasks.length-1];
   if(added&&added.key==='t'+x.id&&x.timeStart!=null)added.timeStart=x.timeStart;
  });
- /* 资料库/网课的「自动加入」是今天的实时推进，不冒充别天的历史计划；回看只显示那天真正排过的任务 */
- if(t===today()){
-  ST.materials.forEach(function(m){var tp=(m.topics||[]).find(function(x){return x.status==='在看'});if(!tp)return;if(ST.tasks.some(function(x){return x.date===t&&x.planId&&x.ref&&x.ref.type==='material'&&x.ref.id===m.id}))return;push('m'+m.id,m.name+' · '+tp.name,20,'学习资料')});
-  ST.courses.forEach(function(c){if(ST.tasks.some(function(x){return x.date===t&&x.planId&&x.ref&&x.ref.type==='course'&&x.ref.id===c.id}))return;push('c'+c.id,c.name+' · 第'+(c.mainNext||1)+'讲',25,'网课进度')});
- }
+ /* v139：资料库 / 网课不再自动塞进今日任务；除「安排的背诵」外，今日安排只来自 AI 制定的备考计划 */
  (pd.custom||[]).forEach(function(c){if(pd.removed[c.key])return;tasks.push({key:c.key,label:c.label,est:c.est,dispEst:c.dispEst,type:c.type||'focus',source:'今日安排',custom:c})});
  /* 命中当天的背诵时段已作为定时块写进时间轴，就不再重复插一条里程碑背诵任务 */
  var hasRp=(pd.custom||[]).some(function(c){return String(c.key).indexOf('rp-')===0&&!pd.removed[c.key]});
@@ -2819,15 +2868,15 @@ function resyncRecitePlans(force){
 /* ===== 批量移除「自动加入今日安排」：勾选多条一次性标 removed，可「恢复今天跳过的任务」还原 ===== */
 function autoClearList(){
  var pool=collectTasks();
- return pool.filter(function(x){return x.source==='学习资料'||x.source==='网课进度'||x.source==='今日安排'});
+ return pool.filter(function(x){return x.source==='今日安排'});
 }
 function autoClearSheet(){
  var list=autoClearList();
- if(!list.length){toast('当前没有自动加入的任务');return}
+ if(!list.length){toast('当前没有今日安排的任务');return}
  UI.autoClearSel=UI.autoClearSel||{};
  list.forEach(function(x){if(UI.autoClearSel[x.key]===undefined)UI.autoClearSel[x.key]=true});
  var sel=UI.autoClearSel,n=list.filter(function(x){return sel[x.key]}).length;
- var h='<h2>批量移除自动任务</h2><div class="note" style="margin-bottom:10px;">只影响<b>今天</b>的时间轴：勾选的项目今天不再排进来，学习资料/网课/里程碑本身不变，明天还会按规则自动加入。误删可用「恢复今天跳过的任务」还原。</div>';
+ var h='<h2>批量移除今日安排</h2><div class="note" style="margin-bottom:10px;">只影响<b>今天</b>的时间轴：勾选的 AI 计划任务今天不再排进来，备考计划本身不变。误删可用「恢复今天跳过的任务」还原。</div>';
  h+='<div class="row" style="gap:8px;margin-bottom:6px"><button class="toggle" data-act="auto-clear-all">全选</button><button class="toggle" data-act="auto-clear-none">全不选</button><span class="grow tiny muted">已选 '+n+' / '+list.length+'</span></div>';
  list.forEach(function(x){
   h+='<div class="row" style="padding:6px 0"><span class="check '+(sel[x.key]?'on':'')+'" data-act="auto-clear-pick" data-key="'+esc(x.key)+'">'+(sel[x.key]?'✓':'')+'</span><span class="grow"><span style="font-size:12px">'+esc(x.label)+'</span><span class="tiny muted" style="display:block">'+esc(x.source)+' · '+x.est+' 分钟</span></span></div>';
@@ -3385,7 +3434,7 @@ function renderWorkInner(){
  var weekStart=addDays(td,-((weekday(td)+6)%7));
  var weekPapers=realPapers().filter(function(p){return p.date>=weekStart&&p.date<=td}).length;
  var plan=buildPlan(t);
- var pool=collectTasks(t),auto=pool.filter(function(x){return x.source==='学习资料'||x.source==='网课进度'||x.source==='今日安排'}),reciteTasks=pool.filter(function(x){return x.source==='背诵计划'||x.source==='背诵规划'});
+ var pool=collectTasks(t),auto=pool.filter(function(x){return x.source==='今日安排'}),reciteTasks=pool.filter(function(x){return x.source==='背诵计划'||x.source==='背诵规划'});
  total+=auto.length+reciteTasks.length;auto.forEach(function(x){doneN+=doneScore(t,x.key)});reciteTasks.forEach(function(x){doneN+=doneScore(t,x.key)});
  var pendingN=ST.milestones.reduce(function(a,ms){return a+reciteQueue(ms).need},0);
  var parts={};
@@ -3393,15 +3442,16 @@ function renderWorkInner(){
  if(pendingN&&!ro)h+='<div class="note" style="margin-bottom:10px">今天还有 <b>'+pendingN+'</b> 项背诵没完成 · <button class="toggle" data-act="go-recite">去背错题和知识点</button></div>';
  parts.arrange='<div class="card"><div class="head" style="margin-bottom:8px;"><h2>'+(ro?'那天安排':'今日安排')+'</h2><div>'+(ro?'<span class="pill amber">只可打卡</span>':'<button class="toggle" data-act="ai-import-sheet">导入 AI</button> · <button class="toggle" data-act="schedule-sheet">固定时间</button> · <button class="toggle" data-act="reroll-plan">重排</button>')+'</div></div>';
  parts.arrange+=viewDateNavHTML();
- parts.arrange+='<div class="tiny muted" style="margin:-2px 0 8px;">'+(ro?'正在回看 '+cnDate(t)+' 的计划：点方框可以给那天补打卡，进度、专注和统计仍按今天；要改计划请先回今天。':'学习资料、网课进度和固定时段都按时间排在这里；可打卡的学习段点左边方框记录，下方「今日任务」可点「不安排」移除自动加入的任务。')+'</div>';
+ parts.arrange+='<div class="tiny muted" style="margin:-2px 0 8px;">'+(ro?'正在回看 '+cnDate(t)+' 的计划：点方框可以给那天补打卡，进度、专注和统计仍按今天；要改计划请先回今天。':'AI 备考计划里的任务和固定时段按时间排在这里；可打卡的学习段点左边方框记录。日历里没有的任务不会自动塞进来，要加就导入计划或手动添加。')+'</div>';
  var t2=t,pd2=planData(t),fixed2=currentFixed(t),fdone=fixedDoneMap(t);
  var rows=[];
  /* 背诵时段块 est=0，排程落点会被 10 分钟粒度钳制成 start=end（显示 07:40–07:40）；
     这里改用规划里的真实起止显示，元信息行才是用户设的时段，不再塞进标题括号。 */
  plan.assigned.forEach(function(a){
   var rc=a.task.custom,showReal=rc&&rc.type==='recite'&&rc.start!=null&&rc.end!=null;
-  var pt=previewTaskOfKey(a.task.key),pg=pt?previewProgressOf(pt):null;
-  rows.push({start:showReal?rc.start:a.start,end:showReal?rc.end:a.end,label:a.task.label,key:a.task.key,est:a.task.est,dispEst:a.task.dispEst,type:a.task.type,source:a.task.source,recite:showReal,kind:rc&&rc.kind,preview:pg&&pg.total>1?pg:null});
+  var pt=previewTaskOfKey(a.task.key),pg=pt?previewProgressOf(pt):null,tf=rowTitleFields(pt);
+  if(pg)pg.mats=tf.mats;
+  rows.push({start:showReal?rc.start:a.start,end:showReal?rc.end:a.end,label:a.task.label,key:a.task.key,est:a.task.est,dispEst:a.task.dispEst,type:a.task.type,source:a.task.source,recite:showReal,kind:rc&&rc.kind,preview:pg&&pg.total>1?pg:null,label0:tf.label0,partTag:tf.partTag,doneMark:tf.doneMark});
  });
  /* 跨午夜时段合并成一条：晚段(23:00-24:00 或结束小于开始)与同名凌晨段(00:00-xx)合成「23:00 – 次日 06:30」 */
  var fixedRows=[],skipMate={},mateEnd={};
@@ -3458,7 +3508,7 @@ function renderWorkInner(){
   var logBtn=(ro||r.recite)?'':'<button class="toggle" data-act="log-time" data-key="'+esc(r.key)+'">记耗时</button>';
   var pvBtn=r.preview?'<button class="toggle" data-act="preview-topics" data-key="'+esc(r.key)+'">看 '+r.preview.total+' 篇</button>':'';
   var pvBar=r.preview?('<div class="bar" style="margin-top:6px;height:5px;"><i style="width:'+Math.round(r.preview.done/r.preview.total*100)+'%;background:#1D9E75;"></i></div><div class="tiny muted" style="margin-top:2px;">资料已搞定 '+r.preview.done+' / '+r.preview.total+'</div>'):'';
-  parts.arrange+='<div style="display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-top:.5px solid #EFEFE9;"><span class="tiny muted" style="width:44px;flex:none;">'+fmtMin(r.start)+'</span><div style="flex:1;border-left:3px solid '+color+';padding-left:9px;min-width:0;"><div style="display:flex;justify-content:space-between;gap:6px;align-items:center;"><span class="check '+(dn?'on':'')+'" data-act="plan-done" data-key="'+esc(r.key)+'">'+(dn?'✓':'')+'</span><span class="grow" style="font-size:12px;'+(dn?' text-decoration:line-through;color:var(--muted)':'')+'">'+esc(r.label)+'</span>'+logBtn+rbtn+'</div><div class="tiny muted">'+fmtMin(r.start)+' – '+fmtMin(r.end)+' · '+fmtSpan(r.dispEst!=null?r.dispEst:r.est)+' · '+(r.recite?'背诵':typeName(r.type))+(r.source?' · 来自'+esc(r.source):'')+(act!=null?' · 实际 '+fmtSpan(act):' · 未记耗时')+(pvBtn?' · '+pvBtn:'')+'</div>'+pvBar+'</div></div>';
+  parts.arrange+='<div style="display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-top:.5px solid #EFEFE9;"><span class="tiny muted" style="width:44px;flex:none;">'+fmtMin(r.start)+'</span><div style="flex:1;border-left:3px solid '+color+';padding-left:9px;min-width:0;"><div style="display:flex;justify-content:space-between;gap:6px;align-items:center;"><span class="check '+(dn?'on':'')+'" data-act="plan-done" data-key="'+esc(r.key)+'">'+(dn?'✓':'')+'</span>'+taskTitleHTML(r,dn)+logBtn+rbtn+'</div><div class="tiny muted">'+fmtMin(r.start)+' – '+fmtMin(r.end)+' · '+fmtSpan(r.dispEst!=null?r.dispEst:r.est)+' · '+(r.recite?'背诵':typeName(r.type))+(r.source?' · 来自'+esc(r.source):'')+(act!=null?' · 实际 '+fmtSpan(act):' · 未记耗时')+(pvBtn?' · '+pvBtn:'')+'</div>'+pvBar+'</div></div>';
  });
  if(!rows.length){
   parts.arrange+='<div class="empty" style="padding:14px;">'+(ro?cnDate(t)+' 还没有安排':'今天没有可排的任务')+'</div>';
@@ -3517,15 +3567,15 @@ function renderWorkInner(){
  if(!reciteTasks.length)reciteBody='<div class="tiny muted" style="padding:4px 0;">还没有设里程碑，去错题本或知识库设一个</div>';
  reciteTasks.forEach(function(x){reciteBody+=taskRow(x.key,x.label,'<button class="toggle" data-act="go-recite" data-key="'+esc(x.key)+'">去背</button>',x.est+' 分钟 · 到期 + 薄弱优先',ro)});
  parts.tasks+=taskGroup('recite','背诵计划 · 像背单词一样','🎯','purple',reciteTasks.length+' 项',reciteBody,reciteTasks.length===0);
- // 分组5：自动加入今日安排
+ // 分组5：AI 备考计划排到今天的任务
  var autoBody='';
- if(!auto.length)autoBody='<div class="tiny muted" style="padding:4px 0;">没有自动任务，今日安排只按上面的清单一一排</div>';
- auto.forEach(function(x){autoBody+=taskRow(x.key,x.label,'<button class="toggle" data-act="plan-remove" data-key="'+esc(x.key)+'">'+(x.source==='今日安排'?'删除':'不安排')+'</button>',x.source+' · '+x.est+' 分钟',ro)});
+ if(!auto.length)autoBody='<div class="tiny muted" style="padding:4px 0;">今天没有 AI 计划安排的任务，导入备考计划后会排在这里</div>';
+ auto.forEach(function(x){autoBody+=taskRow(x.key,x.label,'<button class="toggle" data-act="plan-remove" data-key="'+esc(x.key)+'">删除</button>',x.source+' · '+x.est+' 分钟',ro)});
  if(!ro){
   if(auto.length)autoBody+='<div class="grid2" style="margin-top:9px"><button class="btn" data-act="auto-clear-sheet">批量移除</button><button class="btn" data-act="restore-plan-items">恢复今天跳过的</button></div>';
   else if(Object.keys(pd2.removed||{}).some(function(k){return pd2.removed[k]}))autoBody+='<div style="margin-top:7px"><button class="toggle" data-act="restore-plan-items">恢复今天跳过的任务</button></div>';
  }
- parts.tasks+=taskGroup('auto','自动加入今日安排','🔄','gray',auto.length+' 项',autoBody,auto.length===0);
+ parts.tasks+=taskGroup('auto','AI 计划的今日安排','🔄','gray',auto.length+' 项',autoBody,auto.length===0);
  parts.tasks+='</div>';
  parts.countdown='<div class="card"><div class="head"><h2>考试倒计时</h2><button class="btn sm" data-act="countdown-sheet">+ 添加</button></div>';
  if(!ST.countdowns.length)parts.countdown+='<div class="empty" style="padding:12px">还没有添加考试或模考日期</div>';
@@ -6315,6 +6365,7 @@ else if(a==='schemes-sheet'){schemesSheet()}
  else if(a==='plan-move'){var pk2=el.getAttribute('data-key'),pd2=planData(),pb=buildPlan().free.length,old=pd2.assign[pk2];pd2.assign[pk2]=((old==null?-1:old)+1)%Math.max(1,pb);save();hideSheet();renderWork();toast('已换时段')}
  else if(a==='plan-remove'){var pk3=el.getAttribute('data-key'),pd3=planData(),ci=(pd3.custom||[]).findIndex(function(c){return c.key===pk3});if(ci>=0){pd3.custom.splice(ci,1);delete pd3.est[pk3];delete pd3.assign[pk3];delete pd3.removed[pk3];delete pd3.actual[pk3];toast('已删除这项')}else{pd3.removed[pk3]=true;toast('今天不安排这项')}save();hideSheet();renderWork()}
  else if(a==='preview-topics'){previewTopicsSheet(el.getAttribute('data-key'))}
+ else if(a==='preview-topic-done'){togglePreviewTopic(el.getAttribute('data-key'),el.getAttribute('data-mid'),el.getAttribute('data-tid'))}
  else if(a==='plan-done'){toggleDone(viewDay(),el.getAttribute('data-key'));save();renderWork()}
  else if(a==='log-time'){confirmActual(el.getAttribute('data-key'))}
  else if(a==='confirm-actual'){var ak=UI.pendingKey,av=num(document.getElementById('pa-act').value),pd4=planData();if(ak){pd4.actual=pd4.actual||{};pd4.actual[ak]=av&&av>0?Math.round(av):0;save()}UI.pendingKey=null;hideSheet();renderWork();toast('耗时已记入真实投入')}
