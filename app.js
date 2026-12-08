@@ -915,23 +915,26 @@ function planFixedPromptLines(lines){
  }
  schemes.forEach(function(sc,i){
   var on=sc.enabled!==false;
-  lines.push('【方案'+(i+1)+'：'+(sc.name||'未命名')+' · '+schemeDaysText(sc)+' · '+(on?'已启用':'未启用（只保存，排计划时可忽略）')+'】');
+  lines.push('【方案'+(i+1)+'：'+(sc.name||'未命名')+' · '+schemeDaysText(sc)+' · '+(on?'已启用（生效）':'未启用（不生效）')+'】');
+  /* 未启用方案若照样列出时段，AI 会把「机动」这类已释放的时间也当固定时段避开 */
+  if(!on){lines.push('- 这套不生效，里面的时段现在完全空闲、可以正常排学习任务，不要避让');return}
   var fx=sc.fixed||[];
   if(!fx.length)lines.push('- （这套没有固定时段）');
   else fx.forEach(function(f){lines.push('- '+(f.label||'固定事项')+' '+f.start+'-'+f.end+(f.study?' [可打卡学习时段]':''))});
  });
- lines.push('说明：排某一天时先看那天是周几，只避开那天生效的方案（已启用 + 周几匹配）里的固定时段；多套叠加时以列表靠上的方案为准。没勾选周几的方案=每天生效。');
+ lines.push('说明：只避让上面标「已启用（生效）」且当天周几匹配的方案里的固定时段；标「未启用（不生效）」的方案、以及已经删除的时段都完全空闲，必须正常排学习任务。多套叠加时以列表靠上的方案为准；没勾选周几的方案=每天生效。');
 }
 function buildPlanPrompt(){
  var t=today(),target=(ST.studyPlan&&ST.studyPlan.target)||addDays(t,60);
  var lines=[];
  lines.push('你是一位公考备考规划师。请根据下面我的真实情况，制定从 '+t+' 到 '+target+' 的每日备考计划。');
- lines.push('要求：①尊重我列出的固定时段（那些时间不排学习）和固定背诵时段（那些时段固定用来背诵、到点会推送给我，同样别排其它学习），并且严格按每个方案标注的生效周几来避让——比如某方案只在每周六、周日生效，那工作日就照常排、只有周末才避开它；②结合我的网课进度、资料库专题、错题、知识点、背诵清单来排，而不是写通用套话；③内容具体到"做哪一讲/哪一章/哪类题/复盘哪道题"，不要"等/…"这类省略；④一周7天内容要错开、有专项侧重，不要7天重复；⑤每条任务都必须给 start 和 end（24 小时制 HH:MM），end 减 start 等于 est 分钟；⑥ start/end 只能落在当天没被固定时段和固定背诵时段占用的空档里（按周几判断哪些方案生效），同一天任务时间不要重叠，依次往后排；⑦当天空档不够就少排几条，不要硬塞、不要排进固定时段；⑧输出 JSON。');
+ lines.push('要求：①只避让下面【生效固定时段】里列出的时段，并严格按每个方案标注的生效周几来避让——比如某方案只在每周六、周日生效，那工作日就照常排、只有周末才避开它。标为「未启用」的方案不产生固定时段，已经删除的时段（哪怕以前叫「机动」）也完全空闲，这些时间必须正常排学习任务，不要再避让；②结合我的网课进度、资料库专题、错题、知识点、背诵清单来排，而不是写通用套话；③内容具体到"做哪一讲/哪一章/哪类题/复盘哪道题"，不要"等/…"这类省略；④一周7天内容要错开、有专项侧重，不要7天重复；⑤每条任务都必须给 start 和 end（24 小时制 HH:MM），end 减 start 等于 est 分钟；⑥ start/end 只能落在当天没被固定时段和固定背诵时段占用的空档里（按周几判断哪些方案生效），同一天任务时间不要重叠，依次往后排；⑦当天空档不够就少排几条，不要硬塞、不要排进固定时段；⑧输出 JSON。');
  lines.push('JSON 格式（只输出 JSON，不要解释）：');
- lines.push('{"type":"kaogong-plan","version":1,"days":[{"date":"YYYY-MM-DD","tasks":[{"text":"具体任务","est":分钟,"start":"HH:MM","end":"HH:MM","slot":"上午/下午/晚上","ref":{"type":"course","id":"照抄下面 c1 后的 id= 原文","lesson":6}}]}]}');
+ lines.push('{"type":"kaogong-plan","version":1,"days":[{"date":"YYYY-MM-DD","tasks":[{"text":"具体任务","est":分钟,"start":"HH:MM","end":"HH:MM","slot":"上午/下午/晚上","ref":{"type":"course","id":"照抄下面 c1 后的 id= 原文","lesson":6,"phase":"learn","part":1,"parts":2}}]}]}');
  lines.push('时间示例：某天 09:00-11:30 空着、12:00-13:00 吃饭，排一条 90 分钟任务就写 start="09:00",end="10:30"，下一条接着 start="10:30"，不能写 start="12:00"。导入后任务会严格排在你写的时间段里，系统只负责避开固定时段。');
  lines.push('ref 是可选的"身份证"：只要任务是在学我某门网课的某一讲、或练我资料库的某个专题，就务必带上。网课写 {"type":"course","id":"下面 [cN] 后 id= 那一串","lesson":讲次数字,"phase":"阶段"}；资料写 {"type":"material","id":"下面 [mN] 后 id= 那一串","topicId":"下面专题 tN 后 id= 那一串"}。id 必须照抄原文，不要自己编、也不要只写 c1/m1/t1。刷题、模考、背诵这类没有对应课程/资料的任务不要带 ref。带上 ref 后，我改课程名、加新讲次或新专题时，计划文案会自动跟着更新，不用重排整份计划。');
- lines.push('同一讲分三阶段，务必分别排成三条任务并各给一个 start/end，phase 只能取 preview / learn / review：preview=预习，先把这一讲配套的讲义或资料写好（文案写「预习」）；learn=真正听网课（文案写「网课」）；review=听完整理这一讲错题（文案写「复盘」）。三阶段的 text 不要都写成「网课」，否则会被当成同一条任务跳过；只有 learn 的完成才让课程进度打勾。');
+ lines.push('同一讲分三阶段，务必分别排成三条任务并各给一个 start/end，phase 只能取 preview / learn / review：preview=预习，内容是做资料库里的资料 / 这一讲配套讲义（不是听网课），text 开头写「资料 · 预习」；learn=真正听网课，text 开头写「网课」；review=听完整理这一讲错题，text 开头写「复盘」。三阶段的 text 不要都写成「网课」，否则会被当成同一条任务跳过；只有 learn 的完成才让课程进度打勾。');
+ lines.push('网课 / 资料可以拆成几段时间学：同一讲或同一专题若分成两条任务，text 里写清「（1/2）」「（2/2）」这类百分比，并在 ref 里同时写 part=第几段、parts=一共几段（两段就分别写 1/2 和 2/2），每条各给自己的 start/end，不要合并成一条。系统会显示成「（1/2）」并当作两条独立任务打卡，拆解比例由你按内容多少决定。');
  lines.push('');
  lines.push('=== 我的固定时段（这些时间不排学习；按方案+周几区分）===');
  planFixedPromptLines(lines);
@@ -991,12 +994,17 @@ function normAIRef(r){
   var o={type:'course',id:cid,lesson:Math.max(1,num(r.lesson)||1)};
   var ph=normalizePhase(r.phase||r.stage);
   if(ph)o.phase=ph;
+  var pa=num(r.part)||0,pb=num(r.parts)||0;
+  if(pa>0&&pb>1&&pa<=pb){o.part=pa;o.parts=pb}
   return o;
  }
  if(type==='material'){
   var mid=refIdOf(r.id,'material');if(!mid)return null;
   var ma=(ST.materials||[]).find(function(x){return x.id===mid});
-  return {type:'material',id:mid,topicId:topicIdOf(r.topicId||r.topic,ma)};
+  var o2={type:'material',id:mid,topicId:topicIdOf(r.topicId||r.topic,ma)};
+  var pa2=num(r.part)||0,pb2=num(r.parts)||0;
+  if(pa2>0&&pb2>1&&pa2<=pb2){o2.part=pa2;o2.parts=pb2}
+  return o2;
  }
  return null;
 }
@@ -1011,27 +1019,39 @@ function normalizePhase(p){
 }
 function phaseOfText(s){
  s=String(s||'');
- if(/预习|先做(配套)?资料|课前/.test(s))return 'preview';
+ /* 「预习」在用户口径里就是做资料库里的资料，不等于听网课；避开「资料分析」这类模块名误伤 */
+ if(/预习|先做(配套)?资料|看(讲义|资料)|资料库|讲义|课前/.test(s))return 'preview';
  if(/复盘|整理错题|课后|复习/.test(s))return 'review';
  return '';
 }
+/* 拆分百分比：同一讲 / 专题分几段学，文案写「（1/2）」或「第 1/2 段」，ref 带 part/parts */
+function parsePartOf(s){
+ s=String(s||'');
+ var m=s.match(/[（(]\s*(\d+)\s*\/\s*(\d+)\s*[)）]/)||s.match(/第\s*(\d+)\s*\/\s*(\d+)\s*(?:段|部分)/);
+ if(!m)return null;
+ var a=num(m[1]),b=num(m[2]);
+ return (a>0&&b>1&&a<=b)?{part:a,parts:b}:null;
+}
 /* AI 没给 ref 时，按文案反查当前课程/资料，把讲次、专题对上 */
-function guessRefByText(text){
+ function guessRefByText(text){
  var s=String(text||''),best=null;if(!s)return null;
+ var pp=parsePartOf(s);
  /* 只在文案明确提到讲次/网课时反查课程，避免「申论」这类短名误伤普通任务 */
  if(/网课|第\s*\d+\s*讲|预习|复盘/.test(s))(ST.courses||[]).forEach(function(c){
   if(!c.name||s.indexOf(c.name)<0)return;
   var mm=s.match(/第\s*(\d+)\s*讲/),lesson=mm?num(mm[1]):(num(c.mainNext)||1);
   var score=s.indexOf(c.name),ph=phaseOfText(s);
   var rf={type:'course',id:c.id,lesson:Math.max(1,lesson)};if(ph)rf.phase=ph;
+  if(pp){rf.part=pp.part;rf.parts=pp.parts}
   if(!best||score>best.score)best={score:score,ref:rf};
  });
  (ST.materials||[]).forEach(function(m){
   if(!m.name||s.indexOf(m.name)<0)return;
   var tp=(m.topics||[]).find(function(t){return t.name&&s.indexOf(t.name)>=0});
-  if(!tp&&s.indexOf('资料')<0)return;                      // 没点名专题也没说资料，不当作引用
+  if(!tp&&!/资料|讲义/.test(s))return;                     // 没点名专题也没说资料，不当作引用
   var score=s.indexOf(m.name)+(tp?0.5:0);
-  if(!best||score>best.score)best={score:score,ref:{type:'material',id:m.id,topicId:tp?tp.id:''}};
+  var rf2={type:'material',id:m.id,topicId:tp?tp.id:''};if(pp){rf2.part=pp.part;rf2.parts=pp.parts}
+  if(!best||score>best.score)best={score:score,ref:rf2};
  });
  return best?best.ref:null;
 }
@@ -1040,7 +1060,9 @@ function taskDedupeKey(x){
  var d=String((x&&x.date)||''),r=x&&x.ref;
  if(r&&r.type){
   var ph=r.type==='course'?(normalizePhase(r.phase)||'learn'):'';
-  return d+'|'+[r.type,String(r.id||''),String(r.lesson||''),String(r.topicId||''),ph].join('|');
+  /* 同一讲 / 专题拆成 1/2、2/2 两段是两条任务，去重键必须带上 part，否则会被当成一条跳过 */
+  var pq=num(r.part)>0&&num(r.parts)>1?String(r.part)+'/'+String(r.parts):'';
+  return d+'|'+[r.type,String(r.id||''),String(r.lesson||''),String(r.topicId||''),ph,pq].join('|');
  }
  return d+'|'+String((x&&x.text)||'').replace(/\s+/g,'').trim();
 }
@@ -1066,15 +1088,17 @@ function taskText(x){
   var c=(ST.courses||[]).find(function(y){return y.id===r.id});if(!c)return s;
   var lesson=num(r.lesson)||0,done=(c.covered||[]).indexOf(lesson)>=0;
   var ph=normalizePhase(r.phase)||'learn';
-  var prefix=ph==='preview'?'预习':ph==='review'?'复盘':'网课';
-  var tail=ph==='preview'?'（先做配套资料）':ph==='review'?'（整理错题）':'';
+  /* 预习在用户口径里=做资料库资料；阶段名保留，同时把「资料 / 网课」摆在开头好一眼区分 */
+  var prefix=ph==='preview'?'资料 · 预习':ph==='review'?'复盘':'网课';
+  var tail=ph==='preview'?'（做资料库资料）':ph==='review'?'（整理错题）':'';
   var part=r.parts>1?('（'+(r.part||1)+'/'+r.parts+'）'):'';
   return prefix+' · '+(c.teacher?c.teacher+' · ':'')+c.name+' 第 '+lesson+' 讲'+lessonTag(c,lesson)+tail+' '+(num(x.est)||0)+' 分'+part+(ph==='learn'&&done?' ✓已看':'');
  }
  if(r.type==='material'){
   var m=(ST.materials||[]).find(function(y){return y.id===r.id});if(!m)return s;
   var tp=(m.topics||[]).find(function(y){return y.id===r.topicId});if(!tp)return s;
-  return '资料 · '+m.name+' · '+tp.name+(tp.status==='已搞定'?' ✓已搞定':'');
+  var mp=num(r.part)>0&&num(r.parts)>1?('（'+r.part+'/'+r.parts+'）'):'';
+  return '资料 · '+m.name+' · '+tp.name+mp+(tp.status==='已搞定'?' ✓已搞定':'');
  }
  return s;
 }
@@ -1120,16 +1144,22 @@ function importAIPlan(days,mode){
   day.tasks.forEach(function(t){
    planned++;
    var ref=t.ref||null,k=taskDedupeKey({date:day.date,text:t.text,ref:ref});
-   var hit=byKey[k]||(!ref?byText[String(t.text||'').replace(/\s+/g,'').trim()]:null);
+   var tkNew=String(t.text||'').replace(/\s+/g,'').trim();
+   var hit=byKey[k];
+   /* 老任务没 ref、AI 新任务带 ref 时，单看引用键匹配不上；同文案且对方没引用（或引用相同）也认作同一条，
+      否则重导会复制出一条新任务，旧任务还占着原来的时间，看起来像「删了固定时段也填不进去」。 */
+   if(!hit){var bt=byText[tkNew];if(bt&&(!ref||!bt.ref||taskDedupeKey(bt)===k))hit=bt}
    if(hit){
-    if(mode==='refs'&&ref&&!hit.ref){hit.ref=ref;hit.text=taskText(hit);linked++}
-    else if(mode!=='refs'&&t.timeStart!=null&&hit.timeStart!==t.timeStart){
+    var filled=false;
+    if(ref&&!hit.ref){hit.ref=ref;hit.text=taskText(hit);linked++;filled=true}
+    if(mode==='refs'){if(!filled)skipped++}
+    else if(t.timeStart!=null&&hit.timeStart!==t.timeStart){
      /* 重新导入计划时同步 AI 给的新时间：否则删掉固定时段后重导，旧任务时间仍旧、新时段一直空着 */
      hit.timeStart=t.timeStart;
      if(t.timeEnd!=null)hit.timeEnd=t.timeEnd;else delete hit.timeEnd;
      hit.text=t.text;hit.est=t.est;updated++;
     }
-    else skipped++;
+    else if(!filled)skipped++;
     return;
    }
    if(mode==='refs'){skipped++;return}                      // 只补引用：不新增、不清空
@@ -1144,7 +1174,7 @@ function importAIPlan(days,mode){
  save();return {added:added,skipped:skipped,linked:linked,updated:updated,planned:planned,planId:planId};
 }
 function aiPlanSheet(){
- var h='<h2>导入 AI 备考计划</h2><div class="note blue" style="margin-bottom:10px;">①点"复制提示词"，把你的真实进度一起发给任意 AI（<b>固定时段已按各方案连周几一起列全</b>，AI 会按当天是周几来避让；课程/资料带身份证，AI 会在任务里带上引用）；②把 AI 输出的 JSON 粘回来导入。AI 会给每条任务写具体起止时间，导入后严格排在你写的时间段里（只避开固定时段）；任务按日期出现在"今日安排/今日任务"，照常打卡、修改比例。</div>';
+ var h='<h2>导入 AI 备考计划</h2><div class="note blue" style="margin-bottom:10px;">①点"复制提示词"，把你的真实进度一起发给任意 AI（<b>只列已启用、当天生效的固定时段</b>；未启用方案和已删除的时段会写明"完全空闲、可以排任务"，避免 AI 继续避让；课程/资料带身份证，预习=做资料库资料、网课=听课，拆成 1/2、2/2 两段也会写清）；②把 AI 输出的 JSON 粘回来导入。AI 会给每条任务写具体起止时间，导入后严格排在你写的时间段里（只避开固定时段）；任务按日期出现在"今日安排/今日任务"，照常打卡、修改比例。</div>';
  h+=promptSummary();
  h+='<button class="btn primary wide" data-act="copy-prompt" data-v="plan" style="margin-bottom:8px">复制 AI 提示词（含我的全部进度）</button>';
  h+='<div class="field" style="margin-top:10px"><label>粘贴 AI 输出的 JSON</label><textarea id="ai-plan-json" style="min-height:150px;font-size:12px" placeholder=\'{"type":"kaogong-plan","version":1,"days":[...]}\'></textarea></div>';
@@ -1562,31 +1592,34 @@ function applyRating(type,obj,rating){
  if(willRel){due=t;if(ST.taskDone[t])delete ST.taskDone[t][key]}
  obj.srs=obj.srs||{due:due,interval:iv,reps:0,lapses:0};
  obj.srs.due=due;obj.srs.interval=iv;obj.srs.reps=(obj.srs.reps||0)+1;
- if(rating==='again')obj.srs.lapses=(obj.srs.lapses||0)+1;
+ /* 「不会」次数一直往上叠，不清零；满 3 次进「反复不会清单」 */
+ var lapsBefore=obj.srs.lapses||0;
+ if(rating==='again')obj.srs.lapses=lapsBefore+1;
+ var newWeak=rating==='again'&&lapsBefore<3&&obj.srs.lapses>=3;
  obj.rounds=obj.rounds||[];
  obj.rounds.push({date:t,rating:rating,interval:iv,status:RATE_META[rating].status,sec:tsec});
  if(!willRel)doneKey(t)[key]=true;
- return {iv:iv,due:due,relearning:willRel,tip:pushTip(rating)};
+ return {iv:iv,due:due,relearning:willRel,tip:pushTip(rating),lapses:obj.srs.lapses||0,newWeak:newWeak};
 }
 function rateFlash(id,rating){
  var m=getMistake(id);if(!m)return;
  var info=applyRating('mistake',m,rating);save();
- var q=UI.flashList||[];
+ var q=UI.flashList||[],wk=info.newWeak?('已不会 '+info.lapses+' 次，进了「反复不会清单」'):'';
  if(info.relearning)q.push({m:m,reheat:true});
  UI.flashIdx++;
- if(UI.flashIdx>=q.length){hideSheet();toast('本轮复盘完成 · '+info.tip);go('work')}
- else{UI.flashRevealed=false;flashSheet(q[UI.flashIdx].m.id);if(q[UI.flashIdx].reheat)toast('未过关，已回炉到本轮末尾')}
+ if(UI.flashIdx>=q.length){hideSheet();toast('本轮复盘完成 · '+info.tip+(wk?' · '+wk:''));go('work')}
+ else{UI.flashRevealed=false;flashSheet(q[UI.flashIdx].m.id);var msg=q[UI.flashIdx].reheat?'未过关，已回炉到本轮末尾'+(wk?' · '+wk:''):wk;if(msg)toast(msg)}
 }
 function dueNotes(){var t=today(),out=[];ST.notes.forEach(function(n){var d=n.srs&&n.srs.due;if(d&&d<=t){var over=Math.max(0,dayDiff(d,t)),lap=(n.srs&&n.srs.lapses)||0,rep=(n.srs&&n.srs.reps)||0;out.push({n:n,date:d,module:n.module||'未分模块',score:over*2+lap*8+(rep===0?6:0)+((n.links||[]).length?1:0)+ratingBoost(n)})}});return interleaveByModule(out,function(x){return x.module})}
 function noteQueue(){var all=recitePool('note'),lim=Math.max(0,noteLimit()-reciteDoneToday('note'));return {list:mixNewOld(all,lim),rest:Math.max(0,all.length-lim)}}
 function rateNote(id,rating){
  var n=ST.notes.find(function(x){return x.id===id});if(!n)return;
  var info=applyRating('note',n,rating);save();
- var q=UI.noteList||[];
+ var q=UI.noteList||[],wk=info.newWeak?('已不会 '+info.lapses+' 次，进了「反复不会清单」'):'';
  if(info.relearning)q.push({n:n,reheat:true});
  UI.noteIdx++;
- if(UI.noteIdx>=q.length){hideSheet();toast('知识点复盘完成 · '+info.tip);go('work')}
- else{UI.noteRevealed=false;noteFlash(q[UI.noteIdx].n.id);if(q[UI.noteIdx].reheat)toast('未过关，已回炉到本轮末尾')}
+ if(UI.noteIdx>=q.length){hideSheet();toast('知识点复盘完成 · '+info.tip+(wk?' · '+wk:''));go('work')}
+ else{UI.noteRevealed=false;noteFlash(q[UI.noteIdx].n.id);var msg=q[UI.noteIdx].reheat?'未过关，已回炉到本轮末尾'+(wk?' · '+wk:''):wk;if(msg)toast(msg)}
 }
 function doneKey(t){return ST.taskDone[t]||(ST.taskDone[t]={})}
 function partOf(t,k){var v=doneKey(t)[k];if(!v)return 0;if(v===true)return 100;if(typeof v==='number')return Math.max(0,Math.min(100,v));if(v.p!=null)return Math.max(0,Math.min(100,v.p));return 100}
@@ -2842,7 +2875,7 @@ function reciteRate(type,id,msId,rating){
  save();UI.reciteBack=null;
  UI.reciteIdx=info.relearning?0:((UI.reciteIdx||0)+1);
  UI.reciteShow=false;UI.lastReciteAt=Date.now();renderRecite();
- toast((info.relearning?'未过关 · ':'')+RATE_META[normRating(rating)].status+' · '+info.tip);
+ toast((info.relearning?'未过关 · ':'')+RATE_META[normRating(rating)].status+' · '+info.tip+(info.newWeak?' · 已进反复不会清单':''));
  if(UI.tab!=='work')renderWork();
 }
 /* 连续背题自动起表：评分后紧接着的下一题自动计时；隔太久（默认 3 分钟）没背则出现「开始计时」按钮 */
@@ -2917,13 +2950,52 @@ function rateRuleSheet(){
    +'<div class="small" style="margin:5px 0">'+r[2]+'</div>'
    +'<div class="tiny muted">'+r[3]+'</div></div>';
  });
- h+='<div class="note blue" style="line-height:1.6">当天回炉只再推 1 次，连着不会也不会无限出现；回炉不算里程碑新进度，只算复习次数。跳过的题明天再来。<br>这套规则只管背诵 / 闪卡队列，不改备考计划。</div>';
+ h+='<div class="note blue" style="line-height:1.6">当天回炉只再推 1 次，连着不会也不会无限出现；回炉不算里程碑新进度，只算复习次数。跳过的题明天再来。<br><b>点「不会 / 不会做」会累计次数，满 3 次自动进「反复不会清单」</b>，次数继续叠加、按多少降序。<br>这套规则只管背诵 / 闪卡队列，不改备考计划。</div>';
+ showSheet(h);
+}
+/* ===== v130 反复不会清单：点「不会」次数一直累加，满 3 次归到一张清单，按次数降序 ===== */
+var WEAK_MIN=3;
+function weakLapses(o){return Math.max(0,num(o&&o.srs&&o.srs.lapses)||0)}
+function weakLastAgain(o){
+ var rs=(o&&o.rounds)||[];
+ for(var i=rs.length-1;i>=0;i--)if(rs[i]&&rs[i].rating==='again')return String(rs[i].date||'');
+ return '';
+}
+/* min 不传就按 3 次门槛；传 1 用来取「还差一点」的项 */
+function weakEntries(min){
+ var out=[],lo=min||WEAK_MIN;
+ (ST.mistakes||[]).forEach(function(m){
+  var n=weakLapses(m);if(n<lo)return;
+  out.push({type:'mistake',id:m.id,n:n,last:weakLastAgain(m),title:(m.module||'错题')+(m.qNo?' · 第'+m.qNo+'题':''),sub:String(m.content||m.answer||'（无文字）').replace(/\s+/g,' ').slice(0,46)});
+ });
+ (ST.notes||[]).forEach(function(n2){
+  var v=weakLapses(n2);if(v<lo)return;
+  out.push({type:'note',id:n2.id,n:v,last:weakLastAgain(n2),title:String(n2.term||'未命名知识点'),sub:String(n2.meaning||'').replace(/\s+/g,' ').slice(0,46)});
+ });
+ out.sort(function(a,b){return b.n-a.n||String(b.last).localeCompare(String(a.last))});
+ return out;
+}
+function weakCount(){return weakEntries(WEAK_MIN).length}
+function weakListSheet(){
+ var list=weakEntries(WEAK_MIN),nearly=weakEntries(1).filter(function(x){return x.n<WEAK_MIN});
+ var h='<h2>反复不会清单</h2><div class="note teal" style="margin-bottom:10px;line-height:1.7;">每次背诵点「不会 / 不会做」都记 1 次，次数一直往上叠、不清零；满 <b>'+WEAK_MIN+'</b> 次自动进这张清单，按次数从多到少排。点「看题」直达详情，反复出错的建议走「五步复盘」。</div>';
+ if(!list.length)h+='<div class="card"><div class="empty">还没有满 '+WEAK_MIN+' 次的。继续背，满了会自动出现在这里。</div></div>';
+ list.forEach(function(x,i){
+  var col=x.n>=6?'#A32D2D':x.n>=4?'#854F0B':'#0F6E56',bg=x.n>=6?'#FCEBEB':x.n>=4?'#FAEEDA':'#E1F5EE';
+  h+='<div class="card tight" style="margin-bottom:8px;"><div class="row" style="align-items:flex-start;gap:7px;">'
+   +'<span style="width:30px;height:30px;flex:none;border-radius:50%;background:'+bg+';color:'+col+';display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;">'+x.n+'</span>'
+   +'<div class="grow"><div class="small" style="font-weight:600;line-height:1.4">'+(i+1)+'. '+esc(x.title)+'</div><div class="tiny muted" style="line-height:1.5;margin-top:2px">'+esc(x.sub)+'<br>'+(x.type==='mistake'?'错题':'知识点')+(x.last?' · 最近不会 '+cnDate(x.last):'')+' · 共不会 '+x.n+' 次</div></div></div>'
+   +'<div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap"><button class="btn sm" data-act="weak-open" data-t="'+x.type+'" data-id="'+esc(x.id)+'">'+(x.type==='mistake'?'看题干解析':'看知识点')+'</button>'
+   +(x.type==='mistake'?'<button class="btn sm" data-act="review5-sheet" data-id="'+esc(x.id)+'">五步复盘</button>':'')+'</div></div>';
+ });
+ if(nearly.length)h+='<details style="margin-top:10px"><summary class="tiny muted">还差一点：'+nearly.length+' 项背过 1–2 次（'+nearly.slice(0,5).map(function(x){return esc(x.title)+' '+x.n+' 次'}).join('、')+(nearly.length>5?'…':'')+'）</summary><div class="tiny muted" style="line-height:1.7;margin-top:6px">'+nearly.map(function(x){return esc(x.title)+' · '+x.n+' 次'}).join('<br>')+'</div></details>';
  showSheet(h);
 }
 function renderRecite(){
  var ms=ST.milestones.find(function(x){return x.id===UI.reciteMs})||ST.milestones.find(function(x){return (x.done||0)<(x.total||0)})||ST.milestones[0];
  if(ms)UI.reciteMs=ms.id;
- var page=document.getElementById('page-recite'),h='<div class="head"><h1>背诵</h1><div><button class="btn sm" data-act="rate-rule-sheet">推送规则</button> <button class="btn sm" data-act="rp-sheet">时段规划</button> <button class="btn sm" id="recite-timing-btn" data-act="timing-sheet">耗时统计</button></div></div>';
+ var wc=weakCount();
+ var page=document.getElementById('page-recite'),h='<div class="head"><h1>背诵</h1><div><button class="btn sm" data-act="weak-list-sheet">反复不会'+(wc?' '+wc:'')+'</button> <button class="btn sm" data-act="rate-rule-sheet">推送规则</button> <button class="btn sm" data-act="rp-sheet">时段规划</button> <button class="btn sm" id="recite-timing-btn" data-act="timing-sheet">耗时统计</button></div></div>';
  if(!ms){page.innerHTML=h+'<div class="empty">还没有里程碑。<br>在错题本或知识库点「里程碑」设一个目标，就能像背单词一样每天推题给你。</div>';return}
  if(ST.milestones.length>1)h+='<div class="chips">'+ST.milestones.map(function(x){return '<button class="chip '+(x.id===ms.id?'on':'')+'" data-act="recite-ms" data-id="'+x.id+'">'+esc(x.name)+'</button>'}).join('')+'</div>';
  var q=reciteQueue(ms),done=(ms.dailyLog&&ms.dailyLog[today()])||0,target=reciteDailyTarget(ms);
@@ -2955,7 +3027,7 @@ function renderRecite(){
  var lms=n?linkedMistakesOf(n):[],lm=lms[0]||null;
  if(UI.flipLm&&UI.flipLm.id===(n&&n.id)){var pick=lms.find(function(x){return x.id===UI.flipLm.lmId});if(pick)lm=pick}
  var lr=lastRating(cur.type==='mistake'?m:n),reheat=!!(ST.relearning&&ST.relearning[today()]&&ST.relearning[today()][(cur.type==='mistake'?'r':'n')+cur.id]);
- var stPill=lr?'<span class="pill" style="background:'+(lr==='again'?'#FCEBEB':lr==='hard'?'#FAEEDA':'#E1F5EE')+';color:'+(lr==='again'?'#A32D2D':lr==='hard'?'#854F0B':'#0F6E56')+'">上次'+RATE_META[lr].status+(reheat?' · 今天回炉':'')+'</span>':'';
+ var stPill=lr?'<span class="pill" style="background:'+(lr==='again'?'#FCEBEB':lr==='hard'?'#FAEEDA':'#E1F5EE')+';color:'+(lr==='again'?'#A32D2D':lr==='hard'?'#854F0B':'#0F6E56')+'">上次'+RATE_META[lr].status+(lr==='again'?' · 累计不会 '+weakLapses(cur.type==='mistake'?m:n)+' 次':'')+(reheat?' · 今天回炉':'')+'</span>':'';
  h+='<div class="card"><div class="row" style="margin-bottom:8px"><span class="pill '+(cur.type==='mistake'?'blue':'teal')+'">'+(cur.type==='mistake'?'错题':'知识点')+'</span><span class="pill '+(cur.isNew?'teal':'gray')+'">'+(cur.isNew?'🆕新':'🔁复习')+'</span>'+stPill+'<span class="tiny muted">'+esc(cur.module||'未分模块')+'</span></div>';
  /* 关联错题且正面是题目时，不显示知识点名（那是背面答案，避免剧透） */
  var spoil=(cur.type==='note'&&lm&&UI.reciteFlip!=='k');
@@ -5071,14 +5143,14 @@ function renderNoteSheet(){
  h+='<div class="divider"></div><div class="small muted" style="margin-bottom:7px;">关联来源（可多个）</div>';
  if(!d.links.length)h+='<div class="tiny muted" style="padding:6px 0;">暂无，下面添加</div>';
  d.links.forEach(function(l,i){h+='<div class="row" style="padding:6px 0;border-top:.5px solid #EFEFE9;"><span class="grow tiny">'+esc(linkLabel(l))+'</span><button class="toggle" data-act="remove-note-link" data-i="'+i+'">移除</button></div>'});
- /* 从错题关联：最近录的排前面，可一次勾选多道。保留隐藏 select 兼容旧入口 */
+ /* 从错题关联：默认收起，点「关联错题」才展开最近错题；避免错题多时把编辑页拉得过长 */
  var ms=(ST.mistakes||[]).slice().sort(function(a,b){return (num(b.createdAt)||0)-(num(a.createdAt)||0)});
- var showAll=!!UI.noteMistakeAll,shown=showAll?ms:ms.slice(0,20),pick=UI.noteMistakePick||{};
+ var mOpen=!!UI.noteMistakeOpen,showAll=!!UI.noteMistakeAll,shown=showAll?ms:ms.slice(0,20),pick=UI.noteMistakePick||{};
  var pn=Object.keys(pick).filter(function(k){return pick[k]}).length;
- h+='<div class="divider"></div><div class="small muted" style="margin-bottom:7px;">从错题关联（最近录的排前面，可多选一次关联）</div>';
+ h+='<div class="divider"></div><button class="btn wide" data-act="nt-mistake-toggle">'+(mOpen?'▴ 收起关联错题':'关联错题 · 从最近错题挑'+(ms.length?'（'+ms.length+' 道）':'')+(pn?' · 已选 '+pn+' 道':''))+'</button>';
  if(!ms.length)h+='<div class="tiny muted" style="padding:6px 0;">还没有错题，先去错题本记一道。</div>';
- else{
-  h+='<div class="tiny muted" style="margin-bottom:6px;">最近 '+shown.length+' / '+ms.length+' 道 · 已选 '+pn+' 道</div>';
+ else if(mOpen){
+  h+='<div class="tiny muted" style="margin:6px 0;">最近 '+shown.length+' / '+ms.length+' 道 · 已选 '+pn+' 道（最近录的排前面，可多选一次关联）</div>';
   shown.forEach(function(m){
    var on=!!pick[m.id],linked=(d.links||[]).some(function(l){return l.type==='mistake'&&l.id===m.id});
    h+='<div class="row" style="padding:6px 0;border-top:.5px solid #EFEFE9;align-items:flex-start;gap:6px;">'
@@ -5087,9 +5159,9 @@ function renderNoteSheet(){
     +'<button class="toggle" data-act="nt-mistake-preview" data-id="'+esc(m.id)+'">看</button></div>';
   });
   if(ms.length>20)h+='<button class="toggle" data-act="nt-mistake-all" style="margin-top:6px">'+(showAll?'只看最近 20 道':'显示全部 '+ms.length+' 道')+'</button>';
+  h+='<div class="grid2" style="gap:6px;margin-top:8px"><button class="btn" data-act="preview-note-link">看题干解析</button><button class="btn primary" data-act="add-note-link-mistake">关联选中'+(pn?' '+pn+' 道':'的错题')+'</button></div>';
  }
  h+='<select id="nt-mistake" style="display:none"><option value="">不选</option>'+ms.map(function(m){return '<option value="'+esc(m.id)+'">'+esc((m.module||'')+' · '+(m.sourceName||'')).slice(0,40)+'</option>'}).join('')+'</select>';
- h+='<div class="grid2" style="gap:6px;margin-top:8px"><button class="btn" data-act="preview-note-link">看题干解析</button><button class="btn primary" data-act="add-note-link-mistake">关联选中'+(pn?' '+pn+' 道':'的错题')+'</button></div>';
  h+='<div class="field" style="margin-top:10px;"><label>从网课关联</label><select id="nt-course"><option value="">不选</option>'+ST.courses.map(function(c){return '<option value="'+c.id+'">'+esc(c.name)+'</option>'}).join('')+'</select></div><div class="grid2"><input id="nt-lesson" type="number" placeholder="第几讲"><input id="nt-position" placeholder="时间点，如 12:30"></div><button class="btn wide" data-act="add-note-link-course">关联网课节点</button>';
  h+='<button class="btn primary wide" data-act="save-note" data-id="'+(d.id||'')+'" style="margin-top:14px;">保存知识点</button>';
  showSheet(h);
@@ -5115,7 +5187,7 @@ function previewNoteLink(){
 function noteForm(note,preset){
  UI.noteDraft=note?JSON.parse(JSON.stringify(note)):{id:'',term:'',meaning:'',example:'',module:'言语理解',subModule:'',links:[],srs:{due:today(),interval:0,reps:0,lapses:0},rounds:[]};
  if(preset&&!UI.noteDraft.links.some(function(l){return l.type===preset.type&&l.id===preset.id&&l.lesson===preset.lesson}))UI.noteDraft.links.push(preset);
- UI.noteMistakePick={};UI.noteMistakeAll=false;UI.noteMistakePreview='';
+ UI.noteMistakePick={};UI.noteMistakeAll=false;UI.noteMistakePreview='';UI.noteMistakeOpen=false;
  renderNoteSheet();
 }
 function maskedSummary(n,all){
@@ -6182,6 +6254,8 @@ else if(a==='schemes-sheet'){schemesSheet()}
  else if(a==='recite-edit'){if(el.getAttribute('data-k')==='mistake'){UI.newImg='';UI.newAimg='';UI.newStem='';UI.rmImg=false;UI.rmAimg=false;UI.rmStem=false;mistakeForm(getMistake(id))}else{var en=ST.notes.find(function(x){return x.id===id});if(en)noteForm(en)}}
  else if(a==='rp-sheet'){recitePlanSheet()}
  else if(a==='rate-rule-sheet'){rateRuleSheet()}
+ else if(a==='weak-list-sheet'){weakListSheet()}
+ else if(a==='weak-open'){var wt=el.getAttribute('data-t');hideSheet();if(wt==='mistake')mistakeDetail(id);else mindNodeSheet(id)}
  else if(a==='rp-save'){recitePlanSave();resyncRecitePlans(true);if(UI.tab==='work')renderWork()}
  else if(a==='rp-cancel'){UI.recitePlanEdit=null;recitePlanSheet()}
  else if(a==='rp-day'){var rpd=UI.recitePlanEdit||{},dv2=parseInt(v,10),rpi=(rpd.days||[]).indexOf(dv2);rpd.days=rpd.days||[];if(rpi>=0)rpd.days.splice(rpi,1);else rpd.days.push(dv2);UI.recitePlanEdit=rpd;recitePlanSheet()}
@@ -6270,6 +6344,7 @@ else if(a==='new-mistake'){UI.newImg='';UI.newAimg='';UI.newStem='';UI.rmImg=fal
  else if(a==='note-from-mistake'){var nm=getMistake(id);noteForm(null,{type:'mistake',id:id,label:linkLabel({type:'mistake',id:id})})}
  else if(a==='note-from-rewatch'){var nc=ST.courses.find(function(x){return x.id===id}),nr=nc.reviews.find(function(x){return x.id===el.getAttribute('data-rid')});noteForm(null,{type:'course',id:id,lesson:nr.lesson,position:nr.position,label:linkLabel({type:'course',id:id,lesson:nr.lesson,position:nr.position})})}
  else if(a==='remove-note-link'){syncNoteDraft();UI.noteDraft.links.splice(parseInt(el.getAttribute('data-i'),10),1);renderNoteSheet()}
+ else if(a==='nt-mistake-toggle'){syncNoteDraft();UI.noteMistakeOpen=!UI.noteMistakeOpen;renderNoteSheet();return}
  else if(a==='nt-mistake-pick'){syncNoteDraft();UI.noteMistakePick=UI.noteMistakePick||{};if(UI.noteMistakePick[id])delete UI.noteMistakePick[id];else UI.noteMistakePick[id]=true;renderNoteSheet();return}
  else if(a==='nt-mistake-preview'){syncNoteDraft();UI.noteMistakePreview=id;var sel=document.getElementById('nt-mistake');if(sel)sel.value=id;previewNoteLink();return}
  else if(a==='nt-mistake-all'){syncNoteDraft();UI.noteMistakeAll=!UI.noteMistakeAll;renderNoteSheet();return}
