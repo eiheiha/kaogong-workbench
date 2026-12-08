@@ -418,10 +418,12 @@ function searchBoxHTML(scope,val,n){
 }
 
 /* ============ 工作台：模块导航 + 自定义顺序 ============ */
-var WORK_MODS=[{id:'arrange',name:'今日安排',icon:'🕒'},{id:'plan',name:'备考计划',icon:'📋'},{id:'week',name:'本周打卡',icon:'📅'},{id:'milestone',name:'里程碑',icon:'🎯'},{id:'metrics',name:'数据概览',icon:'📊'},{id:'tasks',name:'今日任务',icon:'✅'},{id:'countdown',name:'考试倒计时',icon:'⏳'},{id:'materials',name:'资料库',icon:'📚'},{id:'courses',name:'网课进度',icon:'🎬'}];
+var WORK_MODS=[{id:'arrange',name:'今日安排',icon:'🕒'},{id:'plan',name:'备考计划',icon:'📋'},{id:'week',name:'本周打卡',icon:'📅'},{id:'milestone',name:'里程碑',icon:'🎯'},{id:'metrics',name:'数据概览',icon:'📊'},{id:'tasks',name:'今日任务',icon:'✅'},{id:'countdown',name:'考试倒计时',icon:'⏳'},{id:'focus',name:'专注',icon:'🎯'},{id:'materials',name:'资料库',icon:'📚'},{id:'courses',name:'网课进度',icon:'🎬'}];
 function workOrder(){
  var def=WORK_MODS.map(function(m){return m.id}),o=ST.workOrder,out=[];
- if(Array.isArray(o))o.forEach(function(x){if(def.indexOf(x)>=0&&out.indexOf(x)<0)out.push(x)});
+ if(Array.isArray(o)&&o.length)o.forEach(function(x){if(def.indexOf(x)>=0&&out.indexOf(x)<0)out.push(x)});
+ /* 老用户已存顺序里没有专注：插到倒计时后面；没存过则用 WORK_MODS 默认顺序（专注本就在倒计时后） */
+ if(out.length&&out.indexOf('focus')<0){var ci=out.indexOf('countdown');out.splice(ci>=0?ci+1:out.length,0,'focus')}
  def.forEach(function(x){if(out.indexOf(x)<0)out.push(x)});
  return out;
 }
@@ -3263,7 +3265,7 @@ function renderWorkInner(){
   if(worst&&Math.abs(worst.d)>=5)adv=worst.d>0?'「'+worst.label+'」比计划多 '+worst.d+' 分钟，明天可以少排一点。':'「'+worst.label+'」比计划少 '+(-worst.d)+' 分钟，明天可以多排一点。';
   parts.arrange+='<div class="note teal" style="margin-top:8px;">计划 '+planMin+' 分钟 · 实际 '+actMin+' 分钟 · 偏差 '+(diff>0?'+':'')+diff+' 分钟'+(adv?'<br>'+esc(adv):'')+'</div>';
  }
- parts.arrange+='<button class="btn wide" data-act="timer-sheet" style="margin-top:10px;">限时训练</button>'+focusCardHTML()+'</div>';
+ parts.arrange+='<button class="btn wide" data-act="timer-sheet" style="margin-top:10px;">限时训练</button></div>';
  parts.plan=planCard();
  parts.week=weekCard();
  parts.milestone=milestoneCard();
@@ -3317,6 +3319,7 @@ function renderWorkInner(){
   parts.countdown+='<div class="row"><div class="grow"><div style="font-size:13px">'+esc(c.name)+'</div><div class="tiny muted">'+cnDate(c.date)+(c.note?' · '+esc(c.note):'')+'</div></div><span class="pill '+(dd<0?'gray':dd<=7?'red':'blue')+'">'+(dd<0?'已结束':dd===0?'就是今天':'还有 '+dd+' 天')+'</span><button class="btn sm" data-act="countdown-edit" data-id="'+c.id+'">改</button><button class="btn sm danger" data-act="del-countdown" data-id="'+c.id+'">删</button></div>'
  });
  parts.countdown+='</div>';
+ parts.focus=focusCardHTML();
  var mf=ST.cardFold.materials!==false,cf=ST.cardFold.courses!==false;
  var mtp=ST.materials.reduce(function(a,r){return a+(r.topics||[]).length},0),mdn=ST.materials.reduce(function(a,r){return a+(r.topics||[]).filter(function(x){return x.status==='已搞定'}).length},0);
  parts.materials='<div class="card"><div class="head" style="flex-wrap:wrap;gap:6px"><h2>资料库 · 专题清单</h2><div><button class="toggle" data-act="tag-lib-sheet"># 标签</button> · <button class="toggle" data-act="fold-card" data-v="materials">'+(mf?'展开 ▾':'收起 ▴')+'</button> · <button class="toggle" data-act="ai-import-kind" data-v="materials">AI 导入</button> · <button class="btn sm" data-act="material-sheet">+ 添加</button></div></div>';
@@ -5575,103 +5578,193 @@ function manageCourse(id){
 /* ===== 今日安排 · 限时训练：设题量，逐题计时，超时题一键进错题本 ===== */
 function fmtClock(s){s=Math.max(0,Math.floor(num(s)||0));return pad(Math.floor(s/60))+':'+pad(s%60)}
 /* ===== 专注板块：正/倒计时 + 关联任务 + 结束先问完成 + 日/周统计 + 周习惯打卡 ===== */
+var FOCUS_COLORS=['#E7C9B8','#C9DCCF','#CAD8E8','#E5D4E8','#F0E0BE','#D9D3EA','#C7E3E0','#EBD3D3'];
+/* 习惯管理：改名 / 删除（删习惯会同时清掉所有日期的打卡记录，避免留孤儿数据） */
+function focusHabitManageSheet(){
+ if(UI.tab==='work')renderWork(); /* 改名/删除/新增后同步刷新底层专注卡片 */
+ var hs=ST.focusHabits||[],h='<h2>管理习惯</h2><div class="tiny muted" style="margin:-6px 0 10px;">可改名、删除；改名后历史打卡照常保留，删除会一并清掉这个习惯的所有打卡记录。</div>';
+ if(!hs.length)h+='<div class="empty" style="padding:12px">还没有习惯，先加一个。</div>';
+ hs.forEach(function(hb){
+  h+='<div class="row" style="padding:7px 0;border-top:.5px solid var(--line)"><span class="grow tiny">'+esc(hb.name)+'</span><button class="btn sm" data-act="focus-habit-edit" data-id="'+esc(hb.id)+'">改名</button><button class="btn sm danger" data-act="focus-habit-del" data-id="'+esc(hb.id)+'">删除</button></div>';
+ });
+ h+='<div class="grid2" style="gap:8px;margin-top:12px"><button class="btn" data-act="focus-habit-add">+ 加习惯</button><button class="btn primary" data-act="sheet-close">完成</button></div>';
+ showSheet(h);
+}
+/* 今日习惯一排打卡圆点：放在专注板块里，点一下直接打卡，不用进统计弹层 */
+function focusHabitRowHTML(d,compact){
+ var hs=ST.focusHabits||[],on=ST.focusHabitLog[d]||[];
+ if(!hs.length)return '<div class="tiny muted">还没有习惯，点「+ 加习惯」建一个。</div>';
+ if(compact)return '<div style="display:flex;flex-wrap:wrap;gap:4px 12px;">'+hs.map(function(hb){
+  var yes=on.indexOf(hb.id)>=0;
+  return '<button class="focus-hb" data-act="focus-habit" data-id="'+esc(hb.id)+'" data-d="'+d+'" title="点一下打卡 / 取消"><span class="check '+(yes?'on':'')+'">'+(yes?'✓':'')+'</span><span class="tiny '+(yes?'':'muted')+'" style="white-space:nowrap">'+esc(hb.name)+'</span></button>';
+ }).join('')+'</div>';
+ return '<div style="display:flex;flex-wrap:wrap;gap:8px;">'+hs.map(function(hb){
+  var yes=on.indexOf(hb.id)>=0;
+  return '<button class="focus-hb tall" data-act="focus-habit" data-id="'+esc(hb.id)+'" data-d="'+d+'" title="点一下打卡 / 取消"><span class="check '+(yes?'on':'')+'">'+(yes?'✓':'')+'</span><span class="tiny '+(yes?'':'muted')+'">'+esc(hb.name)+'</span></button>';
+ }).join('')+'</div>';
+}
 function focusCardHTML(){
  var d=today(),logs=(ST.focusLog||[]).filter(function(x){return x.date===d});
  var sec=logs.reduce(function(a,x){return a+(num(x.sec)||0)},0);
- var h='<div class="card"><div class="head" style="margin-bottom:8px"><h2>专注</h2><div><button class="toggle" data-act="focus-stats">日 / 周统计</button> · <button class="btn sm primary" data-act="focus-sheet">开始专注</button></div></div>';
- h+='<div class="tiny muted" style="margin-bottom:6px;">今天 '+fmtClock(sec)+' · '+logs.length+' 段。结束会先问「做完了吗」，再决定给任务打不打勾。</div>';
- logs.slice(-3).reverse().forEach(function(x){
-  h+='<div class="row" style="padding:5px 0;border-top:.5px solid #EFEFE9"><span class="grow tiny">'+esc(x.label||'自由专注')+'</span><span class="tiny muted">'+fmtClock(x.sec)+'</span><span class="pill '+(x.done?'teal':'gray')+'">'+(x.done?'已完成':'只记时')+'</span></div>';
- });
+ var hs=ST.focusHabits||[],on=ST.focusHabitLog[d]||[],hd=hs.filter(function(hb){return on.indexOf(hb.id)>=0}).length;
+ var h='<div class="card"><div class="head" style="margin-bottom:8px"><h2>专注</h2><div><button class="toggle" data-act="focus-stats">日 · 周 · 月统计</button> · <button class="btn sm primary" data-act="focus-sheet">开始专注</button></div></div>';
+ h+='<div class="tiny muted" style="margin-bottom:8px;">今日专注 <b style="color:var(--teal)">'+fmtClock(sec)+'</b> · '+logs.length+' 段。今日安排是计划，这里是实际执行与复盘。</div>';
+ h+='<div class="focus-habit-box"><div class="row" style="margin-bottom:5px;"><span class="tiny" style="font-weight:600;">今日习惯 · 点圆点打卡（'+hd+'/'+hs.length+'）</span><span><button class="toggle" data-act="focus-habit-add">+ 加习惯</button> · <button class="toggle" data-act="focus-habit-manage">管理</button></span></div>'+focusHabitRowHTML(d,true)+'<div class="tiny muted" style="margin-top:5px;">点圆点打卡或取消；「管理」里可改名、删除习惯。</div></div>';
+ if(logs.length){
+  h+='<div class="tiny muted" style="margin:9px 0 2px;">最近专注</div>';
+  logs.slice(-3).reverse().forEach(function(x){
+   h+='<div class="row" style="padding:5px 0;border-top:.5px solid #EFEFE9"><span class="grow tiny">'+esc(x.label||'自由专注')+(x.mode==='down'?' <span class="pill blue">倒计时</span>':'')+'</span><span class="tiny muted">'+fmtClock(x.sec)+'</span><span class="pill '+(x.done?'teal':'gray')+'">'+(x.done?'已完成':'只记时')+'</span></div>';
+  });
+ }
  return h+'</div>';
 }
 function focusSheet(){
- UI.focusDraft={mode:'up',min:25};
- var opts=collectTasks().filter(function(x){return /^[tcm]/.test(x.key)});
- var h='<h2>开始专注</h2><div class="note" style="margin-bottom:10px;">选一段任务开始计时。走神可暂停（暂停的时间不计入）；结束时先问你有没有做完，再决定打不打勾。</div>';
- h+='<div class="field"><label>计时方式</label><div class="grid2"><button class="toggle primary" data-act="focus-mode" data-v="up">正计时</button><button class="toggle" data-act="focus-mode" data-v="down">倒计时</button></div></div>';
- h+='<div class="field"><label>时长（分钟）</label><div class="chips">'+[15,25,45,60,90].map(function(n){return '<button class="chip'+(n===25?' on':'')+'" data-act="focus-min" data-v="'+n+'">'+n+'</button>'}).join('')+'</div></div>';
+ UI.focusDraft=UI.focusDraft||{mode:'up',min:25};
+ var d=UI.focusDraft,opts=collectTasks().filter(function(x){return /^[tcm]/.test(x.key)});
+ var h='<h2>开始专注</h2>';
+ h+='<div class="field"><label>计时方式</label><div class="grid2">'
+  +'<button class="focus-mode '+(d.mode==='up'?'on':'')+'" data-act="focus-mode" data-v="up"><b>⏱ 正计时</b><span class="tiny muted">从 0 一直数，做完自己停；不限时长</span></button>'
+  +'<button class="focus-mode '+(d.mode==='down'?'on':'')+'" data-act="focus-mode" data-v="down"><b>⏳ 倒计时</b><span class="tiny muted">设一个时长，到点响铃提醒你</span></button></div>'
+  +'<div class="tiny muted" style="margin-top:5px;">'+(d.mode==='up'?'正计时：只管专注，做完点「结束」，真实用时自动入账。':'倒计时：到点会响铃 + 弹「时间到」，但仍由你决定要不要结束。')+'</div></div>';
+ if(d.mode==='down')h+='<div class="field"><label>专注时长（分钟）</label><div class="chips">'+[15,25,45,60,90].map(function(n){return '<button class="chip'+(n===d.min?' on':'')+'" data-act="focus-min" data-v="'+n+'">'+n+'</button>'}).join('')+'</div></div>';
  h+='<div class="field"><label>关联到（可选）</label><select id="f-task"><option value="">不关联，只记专注</option>'+opts.map(function(x){return '<option value="'+esc(x.key)+'">'+esc(x.label)+'</option>'}).join('')+'</select></div>';
- h+='<button class="btn primary wide" data-act="focus-go">开始计时</button>';
+ h+='<div class="note blue" style="margin-bottom:10px;">走神可暂停（暂停的时间不计入）；结束时先问你有没有做完，再决定打不打勾。日 / 周 / 月统计只看真实专注时长。</div>';
+ h+='<button class="btn primary wide" data-act="focus-go">'+(d.mode==='down'?'开始倒计时':'开始正计时')+'</button>';
  showSheet(h);
 }
 function focusGo(){
  var sel=document.getElementById('f-task'),key=sel?sel.value:'';
  var t=key?collectTasks().find(function(x){return x.key===key}):null;
  var d=UI.focusDraft||{mode:'up',min:25};
- UI.focus={mode:d.mode,target:d.min*60,key:key,label:t?t.label:'自由专注',module:t?(t.source||typeName(t.type)):'自由专注',acc:0,pausedAt:Date.now(),paused:false,tick:null,warned:false};
+ UI.focus={mode:d.mode,target:d.mode==='down'?d.min*60:0,minutes:d.min,key:key,label:t?t.label:'自由专注',module:t?(t.source||typeName(t.type)):'自由专注',acc:0,pausedAt:Date.now(),paused:false,tick:null,warned:false};
  hideSheet();
  var hud=document.createElement('div');hud.id='focushud';
- hud.style.cssText='position:fixed;left:0;right:0;top:0;z-index:9999;background:var(--card);border-bottom:1px solid var(--border);padding:10px 16px;text-align:center';
- hud.innerHTML='<div style="font-size:12px;color:var(--muted-foreground)">专注中 · '+esc(UI.focus.label)+'</div><div id="fh-clock" style="font-size:26px;font-weight:600;margin:3px 0">0:00</div><div style="display:flex;gap:8px;justify-content:center"><button class="btn sm" data-act="focus-pause">暂停</button><button class="btn sm primary" data-act="focus-finish">结束</button></div>';
+ hud.style.cssText='position:fixed;left:0;right:0;top:0;z-index:9999;background:var(--card);border-bottom:1px solid var(--border);padding:9px 16px;text-align:center;box-shadow:0 2px 12px rgba(0,0,0,.06)';
+ hud.innerHTML='<div style="font-size:11px;color:var(--muted)">'+esc(UI.focus.label)+' · <span id="fh-mode">'+(d.mode==='down'?'⏳ 倒计时 '+d.min+' 分钟':'⏱ 正计时')+'</span></div>'
+  +'<div id="fh-clock" style="font-size:27px;font-weight:600;margin:2px 0;">'+(d.mode==='down'?fmtClock(d.min*60):'00:00')+'</div>'
+  +'<div id="fh-tip" class="tiny muted" style="margin-bottom:6px;">'+(d.mode==='down'?'距离结束 · 到点会响铃提醒':'已用时长 · 做完点结束')+'</div>'
+  +'<div style="display:flex;gap:8px;justify-content:center"><button class="btn sm" data-act="focus-pause">暂停</button><button class="btn sm primary" data-act="focus-finish">结束并记录</button></div>';
  document.body.appendChild(hud);
  /* 暂停/结束交给全局 data-act 事件委托，别在这里再绑一层，否则点一次会处理两次 */
  UI.focus.tick=setInterval(focusTick,250);focusTick();
 }
 function focusSec(){var f=UI.focus;if(!f)return 0;return f.acc+(f.paused?0:Math.floor((Date.now()-f.pausedAt)/1000))}
+function focusRing(){
+ try{
+  var C=window.AudioContext||window.webkitAudioContext;if(C){var c=new C(),o=c.createOscillator(),g=c.createGain();o.connect(g);g.connect(c.destination);o.type='sine';o.frequency.value=880;g.gain.setValueAtTime(.0001,c.currentTime);g.gain.exponentialRampToValueAtTime(.25,c.currentTime+.02);g.gain.exponentialRampToValueAtTime(.0001,c.currentTime+.6);o.start();o.stop(c.currentTime+.65);setTimeout(function(){c.close()},900)}
+ }catch(e){}
+ if(navigator.vibrate)try{navigator.vibrate([200,120,200])}catch(e){}
+}
 function focusTick(){
  var f=UI.focus,e=document.getElementById('fh-clock');if(!f||!e)return;
- var s=focusSec();e.textContent=f.mode==='down'?fmtClock(Math.max(0,f.target-s)):fmtClock(s);
- if(f.mode==='down'&&s>=f.target&&!f.warned){f.warned=true;toast('时间到，可以结束了')}
+ var s=focusSec();
+ if(f.mode==='down'){
+  e.textContent=fmtClock(Math.max(0,f.target-s));
+  if(s>=f.target&&!f.warned){
+   f.warned=true;focusRing();toast('⏰ 时间到！可以结束了');
+   var hud=document.getElementById('focushud');if(hud)hud.classList.add('timeup');
+   var tip=document.getElementById('fh-tip');if(tip){tip.textContent='⏰ 时间到 · 想继续也行，结束时会问是否完成';tip.style.color='var(--amber)'}
+   var b=document.querySelector('#focushud [data-act="focus-finish"]');if(b){b.textContent='⏰ 时间到 · 去记录';b.classList.add('primary')}
+  }
+ }else e.textContent=fmtClock(s);
 }
 function focusPause(){
  var f=UI.focus;if(!f)return;
  if(f.paused){f.paused=false;f.pausedAt=Date.now()}
  else{f.acc+=Math.floor((Date.now()-f.pausedAt)/1000);f.paused=true;f.pausedAt=Date.now()}
  var b=document.querySelector('#focushud [data-act="focus-pause"]');if(b)b.textContent=f.paused?'继续':'暂停';
+ var tip=document.getElementById('fh-tip');if(tip&&!(f.warned&&f.mode==='down'))tip.textContent=f.paused?'已暂停 · 暂停时间不计入':(f.mode==='down'?'距离结束 · 到点会响铃提醒':'已用时长 · 做完点结束');
  focusTick();
 }
 function focusFinish(){
  var f=UI.focus;if(!f)return;
  if(!f.paused)f.acc+=Math.floor((Date.now()-f.pausedAt)/1000);
  var s=Math.max(60,f.acc);if(f.tick)clearInterval(f.tick);
- UI.focusPending={sec:s,key:f.key,label:f.label,module:f.module};
+ var over=f.mode==='down'&&s>=f.target,hit=f.mode==='down'&&!over;
+ UI.focusPending={sec:s,key:f.key,label:f.label,module:f.module,mode:f.mode,minutes:f.minutes,target:f.target,over:over};
  var hud=document.getElementById('focushud');if(hud)hud.remove();UI.focus=null;
- showSheet('<h2>专注结束</h2><div class="note" style="margin-bottom:12px;">本次专注 <b>'+fmtClock(s)+'</b>'+(f.key?' · '+esc(f.label):'')+'。这件事做完了吗？只有选「完成了」才会给关联任务打勾。</div><button class="btn primary wide" data-act="focus-commit" data-v="1" style="margin-bottom:8px">完成了，记耗时并打勾</button><button class="btn wide" data-act="focus-commit" data-v="0">没完成，只记耗时</button><button class="btn wide" data-act="sheet-close" style="margin-top:8px">先不记</button>');
+ var fb=over?'<div class="note" style="background:var(--amberbg);color:var(--amber);margin-bottom:10px;">⏰ 目标 '+fmtClock(f.target)+' 已到，实际专注 '+fmtClock(s)+'（超出 '+(f.warned?'已响铃提醒':'')+'）。</div>'
+  :(hit?'<div class="note teal" style="margin-bottom:10px;">提前完成目标 '+fmtClock(f.target)+'，实际专注 '+fmtClock(s)+'。</div>':'');
+ showSheet('<h2>专注结束</h2>'+fb+'<div class="note" style="margin-bottom:12px;">本次专注 <b>'+fmtClock(s)+'</b>'+(f.mode==='down'?' · ⏳ 倒计时 '+f.minutes+' 分钟':' · ⏱ 正计时')+(f.key?' · '+esc(f.label):'')+'。这件事做完了吗？只有选「完成了」才会给关联任务打勾。</div><button class="btn primary wide" data-act="focus-commit" data-v="1" style="margin-bottom:8px">完成了，记耗时并打勾</button><button class="btn wide" data-act="focus-commit" data-v="0">没完成，只记耗时</button><button class="btn wide" data-act="sheet-close" style="margin-top:8px">先不记</button>');
 }
 function focusCommit(v){
  var p=UI.focusPending;if(!p)return;
  var done=v==='1',d=today(),dp=ST.dayPlan[d]=ST.dayPlan[d]||{},actual=dp.actual=dp.actual||{};
  var k=p.key||('focus-'+uid());
  actual[k]=(num(actual[k])||0)+Math.round(p.sec/60);
- ST.focusLog.push({id:uid(),date:d,sec:p.sec,key:p.key,label:p.label,module:p.module,done:done,createdAt:Date.now()});
+ ST.focusLog.push({id:uid(),date:d,sec:p.sec,key:p.key,label:p.label,module:p.module,mode:p.mode,minutes:p.minutes,target:p.target,over:!!p.over,done:done,createdAt:Date.now()});
  if(done&&p.key&&/^t/.test(p.key))toggleDone(d,p.key);
  UI.focusPending=null;hideSheet();renderWork();toast('已记 '+fmtClock(p.sec)+(done&&p.key?'，任务已打勾':''));
 }
+function focusWeekStart(date){var w=new Date(date+'T00:00:00').getDay();return addDays(date,-((w+6)%7))}
 function focusStatsSheet(){
- UI.focusStatTab=UI.focusStatTab||'week';UI.focusStatDate=UI.focusStatDate||today();
- var h='<h2>专注统计</h2><div class="grid2" style="margin-bottom:10px"><button class="toggle '+(UI.focusStatTab==='day'?'primary':'')+'" data-act="focus-tab" data-v="day">日统计</button><button class="toggle '+(UI.focusStatTab==='week'?'primary':'')+'" data-act="focus-tab" data-v="week">周统计</button></div>';
+ UI.focusStatTab=UI.focusStatTab||'day';UI.focusStatDate=UI.focusStatDate||today();UI.focusWeekOff=UI.focusWeekOff||0;UI.focusMonthOff=UI.focusMonthOff||0;
+ var h='<h2>专注统计</h2><div class="grid3" style="margin-bottom:10px;gap:6px"><button class="btn sm '+(UI.focusStatTab==='day'?'primary':'')+'" data-act="focus-tab" data-v="day">日</button><button class="btn sm '+(UI.focusStatTab==='week'?'primary':'')+'" data-act="focus-tab" data-v="week">周</button><button class="btn sm '+(UI.focusStatTab==='month'?'primary':'')+'" data-act="focus-tab" data-v="month">月</button></div>';
  if(UI.focusStatTab==='day')h+='<div class="field"><label>看哪一天</label><input type="date" id="f-date" value="'+esc(UI.focusStatDate)+'"></div>';
- h+='<div id="focusstat"></div>';showSheet(h);
+ h+='<div id="focusstat"></div>';showSheet(h,true);
  var fd=document.getElementById('f-date');if(fd)fd.onchange=function(){UI.focusStatDate=fd.value||today();focusStatsRender()};
  focusStatsRender();
 }
+/* 圆环分布：截图那种「一圈色块 + 中间总时长」的低饱和饼图 */
+function focusDonutHTML(by,total,centerLabel){
+ var keys=Object.keys(by).filter(function(k){return by[k]>0}).sort(function(a,b){return by[b]-by[a]});
+ if(!total||!keys.length)return '<div class="empty" style="padding:14px">这段时间还没有专注记录</div>';
+ var acc=0,stops=keys.map(function(k,i){var pct=by[k]/total*100,s=acc+'% '+(acc+pct)+'%';acc+=pct;return FOCUS_COLORS[i%FOCUS_COLORS.length]+' '+s}).join(',');
+ var h='<div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">';
+ h+='<div class="focus-donut" style="background:conic-gradient('+stops+')"><div class="inner"><b>'+fmtClock(total)+'</b><span class="tiny muted">'+esc(centerLabel||'总专注')+'</span></div></div>';
+ h+='<div style="flex:1;min-width:110px;">'+keys.map(function(k,i){return '<div class="row" style="padding:3px 0"><span class="dot" style="background:'+FOCUS_COLORS[i%FOCUS_COLORS.length]+'"></span><span class="grow tiny">'+esc(k)+'</span><span class="tiny muted">'+Math.round(by[k]/total*100)+'% · '+fmtClock(by[k])+'</span></div>'}).join('')+'</div></div>';
+ return h+'</div>';
+}
 function focusStatsRender(){
  var box=document.getElementById('focusstat');if(!box)return;
- var tab=UI.focusStatTab||'week',from,to;
- if(tab==='day'){from=to=UI.focusStatDate||today()}
- else{from=addDays(today(),-6);to=today()}
+ var tab=UI.focusStatTab||'day',from,to,title;
+ if(tab==='day'){from=to=UI.focusStatDate||today();title=cnDate(from)+' · 日专注'}
+ else if(tab==='week'){
+  var ws=addDays(focusWeekStart(today()),UI.focusWeekOff*7);from=ws;to=addDays(ws,6);
+  title=cnDate(from)+' – '+cnDate(to)+' · 周专注';
+ }else{
+  var dd=new Date(today()+'T00:00:00');dd.setDate(1);dd.setMonth(dd.getMonth()+UI.focusMonthOff);
+  from=fmt(dd);var dd2=new Date(dd);dd2.setMonth(dd2.getMonth()+1);dd2.setDate(0);to=fmt(dd2);
+  title=dd.getFullYear()+' 年 '+(dd.getMonth()+1)+' 月 · 月专注';
+ }
  var logs=(ST.focusLog||[]).filter(function(x){return x.date>=from&&x.date<=to});
  var total=logs.reduce(function(a,x){return a+num(x.sec)},0);
  var by={};logs.forEach(function(x){var m=x.module||'其它';by[m]=(by[m]||0)+num(x.sec)});
- var h='<div class="card tight"><div class="tiny muted">'+(tab==='day'?cnDate(from):'近 7 天')+'专注</div><div style="font-size:22px;font-weight:600;margin:4px 0">'+fmtClock(total)+'</div><div class="tiny muted">'+logs.length+' 段 · 完成 '+logs.filter(function(x){return x.done}).length+' 段</div></div>';
- if(tab==='week'){
+ var hd=logs.filter(function(x){return x.done}).length,up=logs.filter(function(x){return x.mode==='up'}).length,dn=logs.length-up;
+ var h='<div class="card tight" style="margin-bottom:10px"><div class="row"><span class="tiny muted">'+esc(title)+'</span><span>';
+ if(tab!=='day')h+='<button class="btn sm" data-act="focus-range" data-v="-1" style="padding:3px 9px">‹</button> <button class="btn sm" data-act="focus-range" data-v="1" style="padding:3px 9px">›</button>';
+ h+='</span></div><div style="font-size:24px;font-weight:600;margin:2px 0;color:var(--teal)">'+fmtClock(total)+'</div><div class="tiny muted">'+logs.length+' 段 · 完成 '+hd+' 段 · ⏱正计时 '+up+' / ⏳倒计时 '+dn+'</div></div>';
+ h+='<div class="card tight" style="margin-bottom:10px"><div class="tiny muted" style="margin-bottom:8px">专注模块分布</div>'+focusDonutHTML(by,total,'总专注')+'</div>';
+ if(tab==='day'){
   var days=[],max=1;
-  for(var i=6;i>=0;i--){var d=addDays(today(),-i),s=(ST.focusLog||[]).filter(function(x){return x.date===d}).reduce(function(a,x){return a+num(x.sec)},0);days.push({d:d,s:s});max=Math.max(max,s)}
-  h+='<div class="card tight"><div class="tiny muted" style="margin-bottom:6px">每日趋势</div><div style="display:flex;align-items:flex-end;gap:4px;height:74px">'+days.map(function(x){return '<div style="flex:1;text-align:center"><div style="height:'+Math.max(3,Math.round(x.s/max*54))+'px;background:var(--teal);border-radius:4px 4px 0 0"></div><div class="tiny muted" style="font-size:9px">'+x.d.slice(5)+'</div></div>'}).join('')+'</div></div>';
+  for(var i=6;i>=0;i--){var d2=addDays(from,-i),s=(ST.focusLog||[]).filter(function(x){return x.date===d2}).reduce(function(a,x){return a+num(x.sec)},0);days.push({d:d2,s:s});max=Math.max(max,s)}
+  h+='<div class="card tight" style="margin-bottom:10px"><div class="tiny muted" style="margin-bottom:6px">近 7 天趋势</div><div style="display:flex;align-items:flex-end;gap:4px;height:76px">'+days.map(function(x){return '<div style="flex:1;text-align:center"><div style="height:'+Math.max(3,Math.round(x.s/max*54))+'px;background:'+(x.d===from?'var(--teal)':'#B9E4D3')+';border-radius:4px 4px 0 0;margin:0 auto;max-width:26px"></div><div class="tiny muted" style="font-size:9px">'+x.d.slice(5)+'</div></div>'}).join('')+'</div></div>';
  }
- h+='<div class="card tight"><div class="tiny muted" style="margin-bottom:6px">模块分布</div>'+(Object.keys(by).sort(function(a,b){return by[b]-by[a]}).map(function(m){return '<div class="row" style="padding:4px 0"><span class="grow tiny">'+esc(m)+'</span><span class="tiny muted">'+fmtClock(by[m])+'</span></div>'}).join('')||'<div class="tiny muted">暂无记录</div>')+'</div>';
- var ws=addDays(today(),-((new Date(today()+'T00:00:00').getDay()+6)%7));
- h+='<div class="card tight"><div class="tiny muted" style="margin-bottom:6px">习惯打卡（点格子切换）</div><div style="display:grid;grid-template-columns:52px repeat(7,1fr);gap:3px;font-size:10px;text-align:center;align-items:center">';
- h+='<span></span>'+['一','二','三','四','五','六','日'].map(function(x){return '<span class="tiny muted">'+x+'</span>'}).join('');
- (ST.focusHabits||[]).forEach(function(hb){
-  h+='<span style="text-align:left" class="tiny">'+esc(hb.name)+'</span>';
-  for(var i=0;i<7;i++){
-   var d=addDays(ws,i),on=((ST.focusHabitLog[d]||[]).indexOf(hb.id)>=0);
-   h+='<button class="check '+(on?'on':'')+'" data-act="focus-habit" data-id="'+esc(hb.id)+'" data-d="'+d+'" style="margin:auto">'+(on?'✓':'')+'</button>';
-  }
- });
- h+='</div><button class="toggle" data-act="focus-habit-add" style="margin-top:8px">+ 加一个习惯</button></div>';
+ if(tab==='week'){
+  var days2=[],max2=1;
+  for(var j=0;j<7;j++){var d3=addDays(from,j),s2=(ST.focusLog||[]).filter(function(x){return x.date===d3}).reduce(function(a,x){return a+num(x.sec)},0);days2.push({d:d3,s:s2});max2=Math.max(max2,s2)}
+  h+='<div class="card tight" style="margin-bottom:10px"><div class="tiny muted" style="margin-bottom:6px">每日专注</div><div style="display:flex;align-items:flex-end;gap:4px;height:76px">'+days2.map(function(x){return '<div style="flex:1;text-align:center"><div style="height:'+Math.max(3,Math.round(x.s/max2*54))+'px;background:'+(x.d===today()?'var(--teal)':'#B9E4D3')+';border-radius:4px 4px 0 0;margin:0 auto;max-width:26px"></div><div class="tiny muted" style="font-size:9px">'+['日','一','二','三','四','五','六'][new Date(x.d+'T00:00:00').getDay()]+'</div></div>'}).join('')+'</div></div>';
+ }
+ /* 习惯打卡表：日=当天一排；周=7 列网格带周完成率；月=按周汇总 */
+ var hs=ST.focusHabits||[];
+ h+='<div class="card tight"><div class="row" style="margin-bottom:6px"><span class="tiny" style="font-weight:600;">'+(tab==='day'?'日习惯打卡':tab==='week'?'周习惯打卡统计':'月习惯打卡统计')+'</span><span><button class="toggle" data-act="focus-habit-add">+ 加习惯</button> · <button class="toggle" data-act="focus-habit-manage">管理</button></span></div>';
+ if(tab==='day'){
+  h+=focusHabitRowHTML(from,false);
+  var dn=hs.filter(function(hb){return ((ST.focusHabitLog[from]||[]).indexOf(hb.id)>=0)}).length;
+  h+='<div class="tiny muted" style="margin-top:8px;">今日已打卡 '+dn+' / '+hs.length+'</div>';
+ }else{
+  var cols=tab==='week'?7:Math.max(1,dayDiff(from,to)+1),cells=[],maxCells=0,hitCells=0;
+  h+='<div style="overflow-x:auto"><div style="display:grid;grid-template-columns:66px repeat('+cols+',minmax(20px,1fr)) 42px;gap:2px;font-size:9px;text-align:center;align-items:center;min-width:'+(66+cols*24+42)+'px">';
+  h+='<span></span>'+function(){var a='';for(var i=0;i<cols;i++){var d4=addDays(from,i);a+='<span class="tiny muted">'+(tab==='week'?['日','一','二','三','四','五','六'][new Date(d4+'T00:00:00').getDay()]:d4.slice(8))+'</span>'}return a}()+'<span class="tiny muted" style="color:var(--amber)">完成率</span>';
+  hs.forEach(function(hb){
+   h+='<span class="tiny" style="text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(hb.name)+'</span>';
+   var hit=0;
+   for(var i=0;i<cols;i++){var d5=addDays(from,i),on2=((ST.focusHabitLog[d5]||[]).indexOf(hb.id)>=0);if(on2)hit++;h+='<button class="check '+(on2?'on':'')+'" data-act="focus-habit" data-id="'+esc(hb.id)+'" data-d="'+d5+'" style="margin:auto;width:18px;height:18px">'+(on2?'✓':'')+'</button>'}
+   maxCells+=cols;hitCells+=hit;h+='<span class="tiny" style="color:var(--amber)">'+(cols?Math.round(hit/cols*100):0)+'%</span>';
+  });
+  h+='</div></div><div class="grid2" style="gap:8px;margin-top:10px"><div class="metric"><div class="l">'+(tab==='week'?'周打卡':'月打卡')+'</div><div class="v">'+hitCells+' 次</div></div><div class="metric"><div class="l">'+(tab==='week'?'周完成率':'月完成率')+'</div><div class="v" style="color:var(--amber)">'+(maxCells?Math.round(hitCells/maxCells*100):0)+'%</div></div></div>';
+ }
+ h+='<div class="tiny muted" style="margin-top:7px;">点圆点打卡或取消；「管理」里可改名、删除习惯。</div></div>';
  box.innerHTML=h;
 }
 function timerSheet(){
@@ -5841,8 +5934,7 @@ document.addEventListener('click',function(e){
  else if(a==='task-schedule'){var ts=ST.tasks.find(function(x){return x.id===id});if(ts){ts.noSchedule=!ts.noSchedule;save();renderWork();toast(ts.noSchedule?'已移出时间轴，只在今日任务显示':'已排进今日安排时间轴')}}
  else if(a==='focus-sheet'){focusSheet();return}
  else if(a==='focus-mode'){
-  UI.focusDraft=UI.focusDraft||{mode:'up',min:25};UI.focusDraft.mode=v;
-  Array.prototype.forEach.call(document.querySelectorAll('#sheet [data-act="focus-mode"]'),function(b){b.classList.toggle('primary',b.getAttribute('data-v')===v)});return;
+  UI.focusDraft=UI.focusDraft||{mode:'up',min:25};UI.focusDraft.mode=v;focusSheet();return;
  }
  else if(a==='focus-min'){
   UI.focusDraft=UI.focusDraft||{mode:'up',min:25};UI.focusDraft.min=num(v)||25;
@@ -5854,17 +5946,46 @@ document.addEventListener('click',function(e){
  else if(a==='focus-commit'){focusCommit(v);return}
  else if(a==='focus-stats'){focusStatsSheet();return}
  else if(a==='focus-tab'){UI.focusStatTab=v;focusStatsSheet();return}
+ else if(a==='focus-range'){
+  var step=parseInt(v,10)||1;
+  if(UI.focusStatTab==='week')UI.focusWeekOff=(UI.focusWeekOff||0)+step;
+  else if(UI.focusStatTab==='month')UI.focusMonthOff=(UI.focusMonthOff||0)+step;
+  focusStatsRender();return;
+ }
  else if(a==='focus-habit'){
   var hd=el.getAttribute('data-d'),arr=ST.focusHabitLog[hd]=ST.focusHabitLog[hd]||[],ix=arr.indexOf(id);
-  if(ix>=0)arr.splice(ix,1);else arr.push(id);save();focusStatsRender();return;
+  if(ix>=0)arr.splice(ix,1);else arr.push(id);save();
+  if(document.getElementById('focusstat'))focusStatsRender();else renderWork();return;
  }
+ else if(a==='focus-habit-manage'){focusHabitManageSheet();return}
  else if(a==='focus-habit-add'){
-  showSheet('<h2>加一个习惯</h2><div class="field"><label>习惯名称</label><input id="fh-name" placeholder="如：复盘一道错题"></div><button class="btn primary wide" data-act="focus-habit-save">添加</button>');return;
+  showSheet('<h2>加一个习惯</h2><div class="field"><label>习惯名称</label><input id="fh-name" placeholder="如：复盘一道错题"></div><button class="btn primary wide" data-act="focus-habit-save">添加</button><button class="btn wide" data-act="focus-habit-back" style="margin-top:6px">返回</button>');return;
+ }
+ else if(a==='focus-habit-back'){focusHabitManageSheet();return}
+ else if(a==='focus-habit-edit'){
+  var eh=(ST.focusHabits||[]).find(function(x){return x.id===id});if(!eh)return;
+  showSheet('<h2>改习惯名称</h2><div class="field"><label>习惯名称</label><input id="fh-name" value="'+esc(eh.name)+'"></div><button class="btn primary wide" data-act="focus-habit-rename" data-id="'+esc(id)+'">保存修改</button><button class="btn wide" data-act="focus-habit-back" style="margin-top:6px">返回</button>');return;
+ }
+ else if(a==='focus-habit-rename'){
+  var rnm=String((document.getElementById('fh-name')||{}).value||'').trim();
+  if(!rnm){toast('请填习惯名称');return}
+  var rh=(ST.focusHabits||[]).find(function(x){return x.id===id});if(!rh)return;
+  rh.name=rnm;save();toast('已改名');focusHabitManageSheet();return;
+ }
+ else if(a==='focus-habit-del'){
+  var dh=(ST.focusHabits||[]).find(function(x){return x.id===id});if(!dh)return;
+  showSheet('<h2>删除习惯</h2><div class="note" style="margin-bottom:12px;">确定删除「'+esc(dh.name)+'」吗？这个习惯所有日期的打卡记录也会一起清掉，无法恢复。</div><button class="btn danger wide" data-act="focus-habit-del-yes" data-id="'+esc(id)+'" style="margin-bottom:8px">确定删除</button><button class="btn wide" data-act="focus-habit-back">取消</button>');return;
+ }
+ else if(a==='focus-habit-del-yes'){
+  ST.focusHabits=(ST.focusHabits||[]).filter(function(x){return x.id!==id});
+  Object.keys(ST.focusHabitLog).forEach(function(dt){ST.focusHabitLog[dt]=(ST.focusHabitLog[dt]||[]).filter(function(x){return x!==id})});
+  save();toast('习惯已删除');focusHabitManageSheet();return;
  }
  else if(a==='focus-habit-save'){
   var nm=String((document.getElementById('fh-name')||{}).value||'').trim();
   if(!nm){toast('请填习惯名称');return}
-  ST.focusHabits.push({id:uid(),name:nm});save();focusStatsSheet();return;
+  ST.focusHabits.push({id:uid(),name:nm});save();toast('习惯已添加');
+  focusHabitManageSheet();return;
  }
   else if(a==='timer-sheet'){timerSheet()}
  else if(a==='timer-start'){
@@ -6402,7 +6523,7 @@ else if(a==='backup-share'){var sf=UI.backupFile;if(!sf)return;var fl=new File([
 else if(a==='backup-import'){document.getElementById('import-file').click()}
 else if(a==='import'){document.getElementById('import-file').click()}
  else if(a==='clear-all'){confirmBox('清空所有数据？建议先导出备份，此操作不可撤销。',function(){ST=blankData();ST.papers=[seedPaper()];save();hideSheet();go('work')})}
- else if(a==='sheet-close'){hideSheet()}
+ else if(a==='sheet-close'){hideSheet();if(UI.tab==='work')renderWork()}
  else if(a==='confirm-yes'){var cb=document.getElementById('sheet')._cb;hideSheet();if(cb)cb()}
 });
 document.addEventListener('input',function(e){
