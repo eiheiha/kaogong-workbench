@@ -731,7 +731,7 @@ function normalize(){
  /* v122：分档标准细化到细分模块（如判断→图形推理/定义判断）。老档只有模块级 c/t，细分缺省留空。
     subs 结构：ST.tiers[k][moduleKey].subs[subKey]={c:正确数,t:用时}；另存 rate/t 供练习册按正确率预填。 */
  ['70','75','80'].forEach(function(k){var t=ST.tiers[k]=ST.tiers[k]||{};XC.forEach(function(m){var d=t[m.key]=t[m.key]||{};if(!d.subs||typeof d.subs!=='object'||Array.isArray(d.subs))d.subs={};if(d.c==null)d.c=null;if(d.t==null)d.t=null})});
- ST.mistakes=ST.mistakes||[];ST.notes=ST.notes||[];ST.tasks=ST.tasks||[];ST.studyPlan=ST.studyPlan||null;ST.habits=ST.habits||[];ST.countdowns=ST.countdowns||[];ST.resources=ST.resources||[];ST.materials=ST.materials||[];ST.courses=ST.courses||[];ST.schedule=ST.schedule||defaultSchedule();ST.prefs=ST.prefs||defaultPrefs();ST.dayPlan=ST.dayPlan||{};ST.scheduleSchemes=ST.scheduleSchemes||[];ST.milestones=ST.milestones||[];ST.taskDone=ST.taskDone||{};ST.weekFocus=ST.weekFocus||{};ST.fixedDone=ST.fixedDone||{};ST.sbRecent=ST.sbRecent||[];ST.typeColors=ST.typeColors||defaultTypeColors();ST.cardFold=ST.cardFold||{};ST.aiNeeds=ST.aiNeeds||{daily:'',focus:'',rest:'',extra:''};ST.recitePlans=ST.recitePlans||[];
+ ST.mistakes=ST.mistakes||[];ST.notes=ST.notes||[];ST.tasks=ST.tasks||[];ST.studyPlan=ST.studyPlan||null;ST.habits=ST.habits||[];ST.countdowns=ST.countdowns||[];ST.resources=ST.resources||[];ST.materials=ST.materials||[];ST.courses=ST.courses||[];ST.schedule=ST.schedule||defaultSchedule();ST.prefs=ST.prefs||defaultPrefs();ST.dayPlan=ST.dayPlan||{};ST.scheduleSchemes=ST.scheduleSchemes||[];ST.milestones=ST.milestones||[];ST.taskDone=ST.taskDone||{};ST.weekFocus=ST.weekFocus||{};ST.fixedDone=ST.fixedDone||{};ST.sbRecent=ST.sbRecent||[];ST.typeColors=ST.typeColors||defaultTypeColors();ST.cardFold=ST.cardFold||{};ST.aiNeeds=ST.aiNeeds||{daily:'',focus:'',rest:'',extra:''};ST.recitePlans=ST.recitePlans||[];ST.focusLog=ST.focusLog||[];ST.focusHabits=ST.focusHabits||[{id:'fh1',name:'早起'},{id:'fh2',name:'阅读'},{id:'fh3',name:'运动'}];ST.focusHabitLog=ST.focusHabitLog||{};
  if(!ST.scheduleSchemes.length)ST.scheduleSchemes.push({id:uid(),name:'默认方案',days:[],enabled:true,fixed:JSON.parse(JSON.stringify(ST.schedule.fixed||defaultSchedule().fixed))});
  ST.scheduleSchemes.forEach(function(sc){if(sc.enabled==null)sc.enabled=true;sc.days=sc.days||[];sc.fixed=sc.fixed||[]});
  ST.milestones.forEach(function(ms){ms.dailyLog=ms.dailyLog||{};if(!ms.kind)ms.kind=inferMsKind(ms.scope);if(ms.deadline&&ms.deadline<today()){ms.deadline=addDays(today(),7);var left=Math.max(0,(ms.total||0)-(ms.done||0));ms.daily=Math.max(1,Math.ceil(left/7))}});
@@ -930,7 +930,8 @@ function buildPlanPrompt(){
  lines.push('JSON 格式（只输出 JSON，不要解释）：');
  lines.push('{"type":"kaogong-plan","version":1,"days":[{"date":"YYYY-MM-DD","tasks":[{"text":"具体任务","est":分钟,"start":"HH:MM","end":"HH:MM","slot":"上午/下午/晚上","ref":{"type":"course","id":"照抄下面 c1 后的 id= 原文","lesson":6}}]}]}');
  lines.push('时间示例：某天 09:00-11:30 空着、12:00-13:00 吃饭，排一条 90 分钟任务就写 start="09:00",end="10:30"，下一条接着 start="10:30"，不能写 start="12:00"。导入后任务会严格排在你写的时间段里，系统只负责避开固定时段。');
- lines.push('ref 是可选的"身份证"：只要任务是在学我某门网课的某一讲、或练我资料库的某个专题，就务必带上。网课写 {"type":"course","id":"下面 [cN] 后 id= 那一串","lesson":讲次数字}；资料写 {"type":"material","id":"下面 [mN] 后 id= 那一串","topicId":"下面专题 tN 后 id= 那一串"}。id 必须照抄原文，不要自己编、也不要只写 c1/m1/t1。刷题、模考、背诵这类没有对应课程/资料的任务不要带 ref。带上 ref 后，我改课程名、加新讲次或新专题时，计划文案会自动跟着更新，不用重排整份计划。');
+ lines.push('ref 是可选的"身份证"：只要任务是在学我某门网课的某一讲、或练我资料库的某个专题，就务必带上。网课写 {"type":"course","id":"下面 [cN] 后 id= 那一串","lesson":讲次数字,"phase":"阶段"}；资料写 {"type":"material","id":"下面 [mN] 后 id= 那一串","topicId":"下面专题 tN 后 id= 那一串"}。id 必须照抄原文，不要自己编、也不要只写 c1/m1/t1。刷题、模考、背诵这类没有对应课程/资料的任务不要带 ref。带上 ref 后，我改课程名、加新讲次或新专题时，计划文案会自动跟着更新，不用重排整份计划。');
+ lines.push('同一讲分三阶段，务必分别排成三条任务并各给一个 start/end，phase 只能取 preview / learn / review：preview=预习，先把这一讲配套的讲义或资料写好（文案写「预习」）；learn=真正听网课（文案写「网课」）；review=听完整理这一讲错题（文案写「复盘」）。三阶段的 text 不要都写成「网课」，否则会被当成同一条任务跳过；只有 learn 的完成才让课程进度打勾。');
  lines.push('');
  lines.push('=== 我的固定时段（这些时间不排学习；按方案+周几区分）===');
  planFixedPromptLines(lines);
@@ -987,7 +988,10 @@ function normAIRef(r){
  var type=String(r.type||'');
  if(type==='course'){
   var cid=refIdOf(r.id,'course');if(!cid)return null;
-  return {type:'course',id:cid,lesson:Math.max(1,num(r.lesson)||1)};
+  var o={type:'course',id:cid,lesson:Math.max(1,num(r.lesson)||1)};
+  var ph=normalizePhase(r.phase||r.stage);
+  if(ph)o.phase=ph;
+  return o;
  }
  if(type==='material'){
   var mid=refIdOf(r.id,'material');if(!mid)return null;
@@ -996,15 +1000,31 @@ function normAIRef(r){
  }
  return null;
 }
+/* 三阶段：同一讲的预习/听课/复习是三件事，各自独立排程、文案与进度。
+   老任务没 phase 时按「听课」处理，保证去重键和显示不变。 */
+function normalizePhase(p){
+ var s=String(p||'').trim();
+ if(/^(preview|pre|预习|课前)$/i.test(s))return 'preview';
+ if(/^(review|复盘|复习|课后)$/i.test(s))return 'review';
+ if(/^(learn|study|听课|网课)$/i.test(s))return 'learn';
+ return '';
+}
+function phaseOfText(s){
+ s=String(s||'');
+ if(/预习|先做(配套)?资料|课前/.test(s))return 'preview';
+ if(/复盘|整理错题|课后|复习/.test(s))return 'review';
+ return '';
+}
 /* AI 没给 ref 时，按文案反查当前课程/资料，把讲次、专题对上 */
 function guessRefByText(text){
  var s=String(text||''),best=null;if(!s)return null;
  /* 只在文案明确提到讲次/网课时反查课程，避免「申论」这类短名误伤普通任务 */
- if(/网课|第\s*\d+\s*讲/.test(s))(ST.courses||[]).forEach(function(c){
+ if(/网课|第\s*\d+\s*讲|预习|复盘/.test(s))(ST.courses||[]).forEach(function(c){
   if(!c.name||s.indexOf(c.name)<0)return;
   var mm=s.match(/第\s*(\d+)\s*讲/),lesson=mm?num(mm[1]):(num(c.mainNext)||1);
-  var score=s.indexOf(c.name);
-  if(!best||score>best.score)best={score:score,ref:{type:'course',id:c.id,lesson:Math.max(1,lesson)}};
+  var score=s.indexOf(c.name),ph=phaseOfText(s);
+  var rf={type:'course',id:c.id,lesson:Math.max(1,lesson)};if(ph)rf.phase=ph;
+  if(!best||score>best.score)best={score:score,ref:rf};
  });
  (ST.materials||[]).forEach(function(m){
   if(!m.name||s.indexOf(m.name)<0)return;
@@ -1018,7 +1038,10 @@ function guessRefByText(text){
 /* 去重键：有 ref 用 日期|类型|id|讲次/专题；无 ref 退化用 日期|文案（去空格） */
 function taskDedupeKey(x){
  var d=String((x&&x.date)||''),r=x&&x.ref;
- if(r&&r.type)return d+'|'+[r.type,String(r.id||''),String(r.lesson||''),String(r.topicId||'')].join('|');
+ if(r&&r.type){
+  var ph=r.type==='course'?(normalizePhase(r.phase)||'learn'):'';
+  return d+'|'+[r.type,String(r.id||''),String(r.lesson||''),String(r.topicId||''),ph].join('|');
+ }
  return d+'|'+String((x&&x.text)||'').replace(/\s+/g,'').trim();
 }
 /* 课表上的讲次日期 + 讲次标题，一并带进任务文案，照着就能找到是哪一讲 */
@@ -1042,8 +1065,11 @@ function taskText(x){
  if(r.type==='course'){
   var c=(ST.courses||[]).find(function(y){return y.id===r.id});if(!c)return s;
   var lesson=num(r.lesson)||0,done=(c.covered||[]).indexOf(lesson)>=0;
+  var ph=normalizePhase(r.phase)||'learn';
+  var prefix=ph==='preview'?'预习':ph==='review'?'复盘':'网课';
+  var tail=ph==='preview'?'（先做配套资料）':ph==='review'?'（整理错题）':'';
   var part=r.parts>1?('（'+(r.part||1)+'/'+r.parts+'）'):'';
-  return '网课 · '+(c.teacher?c.teacher+' · ':'')+c.name+' 第 '+lesson+' 讲'+lessonTag(c,lesson)+' '+(num(x.est)||0)+' 分'+part+(done?' ✓已看':'');
+  return prefix+' · '+(c.teacher?c.teacher+' · ':'')+c.name+' 第 '+lesson+' 讲'+lessonTag(c,lesson)+tail+' '+(num(x.est)||0)+' 分'+part+(ph==='learn'&&done?' ✓已看':'');
  }
  if(r.type==='material'){
   var m=(ST.materials||[]).find(function(y){return y.id===r.id});if(!m)return s;
@@ -1080,7 +1106,7 @@ function parseAIPlan(text){
 }
 function importAIPlan(days,mode){
  mode=mode||'merge';
- var added=0,skipped=0,linked=0,planned=0,planId='ai-'+uid();
+ var added=0,skipped=0,linked=0,updated=0,planned=0,planId='ai-'+uid();
  days.forEach(function(day){
   var byKey={},byText={};
   ST.tasks.forEach(function(x){
@@ -1094,9 +1120,15 @@ function importAIPlan(days,mode){
   day.tasks.forEach(function(t){
    planned++;
    var ref=t.ref||null,k=taskDedupeKey({date:day.date,text:t.text,ref:ref});
-   var hit=byKey[k]||(ref?byText[String(t.text||'').replace(/\s+/g,'').trim()]:null);
+   var hit=byKey[k]||(!ref?byText[String(t.text||'').replace(/\s+/g,'').trim()]:null);
    if(hit){
     if(mode==='refs'&&ref&&!hit.ref){hit.ref=ref;hit.text=taskText(hit);linked++}
+    else if(mode!=='refs'&&t.timeStart!=null&&hit.timeStart!==t.timeStart){
+     /* 重新导入计划时同步 AI 给的新时间：否则删掉固定时段后重导，旧任务时间仍旧、新时段一直空着 */
+     hit.timeStart=t.timeStart;
+     if(t.timeEnd!=null)hit.timeEnd=t.timeEnd;else delete hit.timeEnd;
+     hit.text=t.text;hit.est=t.est;updated++;
+    }
     else skipped++;
     return;
    }
@@ -1109,7 +1141,7 @@ function importAIPlan(days,mode){
    byKey[k]=o;byText[String(t.text||'').replace(/\s+/g,'').trim()]=o;
   });
  });
- save();return {added:added,skipped:skipped,linked:linked,planned:planned,planId:planId};
+ save();return {added:added,skipped:skipped,linked:linked,updated:updated,planned:planned,planId:planId};
 }
 function aiPlanSheet(){
  var h='<h2>导入 AI 备考计划</h2><div class="note blue" style="margin-bottom:10px;">①点"复制提示词"，把你的真实进度一起发给任意 AI（<b>固定时段已按各方案连周几一起列全</b>，AI 会按当天是周几来避让；课程/资料带身份证，AI 会在任务里带上引用）；②把 AI 输出的 JSON 粘回来导入。AI 会给每条任务写具体起止时间，导入后严格排在你写的时间段里（只避开固定时段）；任务按日期出现在"今日安排/今日任务"，照常打卡、修改比例。</div>';
@@ -1138,7 +1170,7 @@ function aiPlanApply(){
  hideSheet();go('work');
  var msg=mode==='refs'
   ?('已补引用 '+out.linked+' 项'+(out.skipped?'，跳过 '+out.skipped+' 项':''))
-  :('导入 '+out.added+' 项计划任务'+(cleared?'，已清空 '+cleared+' 项旧任务':'')+(out.skipped?'，跳过 '+out.skipped+' 条重复':''));
+  :('导入 '+out.added+' 项计划任务'+(cleared?'，已清空 '+cleared+' 项旧任务':'')+(out.updated?'，按 AI 更新 '+out.updated+' 项时间':'')+(out.skipped?'，跳过 '+out.skipped+' 条重复':''));
  toast(msg);
 }
 /* ===== AI 导入前需求卡：一次填写，所有提示词共用 ===== */
@@ -1601,6 +1633,8 @@ function syncRefDone(k,on){
  var x=taskByDoneKey(k);if(!x||!x.ref)return '';
  var r=x.ref,msg='';
  if(r.type==='course'){
+  /* 三阶段：只有真正「听课」完成才算这一讲看过了；预习和复盘不动课程进度 */
+  if((normalizePhase(r.phase)||'learn')!=='learn')return '';
   var c=(ST.courses||[]).find(function(y){return y.id===r.id});if(!c)return '';
   var lesson=Math.max(1,num(r.lesson)||1);c.covered=c.covered||[];
   var had=c.covered.indexOf(lesson)>=0;
@@ -2424,12 +2458,20 @@ function buildPlan(){
  if(cur)free.push(cur);
  free.forEach(function(b){b.used=b.start});
  var assigned=[],overflow=[],prefs=ST.prefs||defaultPrefs();
- tasks.forEach(function(task){
+ /* 按 AI 给的时间先后排，避免后录的任务先占掉 used 把早时段挤掉 */
+ tasks.slice().sort(function(a,b){
+  var ta=a.timeStart!=null?a.timeStart:(a.custom&&a.custom.start!=null?a.custom.start:1440);
+  var tb=b.timeStart!=null?b.timeStart:(b.custom&&b.custom.start!=null?b.custom.start:1440);
+  return ta-tb;
+ }).forEach(function(task){
   var c=task.custom,ts=c&&c.start!=null?c.start:(task.timeStart!=null?task.timeStart:null);
   if(ts==null)return;
   /* 固定时段占满全天时 free 为空，跳过定时任务的排程，不能取 free[0].start 让整个工作台崩掉 */
   if(!free.length)return;
-  var ci=0;for(var i=0;i<free.length;i++){if(ts>=free[i].start)ci=i}
+  /* ts 必须落在空档内；落在固定时段里就顺延到下一个空档，不能倒挤到前面的时段 */
+  var ci=-1;
+  for(var i=0;i<free.length;i++){if(ts>=free[i].start&&ts<free[i].end){ci=i;break}}
+  if(ci<0)for(var j=0;j<free.length;j++){if(free[j].start>ts){ci=j;break}}
   var cb=free[ci];if(!cb)return;
   var cs=Math.max(cb.start,Math.min(ts,cb.end-task.est));
   if(!c)cs=Math.max(cs,cb.used);                  /* AI 指定的时间任务彼此不重叠 */
@@ -3149,7 +3191,7 @@ function renderWorkInner(){
   if(worst&&Math.abs(worst.d)>=5)adv=worst.d>0?'「'+worst.label+'」比计划多 '+worst.d+' 分钟，明天可以少排一点。':'「'+worst.label+'」比计划少 '+(-worst.d)+' 分钟，明天可以多排一点。';
   parts.arrange+='<div class="note teal" style="margin-top:8px;">计划 '+planMin+' 分钟 · 实际 '+actMin+' 分钟 · 偏差 '+(diff>0?'+':'')+diff+' 分钟'+(adv?'<br>'+esc(adv):'')+'</div>';
  }
- parts.arrange+='<button class="btn wide" data-act="timer-sheet" style="margin-top:10px;">限时训练</button></div>';
+ parts.arrange+='<button class="btn wide" data-act="timer-sheet" style="margin-top:10px;">限时训练</button>'+focusCardHTML()+'</div>';
  parts.plan=planCard();
  parts.week=weekCard();
  parts.milestone=milestoneCard();
@@ -5029,7 +5071,25 @@ function renderNoteSheet(){
  h+='<div class="divider"></div><div class="small muted" style="margin-bottom:7px;">关联来源（可多个）</div>';
  if(!d.links.length)h+='<div class="tiny muted" style="padding:6px 0;">暂无，下面添加</div>';
  d.links.forEach(function(l,i){h+='<div class="row" style="padding:6px 0;border-top:.5px solid #EFEFE9;"><span class="grow tiny">'+esc(linkLabel(l))+'</span><button class="toggle" data-act="remove-note-link" data-i="'+i+'">移除</button></div>'});
- h+='<div class="field" style="margin-top:10px;"><label>从错题关联（选项里带题干，认不出可点「看题干解析」）</label><select id="nt-mistake"><option value="">不选</option>'+ST.mistakes.map(function(m){return '<option value="'+m.id+'">'+esc((m.module||'')+(m.qNo?' 第'+m.qNo+'题':''))+' · '+esc(m.sourceName||'')+' · '+esc(String(m.content||m.answer||'（无文字）').slice(0,24))+'</option>'}).join('')+'</select></div><div class="grid2" style="gap:6px"><button class="btn" data-act="preview-note-link">看题干解析</button><button class="btn primary" data-act="add-note-link-mistake">关联这道错题</button></div>';
+ /* 从错题关联：最近录的排前面，可一次勾选多道。保留隐藏 select 兼容旧入口 */
+ var ms=(ST.mistakes||[]).slice().sort(function(a,b){return (num(b.createdAt)||0)-(num(a.createdAt)||0)});
+ var showAll=!!UI.noteMistakeAll,shown=showAll?ms:ms.slice(0,20),pick=UI.noteMistakePick||{};
+ var pn=Object.keys(pick).filter(function(k){return pick[k]}).length;
+ h+='<div class="divider"></div><div class="small muted" style="margin-bottom:7px;">从错题关联（最近录的排前面，可多选一次关联）</div>';
+ if(!ms.length)h+='<div class="tiny muted" style="padding:6px 0;">还没有错题，先去错题本记一道。</div>';
+ else{
+  h+='<div class="tiny muted" style="margin-bottom:6px;">最近 '+shown.length+' / '+ms.length+' 道 · 已选 '+pn+' 道</div>';
+  shown.forEach(function(m){
+   var on=!!pick[m.id],linked=(d.links||[]).some(function(l){return l.type==='mistake'&&l.id===m.id});
+   h+='<div class="row" style="padding:6px 0;border-top:.5px solid #EFEFE9;align-items:flex-start;gap:6px;">'
+    +'<span class="check '+(on?'on':'')+'" data-act="nt-mistake-pick" data-id="'+esc(m.id)+'">'+(on?'✓':'')+'</span>'
+    +'<span class="grow tiny" style="line-height:1.5">'+esc((m.module||'')+(m.qNo?' 第'+m.qNo+'题':''))+' · '+esc(m.sourceName||'')+(linked?' <b style="color:var(--teal)">已关联</b>':'')+'<br>'+esc(String(m.content||m.answer||'（无文字）').slice(0,40))+'</span>'
+    +'<button class="toggle" data-act="nt-mistake-preview" data-id="'+esc(m.id)+'">看</button></div>';
+  });
+  if(ms.length>20)h+='<button class="toggle" data-act="nt-mistake-all" style="margin-top:6px">'+(showAll?'只看最近 20 道':'显示全部 '+ms.length+' 道')+'</button>';
+ }
+ h+='<select id="nt-mistake" style="display:none"><option value="">不选</option>'+ms.map(function(m){return '<option value="'+esc(m.id)+'">'+esc((m.module||'')+' · '+(m.sourceName||'')).slice(0,40)+'</option>'}).join('')+'</select>';
+ h+='<div class="grid2" style="gap:6px;margin-top:8px"><button class="btn" data-act="preview-note-link">看题干解析</button><button class="btn primary" data-act="add-note-link-mistake">关联选中'+(pn?' '+pn+' 道':'的错题')+'</button></div>';
  h+='<div class="field" style="margin-top:10px;"><label>从网课关联</label><select id="nt-course"><option value="">不选</option>'+ST.courses.map(function(c){return '<option value="'+c.id+'">'+esc(c.name)+'</option>'}).join('')+'</select></div><div class="grid2"><input id="nt-lesson" type="number" placeholder="第几讲"><input id="nt-position" placeholder="时间点，如 12:30"></div><button class="btn wide" data-act="add-note-link-course">关联网课节点</button>';
  h+='<button class="btn primary wide" data-act="save-note" data-id="'+(d.id||'')+'" style="margin-top:14px;">保存知识点</button>';
  showSheet(h);
@@ -5042,9 +5102,20 @@ function renderNoteSheet(){
   ns.innerHTML='<option value="">无</option>'+names.map(function(x){return '<option>'+x+'</option>'}).join('');
  });
 }
+function previewNoteLink(){
+ if(!UI.noteDraft)return;
+ var pmid=UI.noteMistakePreview||(document.getElementById('nt-mistake')||{}).value;
+ if(!pmid){toast('请先勾选一道错题');return}
+ var pm=getMistake(pmid);if(!pm)return;
+ showSheet('<h2>错题题干与解析</h2><div class="tiny muted" style="margin-bottom:8px">'+esc((pm.sourceType||'')+' · '+(pm.module||'')+(pm.qNo?' · 第'+esc(pm.qNo)+'题':'')+' · '+(pm.sourceName||''))+'</div>'+stemBlockHTML(pm,'pv-stem')+'<div class="card tight"><div class="tiny muted" style="margin-bottom:5px">题目</div>'+(pm.imgId?'<img id="pv-img" class="zoomimg" style="width:100%;max-height:300px;object-fit:contain;border-radius:10px;background:#F1EFE8;cursor:zoom-in" alt="题目图片（点开看大图）">':'')+'<div style="font-size:13px;line-height:1.6">'+esc(pm.content||(pm.imgId?'（题干是图片，看上图）':'（没填文字题干）'))+'</div></div><div class="card tight" style="margin-top:8px"><div class="tiny muted" style="margin-bottom:5px">答案 / 解析</div><div style="font-size:13px;line-height:1.6">'+ansHTML(pm.answer||pm.reasonDetail||'（没填解析）')+'</div>'+(pm.answerImgId?'<img id="pv-ansimg" class="zoomimg" style="width:100%;max-height:300px;object-fit:contain;border-radius:10px;background:#F1EFE8;margin-top:8px;cursor:zoom-in" alt="解析图（点开看大图）">':'')+'</div><button class="btn primary wide" data-act="back-note-sheet" style="margin-top:12px">返回关联</button>');
+ loadStemImg(pm,'pv-stem');
+ if(pm.imgId)idbGet(pm.imgId).then(function(v){var el=document.getElementById('pv-img');if(el&&v)el.src=v}).catch(function(){});
+ if(pm.answerImgId)idbGet(pm.answerImgId).then(function(v){var el=document.getElementById('pv-ansimg');if(el&&v)el.src=v}).catch(function(){});
+}
 function noteForm(note,preset){
  UI.noteDraft=note?JSON.parse(JSON.stringify(note)):{id:'',term:'',meaning:'',example:'',module:'言语理解',subModule:'',links:[],srs:{due:today(),interval:0,reps:0,lapses:0},rounds:[]};
  if(preset&&!UI.noteDraft.links.some(function(l){return l.type===preset.type&&l.id===preset.id&&l.lesson===preset.lesson}))UI.noteDraft.links.push(preset);
+ UI.noteMistakePick={};UI.noteMistakeAll=false;UI.noteMistakePreview='';
  renderNoteSheet();
 }
 function maskedSummary(n,all){
@@ -5291,12 +5362,12 @@ function batchTagSheet(kind,ids){
  var picked=list.filter(function(x){return !!UI.batchPick[kind][x.id]}).length,allOn=list.length>0&&picked===list.length;
  var h='<h2>批量打标签 · '+label+'</h2><div class="note">勾选要处理的内容，选好标签再点应用。「贴上」追加标签，「取下」只从这些内容上拿掉标签，不会删标签本身。</div>';
  h+='<div class="row" style="gap:6px;margin:8px 0;"><button class="btn sm '+(UI.batchMode==='add'?'primary':'')+'" data-act="tag-mode" data-v="add">批量贴上</button><button class="btn sm '+(UI.batchMode==='remove'?'primary':'')+'" data-act="tag-mode" data-v="remove">批量取下</button></div>';
- if(list.length)h+='<button class="toggle" data-act="batch-all">'+'☑ '+(allOn?'全不选':'全选全部 '+list.length+' 条')+'</button>';
+ if(list.length)h+='<button class="toggle" data-act="btag-all">'+'☑ '+(allOn?'全不选':'全选全部 '+list.length+' 条')+'</button>';
  if(!list.length)h+='<div class="empty" style="padding:12px">还没有'+label+'</div>';
  list.forEach(function(x){
   var on=!!UI.batchPick[kind][x.id];
   var tnames=itemTags(x).map(function(tid){var t=tagById(tid);return t?t.name:''}).filter(function(n){return !!n});
-  h+='<div class="row" style="padding:7px 0;border-top:.5px solid #EFEFE9;align-items:flex-start;"><span class="check '+(on?'on':'')+'" data-act="batch-pick" data-id="'+x.id+'">'+(on?'✓':'')+'</span><div class="grow"><div style="font-size:12px;font-weight:600;">'+esc(x.name)+'</div><div class="tiny muted">'+(x.module||guessModule(x.name))+(tnames.length?' · '+esc(tnames.join('、')):' · 未打标签')+'</div></div></div>';
+  h+='<div class="row" style="padding:7px 0;border-top:.5px solid #EFEFE9;align-items:flex-start;"><span class="check '+(on?'on':'')+'" data-act="btag-pick" data-id="'+x.id+'">'+(on?'✓':'')+'</span><div class="grow"><div style="font-size:12px;font-weight:600;">'+esc(x.name)+'</div><div class="tiny muted">'+(x.module||guessModule(x.name))+(tnames.length?' · '+esc(tnames.join('、')):' · 未打标签')+'</div></div></div>';
  });
  h+='<div class="divider"></div>'+tagPickerHTML('batchTag',[]);
  h+='<button class="btn primary wide" data-act="batch-apply" style="margin-top:10px;">应用到所选（'+picked+' 条 · '+UI.tagPick.batchTag.length+' 个标签）</button>';
@@ -5431,6 +5502,106 @@ function manageCourse(id){
 
 /* ===== 今日安排 · 限时训练：设题量，逐题计时，超时题一键进错题本 ===== */
 function fmtClock(s){s=Math.max(0,Math.floor(num(s)||0));return pad(Math.floor(s/60))+':'+pad(s%60)}
+/* ===== 专注板块：正/倒计时 + 关联任务 + 结束先问完成 + 日/周统计 + 周习惯打卡 ===== */
+function focusCardHTML(){
+ var d=today(),logs=(ST.focusLog||[]).filter(function(x){return x.date===d});
+ var sec=logs.reduce(function(a,x){return a+(num(x.sec)||0)},0);
+ var h='<div class="card"><div class="head" style="margin-bottom:8px"><h2>专注</h2><div><button class="toggle" data-act="focus-stats">日 / 周统计</button> · <button class="btn sm primary" data-act="focus-sheet">开始专注</button></div></div>';
+ h+='<div class="tiny muted" style="margin-bottom:6px;">今天 '+fmtClock(sec)+' · '+logs.length+' 段。结束会先问「做完了吗」，再决定给任务打不打勾。</div>';
+ logs.slice(-3).reverse().forEach(function(x){
+  h+='<div class="row" style="padding:5px 0;border-top:.5px solid #EFEFE9"><span class="grow tiny">'+esc(x.label||'自由专注')+'</span><span class="tiny muted">'+fmtClock(x.sec)+'</span><span class="pill '+(x.done?'teal':'gray')+'">'+(x.done?'已完成':'只记时')+'</span></div>';
+ });
+ return h+'</div>';
+}
+function focusSheet(){
+ UI.focusDraft={mode:'up',min:25};
+ var opts=collectTasks().filter(function(x){return /^[tcm]/.test(x.key)});
+ var h='<h2>开始专注</h2><div class="note" style="margin-bottom:10px;">选一段任务开始计时。走神可暂停（暂停的时间不计入）；结束时先问你有没有做完，再决定打不打勾。</div>';
+ h+='<div class="field"><label>计时方式</label><div class="grid2"><button class="toggle primary" data-act="focus-mode" data-v="up">正计时</button><button class="toggle" data-act="focus-mode" data-v="down">倒计时</button></div></div>';
+ h+='<div class="field"><label>时长（分钟）</label><div class="chips">'+[15,25,45,60,90].map(function(n){return '<button class="chip'+(n===25?' on':'')+'" data-act="focus-min" data-v="'+n+'">'+n+'</button>'}).join('')+'</div></div>';
+ h+='<div class="field"><label>关联到（可选）</label><select id="f-task"><option value="">不关联，只记专注</option>'+opts.map(function(x){return '<option value="'+esc(x.key)+'">'+esc(x.label)+'</option>'}).join('')+'</select></div>';
+ h+='<button class="btn primary wide" data-act="focus-go">开始计时</button>';
+ showSheet(h);
+}
+function focusGo(){
+ var sel=document.getElementById('f-task'),key=sel?sel.value:'';
+ var t=key?collectTasks().find(function(x){return x.key===key}):null;
+ var d=UI.focusDraft||{mode:'up',min:25};
+ UI.focus={mode:d.mode,target:d.min*60,key:key,label:t?t.label:'自由专注',module:t?(t.source||typeName(t.type)):'自由专注',acc:0,pausedAt:Date.now(),paused:false,tick:null,warned:false};
+ hideSheet();
+ var hud=document.createElement('div');hud.id='focushud';
+ hud.style.cssText='position:fixed;left:0;right:0;top:0;z-index:9999;background:var(--card);border-bottom:1px solid var(--border);padding:10px 16px;text-align:center';
+ hud.innerHTML='<div style="font-size:12px;color:var(--muted-foreground)">专注中 · '+esc(UI.focus.label)+'</div><div id="fh-clock" style="font-size:26px;font-weight:600;margin:3px 0">0:00</div><div style="display:flex;gap:8px;justify-content:center"><button class="btn sm" data-act="focus-pause">暂停</button><button class="btn sm primary" data-act="focus-finish">结束</button></div>';
+ document.body.appendChild(hud);
+ /* 暂停/结束交给全局 data-act 事件委托，别在这里再绑一层，否则点一次会处理两次 */
+ UI.focus.tick=setInterval(focusTick,250);focusTick();
+}
+function focusSec(){var f=UI.focus;if(!f)return 0;return f.acc+(f.paused?0:Math.floor((Date.now()-f.pausedAt)/1000))}
+function focusTick(){
+ var f=UI.focus,e=document.getElementById('fh-clock');if(!f||!e)return;
+ var s=focusSec();e.textContent=f.mode==='down'?fmtClock(Math.max(0,f.target-s)):fmtClock(s);
+ if(f.mode==='down'&&s>=f.target&&!f.warned){f.warned=true;toast('时间到，可以结束了')}
+}
+function focusPause(){
+ var f=UI.focus;if(!f)return;
+ if(f.paused){f.paused=false;f.pausedAt=Date.now()}
+ else{f.acc+=Math.floor((Date.now()-f.pausedAt)/1000);f.paused=true;f.pausedAt=Date.now()}
+ var b=document.querySelector('#focushud [data-act="focus-pause"]');if(b)b.textContent=f.paused?'继续':'暂停';
+ focusTick();
+}
+function focusFinish(){
+ var f=UI.focus;if(!f)return;
+ if(!f.paused)f.acc+=Math.floor((Date.now()-f.pausedAt)/1000);
+ var s=Math.max(60,f.acc);if(f.tick)clearInterval(f.tick);
+ UI.focusPending={sec:s,key:f.key,label:f.label,module:f.module};
+ var hud=document.getElementById('focushud');if(hud)hud.remove();UI.focus=null;
+ showSheet('<h2>专注结束</h2><div class="note" style="margin-bottom:12px;">本次专注 <b>'+fmtClock(s)+'</b>'+(f.key?' · '+esc(f.label):'')+'。这件事做完了吗？只有选「完成了」才会给关联任务打勾。</div><button class="btn primary wide" data-act="focus-commit" data-v="1" style="margin-bottom:8px">完成了，记耗时并打勾</button><button class="btn wide" data-act="focus-commit" data-v="0">没完成，只记耗时</button><button class="btn wide" data-act="sheet-close" style="margin-top:8px">先不记</button>');
+}
+function focusCommit(v){
+ var p=UI.focusPending;if(!p)return;
+ var done=v==='1',d=today(),dp=ST.dayPlan[d]=ST.dayPlan[d]||{},actual=dp.actual=dp.actual||{};
+ var k=p.key||('focus-'+uid());
+ actual[k]=(num(actual[k])||0)+Math.round(p.sec/60);
+ ST.focusLog.push({id:uid(),date:d,sec:p.sec,key:p.key,label:p.label,module:p.module,done:done,createdAt:Date.now()});
+ if(done&&p.key&&/^t/.test(p.key))toggleDone(d,p.key);
+ UI.focusPending=null;hideSheet();renderWork();toast('已记 '+fmtClock(p.sec)+(done&&p.key?'，任务已打勾':''));
+}
+function focusStatsSheet(){
+ UI.focusStatTab=UI.focusStatTab||'week';UI.focusStatDate=UI.focusStatDate||today();
+ var h='<h2>专注统计</h2><div class="grid2" style="margin-bottom:10px"><button class="toggle '+(UI.focusStatTab==='day'?'primary':'')+'" data-act="focus-tab" data-v="day">日统计</button><button class="toggle '+(UI.focusStatTab==='week'?'primary':'')+'" data-act="focus-tab" data-v="week">周统计</button></div>';
+ if(UI.focusStatTab==='day')h+='<div class="field"><label>看哪一天</label><input type="date" id="f-date" value="'+esc(UI.focusStatDate)+'"></div>';
+ h+='<div id="focusstat"></div>';showSheet(h);
+ var fd=document.getElementById('f-date');if(fd)fd.onchange=function(){UI.focusStatDate=fd.value||today();focusStatsRender()};
+ focusStatsRender();
+}
+function focusStatsRender(){
+ var box=document.getElementById('focusstat');if(!box)return;
+ var tab=UI.focusStatTab||'week',from,to;
+ if(tab==='day'){from=to=UI.focusStatDate||today()}
+ else{from=addDays(today(),-6);to=today()}
+ var logs=(ST.focusLog||[]).filter(function(x){return x.date>=from&&x.date<=to});
+ var total=logs.reduce(function(a,x){return a+num(x.sec)},0);
+ var by={};logs.forEach(function(x){var m=x.module||'其它';by[m]=(by[m]||0)+num(x.sec)});
+ var h='<div class="card tight"><div class="tiny muted">'+(tab==='day'?cnDate(from):'近 7 天')+'专注</div><div style="font-size:22px;font-weight:600;margin:4px 0">'+fmtClock(total)+'</div><div class="tiny muted">'+logs.length+' 段 · 完成 '+logs.filter(function(x){return x.done}).length+' 段</div></div>';
+ if(tab==='week'){
+  var days=[],max=1;
+  for(var i=6;i>=0;i--){var d=addDays(today(),-i),s=(ST.focusLog||[]).filter(function(x){return x.date===d}).reduce(function(a,x){return a+num(x.sec)},0);days.push({d:d,s:s});max=Math.max(max,s)}
+  h+='<div class="card tight"><div class="tiny muted" style="margin-bottom:6px">每日趋势</div><div style="display:flex;align-items:flex-end;gap:4px;height:74px">'+days.map(function(x){return '<div style="flex:1;text-align:center"><div style="height:'+Math.max(3,Math.round(x.s/max*54))+'px;background:var(--teal);border-radius:4px 4px 0 0"></div><div class="tiny muted" style="font-size:9px">'+x.d.slice(5)+'</div></div>'}).join('')+'</div></div>';
+ }
+ h+='<div class="card tight"><div class="tiny muted" style="margin-bottom:6px">模块分布</div>'+(Object.keys(by).sort(function(a,b){return by[b]-by[a]}).map(function(m){return '<div class="row" style="padding:4px 0"><span class="grow tiny">'+esc(m)+'</span><span class="tiny muted">'+fmtClock(by[m])+'</span></div>'}).join('')||'<div class="tiny muted">暂无记录</div>')+'</div>';
+ var ws=addDays(today(),-((new Date(today()+'T00:00:00').getDay()+6)%7));
+ h+='<div class="card tight"><div class="tiny muted" style="margin-bottom:6px">习惯打卡（点格子切换）</div><div style="display:grid;grid-template-columns:52px repeat(7,1fr);gap:3px;font-size:10px;text-align:center;align-items:center">';
+ h+='<span></span>'+['一','二','三','四','五','六','日'].map(function(x){return '<span class="tiny muted">'+x+'</span>'}).join('');
+ (ST.focusHabits||[]).forEach(function(hb){
+  h+='<span style="text-align:left" class="tiny">'+esc(hb.name)+'</span>';
+  for(var i=0;i<7;i++){
+   var d=addDays(ws,i),on=((ST.focusHabitLog[d]||[]).indexOf(hb.id)>=0);
+   h+='<button class="check '+(on?'on':'')+'" data-act="focus-habit" data-id="'+esc(hb.id)+'" data-d="'+d+'" style="margin:auto">'+(on?'✓':'')+'</button>';
+  }
+ });
+ h+='</div><button class="toggle" data-act="focus-habit-add" style="margin-top:8px">+ 加一个习惯</button></div>';
+ box.innerHTML=h;
+}
 function timerSheet(){
  var h='<h2>限时训练</h2><div class="note" style="margin-bottom:10px;">设题量和目标时长，点「开始」后逐题计时；每题点「下一题」记下用时，超过平均用时的题会标成超时，结束可一键记进错题本。</div>';
  h+='<div class="field"><label>模块</label><select id="tm-mod">'+moduleOptions('')+'</select></div>';
@@ -5596,6 +5767,33 @@ document.addEventListener('click',function(e){
  else if(a==='manual-task-sheet'){showSheet('<h2>添加今日任务</h2><div class="field"><label>任务内容</label><input id="mt-text" placeholder="如：整理资料分析公式"></div><button class="btn primary wide" data-act="save-manual-task">添加</button>')}
  else if(a==='save-manual-task'){var tx=document.getElementById('mt-text').value.trim();if(!tx){toast('请填内容');return}ST.tasks.push({id:uid(),text:tx,date:today(),done:false,noSchedule:true,createdAt:Date.now()});save();hideSheet();renderWork();toast('已添加（随手记，不占时间轴）')}
  else if(a==='task-schedule'){var ts=ST.tasks.find(function(x){return x.id===id});if(ts){ts.noSchedule=!ts.noSchedule;save();renderWork();toast(ts.noSchedule?'已移出时间轴，只在今日任务显示':'已排进今日安排时间轴')}}
+ else if(a==='focus-sheet'){focusSheet();return}
+ else if(a==='focus-mode'){
+  UI.focusDraft=UI.focusDraft||{mode:'up',min:25};UI.focusDraft.mode=v;
+  Array.prototype.forEach.call(document.querySelectorAll('#sheet [data-act="focus-mode"]'),function(b){b.classList.toggle('primary',b.getAttribute('data-v')===v)});return;
+ }
+ else if(a==='focus-min'){
+  UI.focusDraft=UI.focusDraft||{mode:'up',min:25};UI.focusDraft.min=num(v)||25;
+  Array.prototype.forEach.call(document.querySelectorAll('#sheet [data-act="focus-min"]'),function(b){b.classList.toggle('on',b.getAttribute('data-v')===v)});return;
+ }
+ else if(a==='focus-go'){focusGo();return}
+ else if(a==='focus-pause'){focusPause();return}
+ else if(a==='focus-finish'){focusFinish();return}
+ else if(a==='focus-commit'){focusCommit(v);return}
+ else if(a==='focus-stats'){focusStatsSheet();return}
+ else if(a==='focus-tab'){UI.focusStatTab=v;focusStatsSheet();return}
+ else if(a==='focus-habit'){
+  var hd=el.getAttribute('data-d'),arr=ST.focusHabitLog[hd]=ST.focusHabitLog[hd]||[],ix=arr.indexOf(id);
+  if(ix>=0)arr.splice(ix,1);else arr.push(id);save();focusStatsRender();return;
+ }
+ else if(a==='focus-habit-add'){
+  showSheet('<h2>加一个习惯</h2><div class="field"><label>习惯名称</label><input id="fh-name" placeholder="如：复盘一道错题"></div><button class="btn primary wide" data-act="focus-habit-save">添加</button>');return;
+ }
+ else if(a==='focus-habit-save'){
+  var nm=String((document.getElementById('fh-name')||{}).value||'').trim();
+  if(!nm){toast('请填习惯名称');return}
+  ST.focusHabits.push({id:uid(),name:nm});save();focusStatsSheet();return;
+ }
   else if(a==='timer-sheet'){timerSheet()}
  else if(a==='timer-start'){
   var tc=Math.max(1,num(document.getElementById('tm-count').value)||20),tmin=Math.max(1,num(document.getElementById('tm-min').value)||30);
@@ -5907,8 +6105,8 @@ else if(a==='schemes-sheet'){schemesSheet()}
    save();hideSheet();renderWork();toast('已删除 '+dids.length+' 项');
   });return;
  }
- else if(a==='batch-pick'){UI.batchPick[UI.batchKind]=UI.batchPick[UI.batchKind]||{};UI.batchPick[UI.batchKind][id]=!UI.batchPick[UI.batchKind][id];batchTagSheet(UI.batchKind);return}
- else if(a==='batch-all'){
+ else if(a==='btag-pick'){UI.batchPick[UI.batchKind]=UI.batchPick[UI.batchKind]||{};UI.batchPick[UI.batchKind][id]=!UI.batchPick[UI.batchKind][id];batchTagSheet(UI.batchKind);return}
+ else if(a==='btag-all'){
   var bl=UI.batchKind==='courses'?ST.courses:ST.materials,bAll=bl.length>0&&bl.every(function(x){return !!UI.batchPick[UI.batchKind][x.id]});
   UI.batchPick[UI.batchKind]={};if(!bAll)bl.forEach(function(x){UI.batchPick[UI.batchKind][x.id]=true});
   batchTagSheet(UI.batchKind);return;
@@ -6072,9 +6270,24 @@ else if(a==='new-mistake'){UI.newImg='';UI.newAimg='';UI.newStem='';UI.rmImg=fal
  else if(a==='note-from-mistake'){var nm=getMistake(id);noteForm(null,{type:'mistake',id:id,label:linkLabel({type:'mistake',id:id})})}
  else if(a==='note-from-rewatch'){var nc=ST.courses.find(function(x){return x.id===id}),nr=nc.reviews.find(function(x){return x.id===el.getAttribute('data-rid')});noteForm(null,{type:'course',id:id,lesson:nr.lesson,position:nr.position,label:linkLabel({type:'course',id:id,lesson:nr.lesson,position:nr.position})})}
  else if(a==='remove-note-link'){syncNoteDraft();UI.noteDraft.links.splice(parseInt(el.getAttribute('data-i'),10),1);renderNoteSheet()}
- else if(a==='preview-note-link'){syncNoteDraft();var pmid=document.getElementById('nt-mistake').value;if(!pmid){toast('请先选一道错题');return}var pm=getMistake(pmid);if(!pm)return;showSheet('<h2>错题题干与解析</h2><div class="tiny muted" style="margin-bottom:8px">'+esc((pm.sourceType||'')+' · '+(pm.module||'')+(pm.qNo?' · 第'+esc(pm.qNo)+'题':'')+' · '+(pm.sourceName||''))+'</div>'+stemBlockHTML(pm,'pv-stem')+'<div class="card tight"><div class="tiny muted" style="margin-bottom:5px">题目</div>'+(pm.imgId?'<img id="pv-img" class="zoomimg" style="width:100%;max-height:300px;object-fit:contain;border-radius:10px;background:#F1EFE8;cursor:zoom-in" alt="题目图片（点开看大图）">':'')+'<div style="font-size:13px;line-height:1.6">'+esc(pm.content||(pm.imgId?'（题干是图片，看上图）':'（没填文字题干）'))+'</div></div><div class="card tight" style="margin-top:8px"><div class="tiny muted" style="margin-bottom:5px">答案 / 解析</div><div style="font-size:13px;line-height:1.6">'+ansHTML(pm.answer||pm.reasonDetail||'（没填解析）')+'</div>'+(pm.answerImgId?'<img id="pv-ansimg" class="zoomimg" style="width:100%;max-height:300px;object-fit:contain;border-radius:10px;background:#F1EFE8;margin-top:8px;cursor:zoom-in" alt="解析图（点开看大图）">':'')+'</div><button class="btn primary wide" data-act="back-note-sheet" style="margin-top:12px">返回关联</button>');loadStemImg(pm,'pv-stem');if(pm.imgId)idbGet(pm.imgId).then(function(v){var el=document.getElementById('pv-img');if(el&&v)el.src=v}).catch(function(){});if(pm.answerImgId)idbGet(pm.answerImgId).then(function(v){var el=document.getElementById('pv-ansimg');if(el&&v)el.src=v}).catch(function(){})}
+ else if(a==='nt-mistake-pick'){syncNoteDraft();UI.noteMistakePick=UI.noteMistakePick||{};if(UI.noteMistakePick[id])delete UI.noteMistakePick[id];else UI.noteMistakePick[id]=true;renderNoteSheet();return}
+ else if(a==='nt-mistake-preview'){syncNoteDraft();UI.noteMistakePreview=id;var sel=document.getElementById('nt-mistake');if(sel)sel.value=id;previewNoteLink();return}
+ else if(a==='nt-mistake-all'){syncNoteDraft();UI.noteMistakeAll=!UI.noteMistakeAll;renderNoteSheet();return}
+ else if(a==='preview-note-link'){syncNoteDraft();previewNoteLink();return}
  else if(a==='back-note-sheet'){renderNoteSheet()}
- else if(a==='add-note-link-mistake'){syncNoteDraft();var mid=document.getElementById('nt-mistake').value;if(!mid){toast('请先选一道错题');return}UI.noteDraft.links.push({type:'mistake',id:mid});renderNoteSheet()}
+ else if(a==='add-note-link-mistake'){
+  syncNoteDraft();
+  var picked=Object.keys(UI.noteMistakePick||{}).filter(function(k){return UI.noteMistakePick[k]});
+  if(!picked.length){var sel2=document.getElementById('nt-mistake');if(sel2&&sel2.value)picked=[sel2.value]}
+  if(!picked.length){toast('请先勾选要关联的错题');return}
+  var addedN=0;
+  picked.forEach(function(mid){
+   if(UI.noteDraft.links.some(function(l){return l.type==='mistake'&&l.id===mid}))return;
+   UI.noteDraft.links.push({type:'mistake',id:mid});addedN++;
+  });
+  UI.noteMistakePick={};renderNoteSheet();
+  toast(addedN?('已关联 '+addedN+' 道错题，点「保存知识点」生效'):'这些错题已经关联过了');
+ }
  else if(a==='add-note-link-course'){syncNoteDraft();var cid=document.getElementById('nt-course').value;if(!cid){toast('请先选一门课');return}UI.noteDraft.links.push({type:'course',id:cid,lesson:num(document.getElementById('nt-lesson').value)||1,position:document.getElementById('nt-position').value.trim()});renderNoteSheet()}
  else if(a==='save-note'){
   syncNoteDraft();var nd=UI.noteDraft;if(!nd.term){toast('请填词条');return}
