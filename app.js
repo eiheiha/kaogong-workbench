@@ -5665,16 +5665,38 @@ function focusSheet(){
   +'<button class="focus-mode '+(d.mode==='up'?'on':'')+'" data-act="focus-mode" data-v="up"><b>⏱ 正计时</b><span class="tiny muted">从 0 一直数，做完自己停；不限时长</span></button>'
   +'<button class="focus-mode '+(d.mode==='down'?'on':'')+'" data-act="focus-mode" data-v="down"><b>⏳ 倒计时</b><span class="tiny muted">设一个时长，到点响铃提醒你</span></button></div>'
   +'<div class="tiny muted" style="margin-top:5px;">'+(d.mode==='up'?'正计时：只管专注，做完点「结束」，真实用时自动入账。':'倒计时：到点会响铃 + 弹「时间到」，但仍由你决定要不要结束。')+'</div></div>';
- if(d.mode==='down')h+='<div class="field"><label>专注时长（分钟）</label><div class="chips">'+[15,25,45,60,90].map(function(n){return '<button class="chip'+(n===d.min?' on':'')+'" data-act="focus-min" data-v="'+n+'">'+n+'</button>'}).join('')+'</div></div>';
+ if(d.mode==='down'){
+  var custom=d.customMin!=null&&String(d.customMin).trim()!=='';
+  var preset=!custom&&[15,25,45,60,90].indexOf(num(d.min))>=0;
+  h+='<div class="field"><label>专注时长（分钟）</label><div class="chips">'+[15,25,45,60,90].map(function(n){return '<button class="chip'+(preset&&n===num(d.min)?' on':'')+'" data-act="focus-min" data-v="'+n+'">'+n+'</button>'}).join('')+'</div>'
+   +'<div class="row" style="margin-top:8px;align-items:center;gap:8px;"><span class="tiny muted" style="white-space:nowrap;">自定义</span><input id="f-custom-min" type="number" min="1" max="600" inputmode="numeric" placeholder="输入分钟数" value="'+(custom?esc(String(d.customMin)):'')+'" style="flex:1;"><span class="tiny muted">1–600 分钟</span></div>'
+   +'<div class="tiny muted" style="margin-top:4px;">选上面的快捷时长，或直接填自定义分钟；自定义优先。</div></div>';
+ }
  h+='<div class="field"><label>关联到（可选）</label><select id="f-task"><option value="">不关联，只记专注</option>'+opts.map(function(x){return '<option value="'+esc(x.key)+'">'+esc(x.label)+'</option>'}).join('')+'</select></div>';
  h+='<div class="note blue" style="margin-bottom:10px;">走神可暂停（暂停的时间不计入）；结束时先问你有没有做完，再决定打不打勾。日 / 周 / 月统计只看真实专注时长。</div>';
  h+='<button class="btn primary wide" data-act="focus-go">'+(d.mode==='down'?'开始倒计时':'开始正计时')+'</button>';
  showSheet(h);
+ var ci=document.getElementById('f-custom-min');
+ if(ci)ci.oninput=function(){
+  UI.focusDraft.customMin=ci.value;
+  Array.prototype.forEach.call(document.querySelectorAll('#sheet [data-act="focus-min"]'),function(b){b.classList.remove('on')});
+ };
 }
 function focusGo(){
  var sel=document.getElementById('f-task'),key=sel?sel.value:'';
  var t=key?collectTasks().find(function(x){return x.key===key}):null;
  var d=UI.focusDraft||{mode:'up',min:25};
+ if(d.mode==='down'){
+  var ci=document.getElementById('f-custom-min');
+  /* 直接读输入框当前值：真实输入 / 切模式重绘（已从 draft 恢复）两条路都覆盖 */
+  var raw=String(ci?ci.value:(d.customMin!=null?d.customMin:''));
+  if(raw.trim()!==''){
+   var cv=Math.floor(num(raw));
+   if(!(cv>=1&&cv<=600)){toast('时长请填 1–600 分钟');if(ci)ci.focus();return}
+   d.min=cv;
+  }
+  if(!(num(d.min)>=1&&num(d.min)<=600))d.min=25; // 兜底：预设被清空且没填自定义时用 25
+ }
  UI.focus={mode:d.mode,target:d.mode==='down'?d.min*60:0,minutes:d.min,key:key,label:t?t.label:'自由专注',module:t?(t.source||typeName(t.type)):'自由专注',acc:0,pausedAt:Date.now(),paused:false,tick:null,warned:false};
  hideSheet();
  var hud=document.createElement('div');hud.id='focushud';
@@ -5977,6 +5999,8 @@ document.addEventListener('click',function(e){
  }
  else if(a==='focus-min'){
   UI.focusDraft=UI.focusDraft||{mode:'up',min:25};UI.focusDraft.min=num(v)||25;
+  var ci=document.getElementById('f-custom-min');if(ci)ci.value='';   // 选了预设就清掉自定义输入
+  UI.focusDraft.customMin='';                                         // 同步清 draft，重绘不会复活自定义值
   Array.prototype.forEach.call(document.querySelectorAll('#sheet [data-act="focus-min"]'),function(b){b.classList.toggle('on',b.getAttribute('data-v')===v)});return;
  }
  else if(a==='focus-go'){focusGo();return}
