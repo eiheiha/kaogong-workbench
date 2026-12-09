@@ -653,7 +653,7 @@ document.addEventListener('click',function(e){
  if(SUBPICK&&!SUBPICK.contains(e.target)&&(!e.target.classList||!e.target.classList.contains('subpick-btn')))closeSubPicker();
 });
 if(window.pdfjsLib)pdfjsLib.GlobalWorkerOptions.workerSrc='vendor/pdf.worker.min.js';
-var S={qDoc:null,aDoc:null,qPage:1,aPage:1,qBoxes:{},aBoxes:{},items:[],qCanvas:null,aCanvas:null,qCrops:{},aCrops:{},quality:2,append:null,activeItem:0,lastSourceName:'',renderTimer:null,sources:[],notes:[],papers:[],materials:[],practiceLogs:[],noteOpen:{},noteEdit:{},defaultSubModule:'',stemMode:false,stemBoxes:{},stemCrops:{},stemImg:'',stemLabel:'',reasonHints:[],autoLog:''};
+var S={qDoc:null,aDoc:null,qPage:1,aPage:1,qBoxes:{},aBoxes:{},items:[],qCanvas:null,aCanvas:null,qCrops:{},aCrops:{},quality:2,append:null,activeItem:0,lastSourceName:'',renderTimer:null,sources:[],notes:[],papers:[],materials:[],practiceLogs:[],noteOpen:{},noteEdit:{},defaultSubModule:'',stemMode:false,stemBoxes:{},stemCrops:{},stemImg:'',stemLabel:'',reasonHints:[],autoLog:'',pageInfo:{q:{},a:{}},printPages:{q:{},a:{}}};
 /* ===== v143 自动裁题 ===== */
 var AUTO_KEY='kg-tool-auto-settings';
 var AUTO_DEF={engine:'text',apiUrl:'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions',apiKey:'',apiModel:'qwen3-vl-flash',ocrLang:'chi_sim',pageFrom:'',pageTo:'',aFrom:'',aTo:'',boxWidth:'page'};
@@ -787,13 +787,41 @@ function pageLabels(pageInfo,opts){
  });
  return labs;
 }
+/* 页脚印刷页码：页面最底部 8% 内、居中的纯数字短行（如套卷题目页脚的「2」），
+   来源位置优先用它（书的页码），没有才退回 PDF 第几页。 */
+function detectPrintPage(info){
+ var n=0,W=info.W||1,H=info.H||1;
+ (info.rows||[]).forEach(function(r){
+  var t=String(r.text||'').trim();
+  if(r.y0>H*0.9&&/^\d{1,3}$/.test(t)&&r.x0>W*0.25&&r.x1<W*0.75)n=parseInt(t,10)||0;
+ });
+ return n;
+}
+function cachePage(w,pg,info){
+ if(!info)return;
+ S.pageInfo[w][pg]=info;
+ var pp=detectPrintPage(info);if(pp)S.printPages[w][pg]=pp;
+}
+/* 框内文字：用归一化框坐标从该页文字行里挑出落在框内的行，拼成全文，供搜索。
+   文字层与 OCR 都产出带 x0/x1/y0/y1 的行，统一在这里取。 */
+function textInBox(w,box){
+ var info=S.pageInfo[w]&&S.pageInfo[w][box.page];if(!info||!info.rows)return '';
+ var W=info.W||1,H=info.H||1,x0=box.x*W,y0=box.y*H,x1=(box.x+box.w)*W,y1=(box.y+box.h)*H;
+ return info.rows.filter(function(r){
+  var cx=(r.x0+r.x1)/2,cy=((r.y0!=null?r.y0:r.y)+(r.y1!=null?r.y1:(r.y||0)+(r.h||0)))/2;
+  return cx>=x0-6&&cx<=x1+6&&cy>=y0-6&&cy<=y1+6;
+ }).map(function(r){return String(r.text||'').replace(/\s+/g,' ').trim()}).filter(Boolean).join('\n');
+}
 function autoCropText(w){
  var doc=S[w+'Doc'];if(!doc){pdfToast('请先上传'+(w==='q'?'题目':'答案')+' PDF');return Promise.resolve([])}
  var rng=pageRange(doc,w),total=rng.to-rng.from+1,boxes=[],chain=Promise.resolve();
- for(var pg=rng.from;pg<=rng.to;pg++){(function(pg){
+ /* 多读一页（to+1）只为拿下一页文字行做跨页续框判定，不出框、不计进度 */
+ var readTo=Math.min(doc.numPages,rng.to+1);
+ for(var pg=rng.from;pg<=readTo;pg++){(function(pg){
   chain=chain.then(function(){return extractPageLines(doc,pg)}).then(function(info){
    if(!info||!info.rows.length)return;
-   info.page=pg;
+   info.page=pg;cachePage(w,pg,info);
+   if(pg>rng.to)return;
    var labs=pageLabels(info);
    var bs=labelsToBoxes(labs,info,{boxWidth:AUTO.boxWidth});
    boxes=boxes.concat(bs);
@@ -838,9 +866,34 @@ function ocrFail(err,stage){
  var box=$('autoStatus');if(box){var c=box.querySelector('[data-as-cancel]');if(c)c.onclick=hideAutoStatus}
  console.error('[自动裁题]',err);
 }
-/* ---- 4. 跨页续段：题号框外的底部文字，若下一页顶部无新题号，并入上一题 ---- */
-function detectContinuations(doc,boxes){
- return extractPageLines(doc,boxes._lastPage||doc.numPages).then(function(){return boxes});
+/* ---- 4. 跨页续框：某题框到本页底、下一页顶部无新题号却有正文，自动加一段框挂到同一题 ----
+   复用 S.pageInfo[w]（识别时已多读一页）。返回新增的续框数组，调用方并入 boxes 后按题号配对。 */
+function detectContinuations(w,boxes,rng){
+ var added=[],infoMap=S.pageInfo[w]||{};
+ var byPage={};
+ boxes.forEach(function(b){(byPage[b.page]=byPage[b.page]||[]).push(b)});
+ Object.keys(byPage).forEach(function(pgStr){
+  var pg=parseInt(pgStr,10),next=infoMap[pg+1];
+  if(!next||!next.rows||!next.rows.length)return;              // 没读到下一页
+  var list=byPage[pg].slice().sort(function(a,b){return a.y+a.h-(b.y+b.h)});
+  var last=list[list.length-1];
+  if(!last||last.no==null||last.y+last.h<0.86)return;          // 最后一框没到页底
+  /* 下一页顶部：第一个题号行之前的正文行，才算上一题的续段。
+     多读的相邻页（page=rng.to+1）正是续框要用，不要因为超出 rng.to 就跳过。 */
+  var labs=pageLabels(next,{loose:true});
+  var firstLabY=labs.length?Math.min.apply(null,labs.map(function(l){return l.row.y0})):Infinity;
+  var contRows=next.rows.filter(function(r){
+   var t=String(r.text||'').trim();
+   return r.y0<firstLabY-2&&t.length>=2&&!isNoiseLine(t)&&!/^第?\s*\d{1,3}\s*页/.test(t);
+  });
+  if(!contRows.length)return;
+  var top=Math.min.apply(null,contRows.map(function(r){return r.y0}));
+  var bot=Math.max.apply(null,contRows.map(function(r){return r.y1!=null?r.y1:r.y+(r.h||0)}));
+  if(bot-top<next.H*0.012)return;
+  var x=0.045,xw=0.91,y=Math.max(0,top/next.H-0.012),h=Math.min(1,(bot/next.H)+0.02)-y;
+  added.push({no:last.no,page:pg+1,x:x,y:y,w:xw,h:h,raw:contRows.map(function(r){return r.text}).join(' ').slice(0,400),cont:true});
+ });
+ return added;
 }
 /* ---- 5. 主流程：识别 → 生成框 → 配对答案 → 建条目 ---- */
 /* ---- 引擎分流：文字层 / 本地 OCR / 云端视觉 API，统一返回 [{no,page,x,y,w,h,raw}] ---- */
@@ -903,15 +956,15 @@ function autoCropOCR(w){
   return OCR_WORKER;
  }).then(function(worker){
   var boxes=[],chain=Promise.resolve();
-  var rng=pageRange(doc,w),doneCnt=0,t0=Date.now();
-  for(var pg=rng.from;pg<=rng.to;pg++){(function(pg){
+  var rng=pageRange(doc,w),doneCnt=0,t0=Date.now(),readTo=Math.min(doc.numPages,rng.to+1);
+  for(var pg=rng.from;pg<=readTo;pg++){(function(pg){
    chain=chain.then(function(){
     if(AUTO_CANCEL)throw new Error('已取消');
     S._autoStage=w==='q'?'识别题目':'识别答案';
     var pct=30+Math.round(doneCnt/(rng.to-rng.from+1)*65);
-    var eta=doneCnt>0?Math.round((Date.now()-t0)/doneCnt*(rng.to-pg+1)/1000):0;
+    var eta=doneCnt>0?Math.round((Date.now()-t0)/doneCnt*(Math.min(rng.to,pg)-rng.from+1)/1000):0;
     var etaTxt=eta>0?('　预计还要 '+Math.round(eta/60)+' 分 '+eta%60+' 秒'):'';
-    autoStatus(S._autoStage,pct,'正在识别第 '+pg+' / '+rng.to+' 页（已识别 '+doneCnt+' 页）'+etaTxt);
+    autoStatus(S._autoStage,pct,(pg>rng.to?'补读相邻页':('正在识别第 '+pg+' / '+rng.to+' 页（已识别 '+doneCnt+' 页）'))+etaTxt);
     return renderCanvas(w,pg);
    }).then(function(c){
     if(!c||AUTO_CANCEL)return;
@@ -919,6 +972,8 @@ function autoCropOCR(w){
      var words=(res.data&&res.data.words||[]).map(function(wd){return{str:wd.text,x:wd.bbox.x0,y0:wd.bbox.y0,y1:wd.bbox.y1,h:wd.bbox.y1-wd.bbox.y0}});
      var rows=regroupWords(words);
      var info={rows:rows.filter(function(r){return r.text}),W:c.width,H:c.height,page:pg};
+     cachePage(w,pg,info);
+     if(pg>rng.to)return;
      var labs=pageLabels(info,{loose:true});boxes=boxes.concat(labelsToBoxes(labs,info,{boxWidth:AUTO.boxWidth}));
      doneCnt++;
      updateAutoProg(doneCnt,rng.to-rng.from+1,w+' · 第 '+pg+' 页：'+labs.length+' 题');
@@ -957,9 +1012,19 @@ function autoCropAPI(w){
  return chain.then(function(){return boxes});
 }
 function recognizeDoc(w){
- if(AUTO.engine==='tesseract')return autoCropOCR(w);
- if(AUTO.engine==='api')return autoCropAPI(w);
- return autoCropText(w);
+ var doc=S[w+'Doc'],rng=doc?pageRange(doc,w):{from:1,to:0};
+ /* 每轮开始清掉上一轮的页面文字缓存，避免换 PDF/换范围后串页 */
+ S.pageInfo[w]={};S.printPages[w]={};
+ var job=AUTO.engine==='tesseract'?autoCropOCR(w):(AUTO.engine==='api'?autoCropAPI(w):autoCropText(w));
+ return job.then(function(boxes){
+  /* 文字层/OCR 有逐页文字行，能做跨页续框；API 引擎用模型输出的 prev 框，不再叠加 */
+  if(AUTO.engine==='api'||!boxes.length)return boxes;
+  var cont=detectContinuations(w,boxes,rng);
+  if(!cont.length)return boxes;
+  var have={};boxes.forEach(function(b){have[b.page+'-'+b.no+'-'+Math.round(b.y*1000)]=1});
+  cont.forEach(function(b){var k=b.page+'-'+b.no+'-'+Math.round(b.y*1000);if(!have[k])boxes.push(b)});
+  return boxes;
+ });
 }
 var AUTO_PROMPT='你是试卷裁题助手，识别这一页所有题目的矩形框。题号形如：7.（21 四川）、(1)、第1题、1.【答案】C。一道题的框从题号顶部到下一题号之前，含题干/图形/选项/解析。排除页眉、页脚页码、注意事项、水印。页面顶部无题号但明显是上一题解析延续的，输出 no 为 "prev"。只输出 JSON 数组，不要解释：\n[{"no":7,"x":92,"y":143,"w":624,"h":205}]\nno 为题号数字（续段用 "prev"），x/y/w/h 是 0~1000 整数表示相对图片宽高的归一化坐标，按页面从上到下排列。';
 /* 识别页码范围：题目和答案 PDF 页码通常不一致（如题目第5页=答案第1页），
@@ -998,21 +1063,57 @@ function autoCropAll(){
   var start=parseInt($('startNo').value,10)||1;
   var ids={};
   function addBox(w,b){
-   var id='auto-'+w+'-'+b.page+'-'+b.no+'-'+Math.round(b.y*10000);
-   var o={id:id,page:b.page,x:b.x,y:b.y,w:b.w,h:b.h,auto:true,no:b.no};
+   var id='auto-'+w+'-'+b.page+'-'+b.no+'-'+Math.round(b.y*10000)+(b.cont?'-c':'');
+   var o={id:id,page:b.page,x:b.x,y:b.y,w:b.w,h:b.h,auto:true,no:b.no,cont:!!b.cont};
    if(!S[w+'Boxes'][b.page])S[w+'Boxes'][b.page]=[];
-   S[w+'Boxes'][b.page].push(o);ids[w+'-'+b.no]=id;return o;
+   S[w+'Boxes'][b.page].push(o);
+   /* 同一题号可能跨页有多块：主框（非续框）作为代表，按页另存一份供拼接 */
+   if(!b.cont||!ids[w+'-'+b.no])ids[w+'-'+b.no]=id;
+   ids[w+'-'+b.no+'-'+b.page]=id;
+   if(!ids[w+'-'+b.no+'-all'])ids[w+'-'+b.no+'-all']=[];
+   ids[w+'-'+b.no+'-all'].push(id);
+   return o;
   }
   qbs.forEach(function(b){addBox('q',b)});
   abs.forEach(function(b){addBox('a',b)});
-  S.items=qbs.map(function(qb,i){
-   var no=parseInt(qb.no,10)||start+i;
-   var ab=abs.find(function(x){return parseInt(x.no,10)===no})||null;
-   var idq=ids['q-'+qb.no],ida=ab?ids['a-'+ab.no]:'';
+  /* 印刷页码：优先用页脚识别到的书页码（如题目第6页页脚「2」→ 第2页），没有就用 PDF 页码。
+     与首页锚点 S.startPage 也能叠加：设了锚点就走 pageLabel 的推算口径。 */
+  function sourceForPage(page){
+   if(S.startPage&&S.startPdfPage)return pageLabel(page);
+   var pp=S.printPages.q&&S.printPages.q[page];
+   return pp?('第 '+pp+' 页'):('PDF 第 '+page+' 页');
+  }
+  /* 同一题号的所有框（含跨页续框）拼出全文；raw 兜底（API 引擎没有逐页文字行） */
+  function fullText(w,no,fallbackBoxes){
+   var parts=[];
+   (fallbackBoxes||[]).forEach(function(b){
+    var t=textInBox(w,b);
+    if(t)parts.push(t);
+    else if(b.raw&&!b.cont&&b===fallbackBoxes[0])parts.push(String(b.raw).replace(/\s+/g,' ').trim());
+   });
+   return parts.join('\n').replace(/\n{2,}/g,'\n').slice(0,4000);
+  }
+  S.items=qbs.filter(function(qb){return !qb.cont}).map(function(qb,i){
+   var no=parseInt(qb.no,10);
+   if(!(no>=1))no=start+i;
+   var sameQ=qbs.filter(function(b){return parseInt(b.no,10)===no});
+   var sameA=abs.filter(function(b){return parseInt(b.no,10)===no});
+   var ab=sameA[0]||null;
+   var boxOf=function(arr,no){var x=arr.find(function(b){return parseInt(b.no,10)===no&&!b.cont});return x||arr.find(function(b){return parseInt(b.no,10)===no})};
+   var qMain=boxOf(qbs,no),aMain=ab?boxOf(abs,no):null;
+   var idq=ids['q-'+no]||(qMain?ids['q-'+qMain.no]:''),ida=ab?(ids['a-'+no]||ids['a-'+ab.no]):'';
+   var qIds=(ids['q-'+no+'-all']||[idq]).slice(),aIds=ab?(ids['a-'+no+'-all']||[ida]).slice():[];
+   function sortIds(arr,w){return arr.slice().sort(function(x,y){var bx=findBox(w,x),by=findBox(w,y);return (bx?bx.page:0)-(by?by.page:0)||((bx&&bx.cont?1:0)-(by&&by.cont?1:0))||((bx?bx.y:0)-(by?by.y:0))})}
+   qIds=sortIds(qIds,'q');aIds=sortIds(aIds,'a');
+   var qText=fullText('q',no,sameQ),aText=fullText('a',no,sameA);
+   var pgList=sameQ.map(function(b){return b.page}).filter(function(v,i,a){return a.indexOf(v)===i}).sort(function(a,b){return a-b});
+   var detail=pgList.map(sourceForPage).filter(function(v,i,a){return a.indexOf(v)===i}).join('、');
    var it={qNo:String(no),module:S.defaultModule||XC[0].name,subModule:subModuleName(S.defaultModule,S.defaultSubModule),
-    sourceType:'PDF 导入',sourceName:S.lastSourceName||'',sourceDetail:'PDF 第 '+qb.page+' 页',autoSourceDetail:false,
-    content:(qb.raw||'').slice(0,60),answer:'',category:CATS[0],reasonCode:'',reasonDetail:'',fixMethod:'',concrete:'',
-    reasons:[newReason(CATS[0])],noteTerms:[],qId:idq,qBoxes:[idq],answerId:ida||'',aBoxes:ida?[ida]:[],
+    sourceType:'PDF 导入',sourceName:S.lastSourceName||'',sourceDetail:detail||('PDF 第 '+qb.page+' 页'),autoSourceDetail:false,
+    content:(qText||String(qb.raw||'').replace(/\s+/g,' ').trim()||'').slice(0,2000),
+    ocrText:[qText,aText?'【解析】'+aText:''].filter(Boolean).join('\n').slice(0,4000),
+    ocrAnswer:aText.slice(0,3000),answer:'',category:CATS[0],reasonCode:'',reasonDetail:'',fixMethod:'',concrete:'',
+    reasons:[newReason(CATS[0])],noteTerms:[],qId:idq,qBoxes:qIds,answerId:ida||'',aBoxes:aIds,
     img:'',answerImg:'',page:qb.page,autoCrop:true};
    var hint=bestReasonHint(it);
    if(hint){var r=it.reasons[0];r.category=hint.cat||CATS[0];r.reasonCode=hint.code||'';r.reasonDetail=hint.detail||'';r.fixMethod=hint.fix||'';r.autoRuleId='hint';syncPrimary(it)}
@@ -1027,8 +1128,8 @@ function autoCropAll(){
    });
   });
   $('genBtn').disabled=true;
+  /* rebuildImages 已按 qBoxes/aBoxes 把跨页续框拼成一张图，不要再覆盖回主框图 */
   return Promise.all(jobs).then(function(){return rebuildImages('q')}).then(function(){return rebuildImages('a')}).then(function(){
-   S.items.forEach(function(it){it.img=S.qCrops[it.qId]||'';it.answerImg=it.aBoxes.length?(S.aCrops[it.aBoxes[0]]||''):''});
    renderItems();setupBoxes('q');setupBoxes('a');updateCount('q');updateCount('a');
    $('genBtn').disabled=false;$('exportBtn').disabled=false;
    var noAns=S.items.filter(function(it){return !it.aBoxes.length}).length;
@@ -1855,8 +1956,10 @@ function renderItems(){
   var f='<div class="iform">'
    +'<div class="grid3"><div class="field"><label>题号</label><input data-i="'+i+'" data-f="qNo" value="'+esc(it.qNo)+'"></div><div class="field"><label>模块</label><select data-i="'+i+'" data-f="module">'+XC.map(function(m){return '<option '+(m.name===it.module?'selected':'')+'>'+m.name+'</option>'}).join('')+'</select></div><div class="field"><label>细分模块（可直接输入，可触发规则）</label><input data-subpick data-i="'+i+'" data-f="subModule" value="'+esc(it.subModule||'')+'" placeholder="如 图形推理 / 法律常识"></div></div>'
    +'<div class="field"><label>来源名称（自动记忆，可下拉选套卷）</label><input list="sourceList" data-i="'+i+'" data-f="sourceName" value="'+esc(it.sourceName)+'" title="'+esc(it.sourceName)+'" placeholder="书名 / 套卷 / 讲义"></div>'
-   +'<div class="grid2"><div class="field"><label>来源位置（自动读页码，可改）</label><input data-i="'+i+'" data-f="sourceDetail" value="'+esc(it.sourceDetail)+'" placeholder="页码 / 题号"></div><div class="field"><label>题目内容 / 关键词（闪卡正面）</label><textarea class="ta" data-i="'+i+'" data-f="content">'+esc(it.content)+'</textarea></div></div>'
-   +'<div class="field answer-field"><label>答案 / 解析（所见即所得 · 闪卡背面）</label><div class="ans-editor" data-i="'+i+'" contenteditable="true" data-ph="写这道题的正确思路或答案，表格和分数直接显示为最终样子"></div><textarea class="ta" data-i="'+i+'" data-f="answer" style="display:none">'+esc(it.answer||'')+'</textarea><div class="ans-hint">上面就是保存后的样子：表格是真表格、分数是竖式。点表格改行列，点分数改数字；也可以直接打字。</div>'+formulaBarHTML()+'<div class="ans-tablebar"></div></div>'
+   +'<div class="grid2"><div class="field"><label>来源位置（自动读印刷页码，可改）</label><input data-i="'+i+'" data-f="sourceDetail" value="'+esc(it.sourceDetail)+'" placeholder="页码 / 题号"></div><div class="field"><label>题号备注（可改）</label><input data-i="'+i+'" data-f="qNote" value="'+esc(it.qNote||'')+'" placeholder="如 2024 国考·第3题"></div></div>'
+   +(it.ocrText||it.ocrAnswer?'<div class="field"><label>🤖 自动识别全文（题目 + 解析 · 供手机搜索，可改）</label><textarea class="ta" data-i="'+i+'" data-f="ocrText" style="min-height:64px;background:#FAFAF6">'+esc(it.ocrText||'')+'</textarea>'+(it.ocrAnswer?'<div class="ans-hint">解析识别文字另存于框选包，手机上也能搜到；不会覆盖你下面写的「我的思路」。</div>':'')+'</div>':'')
+   +'<div class="field"><label>题目内容 / 关键词（闪卡正面，可改）</label><textarea class="ta" data-i="'+i+'" data-f="content" style="min-height:64px">'+esc(it.content)+'</textarea></div>'
+   +'<div class="field answer-field"><label>✍ 我的思路（所见即所得 · 闪卡背面）</label><div class="ans-editor" data-i="'+i+'" contenteditable="true" data-ph="写你自己的解题思路，表格和分数直接显示为最终样子"></div><textarea class="ta" data-i="'+i+'" data-f="answer" style="display:none">'+esc(it.answer||'')+'</textarea><div class="ans-hint">这里只写你自己的思路，不会被 AI 识别的解析覆盖。表格是真表格、分数是竖式；点表格改行列，点分数改数字。</div>'+formulaBarHTML()+'<div class="ans-tablebar"></div></div>'
    +reasonsHTML(it,i)
    +knowHTML(it,i)
    +'</div>';
