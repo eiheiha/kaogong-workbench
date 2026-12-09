@@ -2068,10 +2068,24 @@ function groupByMod(list,getMod){
  list.forEach(function(x){var k=String(getMod(x)||'').trim()||'未分模块';if(!m[k]){m[k]=[];order.push(k)}m[k].push(x)});
  return order.map(function(k){return {name:k,list:m[k]}});
 }
+/* v141 今日任务列表也用今日安排那套三行结构化标题：前缀 / 重点 / 次要，紫色位放日期+讲次名。
+   有 ref 的任务从原始对象取结构化字段，没有的退回纯文本拆前缀。 */
+function taskListTitleHTML(key,text,done){
+ var x=taskByKey(key),r={label:text,est:0};
+ if(x&&x.ref){
+  var tf=rowTitleFields(x),pg=previewProgressOf(x);
+  r.est=num(x.est)||0;r.hi=tf.hi;r.label0=tf.label0;r.partTag=tf.partTag;r.doneMark=tf.doneMark;
+  if(normalizePhase(x.ref.phase)==='preview'&&pg.total>1)r.preview={total:pg.total,done:pg.done,mats:tf.mats};
+ }
+ return taskTitleHTML(r,done);
+}
 function taskRow(key,text,extra,sub,ro){
- var d=isDone(viewDay(),key),p=partOf(viewDay(),key);
+ var d=isDone(viewDay(),key),p=partOf(viewDay(),key),fx=taskByKey(key);
  var partBtn=ro?'':'<button class="toggle" data-act="part-sheet" data-k="'+esc(key)+'" data-label="'+esc(text)+'">'+(p>0&&p<100?'改比例':'部分')+'</button>';
- return '<div class="row"><span class="check '+(d?'on':'')+'" data-act="toggle-task" data-k="'+esc(key)+'">'+(d?'✓':(p>0?p+'%':''))+'</span><div class="grow"><div class="'+(d?'done':'')+'" style="font-size:12px">'+esc(text)+'</div>'+(sub?'<div class="tiny muted">'+esc(sub)+'</div>':'')+'</div>'+partBtn+(ro?'':(extra||''))+'</div>';
+ var focusBtn=ro?'':'<button class="toggle" data-act="task-focus" data-key="'+esc(key)+'" data-est="'+num(fx&&fx.est)+'" data-label="'+esc(text)+'">⏱ 开始专注</button>';
+ /* v141 三行标题要够宽才不挤成一条竖线：标题独占一行，按钮另起一行右对齐 */
+ var acts=focusBtn+partBtn+(ro?'':(extra||''));
+ return '<div class="row" style="flex-wrap:wrap;gap:4px 8px;"><span class="check '+(d?'on':'')+'" data-act="toggle-task" data-k="'+esc(key)+'">'+(d?'✓':(p>0?p+'%':''))+'</span><div style="flex:1 1 120px;min-width:0;">'+taskListTitleHTML(key,text,d)+(sub?'<div class="tiny muted">'+esc(sub)+'</div>':'')+'</div>'+(acts?'<div style="flex:1 1 100%;text-align:right;display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;">'+acts+'</div>':'')+'</div>';
 }
 // ============ 今日安排：闪卡 / 知识点聚合节点 ============
 // 把时间轴上逐条铺开的到期闪卡 / 知识点，聚合成「总节点 → 模块 → 细分模块 → 逐道」的可展开树。
@@ -3470,6 +3484,7 @@ function renderWorkInner(){
  var parts={};
  var h='<div class="head"><div><h1>工作台</h1><div class="small muted">'+(d.getMonth()+1)+'月'+d.getDate()+'日 周'+wk+(ro?' · 日期回看':'')+'</div></div><span class="pill teal">连续 '+streak()+' 天</span></div>';
  if(pendingN&&!ro)h+='<div class="note" style="margin-bottom:10px">今天还有 <b>'+pendingN+'</b> 项背诵没完成 · <button class="toggle" data-act="go-recite">去背错题和知识点</button></div>';
+ if(!ro)h+=backupReminderHTML();
  parts.arrange='<div class="card"><div class="head" style="margin-bottom:8px;"><h2>'+(ro?'那天安排':'今日安排')+'</h2><div>'+(ro?'<span class="pill amber">只可打卡</span>':'<button class="toggle" data-act="ai-import-sheet">导入 AI</button> · <button class="toggle" data-act="schedule-sheet">固定时间</button> · <button class="toggle" data-act="reroll-plan">重排</button>')+'</div></div>';
  parts.arrange+=viewDateNavHTML();
  parts.arrange+='<div class="tiny muted" style="margin:-2px 0 8px;">'+(ro?'正在回看 '+cnDate(t)+' 的计划：点方框可以给那天补打卡，进度、专注和统计仍按今天；要改计划请先回今天。':'AI 备考计划里的任务和固定时段按时间排在这里；可打卡的学习段点左边方框记录。日历里没有的任务不会自动塞进来，要加就导入计划或手动添加。')+'</div>';
@@ -3536,9 +3551,10 @@ function renderWorkInner(){
   var rbtn=r.recite?'<button class="toggle" data-act="go-recite-kind" data-kind="'+esc(r.kind||'mistake')+'">去背诵</button>':
    (r.source==='背诵计划'?'<button class="toggle" data-act="go-recite" data-key="'+esc(r.key)+'">去背</button>':(ro?'':'<button class="toggle" data-act="plan-edit" data-key="'+esc(r.key)+'">编辑</button>'));
   var logBtn=(ro||r.recite)?'':'<button class="toggle" data-act="log-time" data-key="'+esc(r.key)+'">记耗时</button>';
+  var focusBtn=ro?'<button class="toggle" data-act="task-focus" data-key="'+esc(r.key)+'" data-label="'+esc(r.label)+'">⏱ 开始专注</button>':'<button class="toggle" data-act="task-focus" data-key="'+esc(r.key)+'" data-est="'+num(r.est)+'" data-label="'+esc(r.label)+'">⏱ 开始专注</button>';
   var pvBtn=r.preview?'<button class="toggle" data-act="preview-topics" data-key="'+esc(r.key)+'">看 '+r.preview.total+' 篇</button>':'';
   var pvBar=r.preview?('<div class="bar" style="margin-top:6px;height:5px;"><i style="width:'+Math.round(r.preview.done/r.preview.total*100)+'%;background:#1D9E75;"></i></div><div class="tiny muted" style="margin-top:2px;">资料已搞定 '+r.preview.done+' / '+r.preview.total+'</div>'):'';
-  parts.arrange+='<div style="display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-top:.5px solid #EFEFE9;"><span class="tiny muted" style="width:44px;flex:none;">'+fmtMin(r.start)+'</span><div style="flex:1;border-left:3px solid '+color+';padding-left:9px;min-width:0;"><div style="display:flex;justify-content:space-between;gap:6px;align-items:center;"><span class="check '+(dn?'on':'')+'" data-act="plan-done" data-key="'+esc(r.key)+'">'+(dn?'✓':'')+'</span>'+taskTitleHTML(r,dn)+logBtn+rbtn+'</div><div class="tiny muted">'+fmtMin(r.start)+' – '+fmtMin(r.end)+' · '+fmtSpan(r.dispEst!=null?r.dispEst:r.est)+' · '+(r.recite?'背诵':typeName(r.type))+(r.source?' · 来自'+esc(r.source):'')+(act!=null?' · 实际 '+fmtSpan(act):' · 未记耗时')+(pvBtn?' · '+pvBtn:'')+'</div>'+pvBar+'</div></div>';
+  parts.arrange+='<div style="display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-top:.5px solid #EFEFE9;"><span class="tiny muted" style="width:44px;flex:none;">'+fmtMin(r.start)+'</span><div style="flex:1;border-left:3px solid '+color+';padding-left:9px;min-width:0;"><div style="display:flex;justify-content:space-between;gap:6px;align-items:center;"><span class="check '+(dn?'on':'')+'" data-act="plan-done" data-key="'+esc(r.key)+'">'+(dn?'✓':'')+'</span>'+taskTitleHTML(r,dn)+logBtn+rbtn+'</div><div class="tiny muted">'+fmtMin(r.start)+' – '+fmtMin(r.end)+' · '+fmtSpan(r.dispEst!=null?r.dispEst:r.est)+' · '+(r.recite?'背诵':typeName(r.type))+(r.source?' · 来自'+esc(r.source):'')+(act!=null?' · 实际 '+fmtSpan(act):' · 未记耗时')+(pvBtn?' · '+pvBtn:'')+(focusBtn?' · '+focusBtn:'')+'</div>'+pvBar+'</div></div>';
  });
  if(!rows.length){
   parts.arrange+='<div class="empty" style="padding:14px;">'+(ro?cnDate(t)+' 还没有安排':'今天没有可排的任务')+'</div>';
@@ -4422,7 +4438,7 @@ function renderMe(){
  h+='<div class="card"><div class="head"><h2>目标分数</h2><span class="small muted">成绩趋势参考线</span></div><div class="row"><input id="set-target" type="number" step="0.1" value="'+esc(ST.settings.target)+'" style="flex:1"><button class="btn primary" data-act="save-target">保存</button></div></div>';
  h+='<div class="card"><div class="head" style="margin-bottom:6px"><h2>70 / 75 / 80 分档标准</h2><button class="btn sm" data-act="tier-sheet">编辑</button></div><div class="tiny muted">记卷时选档自动预填计划正确数、用时和正确率。政治+常识合计 15 分钟。</div>'+['70','75','80'].map(function(k){var t=ST.tiers[k]||{};return '<div class="row"><span class="pill gray">'+k+' 档</span><span class="grow tiny muted">'+XC.map(function(m){return m.name.slice(0,2)+' '+(t[m.key]?t[m.key].c:'—')+'/'+m.total}).join('　')+'</span></div>'}).join('')+'</div>';
  var lb=localStorage.getItem('kg-last-backup')||'';
-h+='<div class="card"><h2 style="margin-bottom:9px">数据管理 / 云备份</h2><div class="note blue" style="margin-bottom:10px">数据只存在这台手机的浏览器里。换手机或清理浏览器前，先备份。备份文件含错题图片和考场录音，可传到夸克网盘（只存你自己的网盘，不上传公开仓库）。</div><button class="qa" data-act="backup-sheet"><span class="ico" style="background:var(--tealbg);color:var(--teal)">云</span><span>备份到夸克网盘</span></button><div class="tiny muted" style="margin:-4px 0 9px 41px;">'+(lb?'上次备份 '+esc(lb.slice(0,16).replace('T',' ')):'还没备份过，建议现在做一次')+'</div><button class="qa" data-act="export"><span class="ico" style="background:var(--bluebg);color:var(--blue)">出</span><span>直接导出备份 JSON</span></button><button class="qa" data-act="import"><span class="ico" style="background:var(--purplebg);color:var(--purple)">入</span><span>从备份文件恢复</span></button><input type="file" id="import-file" accept="application/json" style="display:none"><button class="btn danger wide" data-act="clear-all">清空全部数据</button></div>';
+h+='<div class="card"><h2 style="margin-bottom:9px">数据管理 / 云备份</h2><div class="note blue" style="margin-bottom:10px">数据只存在这台手机的浏览器里。换手机或清理浏览器前，先备份。备份文件含错题图片和考场录音，可传到夸克网盘（只存你自己的网盘，不上传公开仓库）。</div><button class="qa" data-act="backup-sheet"><span class="ico" style="background:var(--tealbg);color:var(--teal)">云</span><span>备份到夸克网盘</span></button><div class="tiny muted" style="margin:-4px 0 9px 41px;">'+(lb?'上次备份 '+esc(lb.slice(0,16).replace('T',' ')):'还没备份过，建议现在做一次')+'</div><button class="qa" data-act="export"><span class="ico" style="background:var(--bluebg);color:var(--blue)">出</span><span>直接导出备份 JSON</span></button><button class="qa" data-act="import"><span class="ico" style="background:var(--purplebg);color:var(--purple)">入</span><span>从备份文件恢复</span></button><input type="file" id="import-file" accept="application/json" style="display:none"><div class="row" style="margin-top:10px;align-items:center;gap:8px;"><span class="tiny muted" style="flex:1;">备份提醒间隔（0 = 关闭）</span><input id="set-backup-remind" type="number" min="0" max="90" value="'+backupRemindDays()+'" style="width:64px;"><button class="btn sm primary" data-act="save-backup-remind">保存</button></div><div class="tiny muted" style="margin-top:3px;">超过天数没备份，工作台顶部会提醒一次；点「立即备份」直接生成文件。</div><button class="btn danger wide" data-act="clear-all" style="margin-top:10px">清空全部数据</button></div>';
  h+='<div class="card"><h2 style="margin-bottom:8px;">像 APP 一样全屏</h2><div class="note blue">用手机 Chrome 打开这个地址 → 右上角菜单 → 「添加到主屏幕」或「安装应用」，然后从桌面图标打开，就没有浏览器工具栏了。WorkBuddy 内置浏览器里点安装可能不生效。</div></div>';
 
 h+='<div class="card"><h2 style="margin-bottom:8px;">电脑端 PDF 框选工具</h2><div class="note blue" style="margin-bottom:10px">电脑上打开下面的地址，上传题目 PDF 和答案 PDF，用鼠标拖框选题目 → 导出框选包 JSON → 回到「错题本 → 导入框选包」传到手机。手机屏幕小，批量录题用电脑更省力。</div><div class="row"><input id="tool-url" readonly value="https://eiheiha.github.io/kaogong-workbench/pdf-tool.html" style="flex:1;font-size:12px" onclick="this.select()"><button class="btn primary" data-act="copy-tool-url">复制</button></div><button class="btn sm" data-act="export-library" style="margin-top:10px;">导出套卷 + 知识点 + 资料/练习册给电脑</button><div class="tiny muted" style="margin-top:6px;">导出的 JSON 在电脑工具页顶部导入：套卷、资料库书名都能作为新题默认来源，知识点可关联错题，练习册专题正确率在电脑端也能查看。</div></div>';
@@ -4495,6 +4511,16 @@ function buildBackupFile(){
  })
 }
 function markBackup(){try{localStorage.setItem('kg-last-backup',new Date().toISOString())}catch(e){}}
+/* v141 备份提醒：距上次备份超过设定天数，工作台顶部给一条柔和提醒；只提醒 + 一键生成备份文件，不假装后台自动上传。
+   设置 0 天 = 关闭提醒。上次备份时间取导出/分享时记录的 kg-last-backup。 */
+function backupRemindDays(){var v=num((ST.settings||{}).backupRemindDays);return isNaN(v)?7:v}
+function backupReminderHTML(){
+ var days=backupRemindDays();if(!days||days<=0)return '';
+ var last=localStorage.getItem('kg-last-backup')||'',gap=last?Math.floor((Date.now()-new Date(last).getTime())/86400000):null;
+ var due=!last||(isFinite(gap)&&gap>=days);if(!due)return '';
+ var txt=!last?'还没备份过':('距上次备份已 '+Math.max(0,gap)+' 天');
+ return '<div class="note amber" style="margin-bottom:10px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><span style="flex:1;min-width:140px;">💾 '+txt+' · 数据只在这台手机，建议备份一次</span><button class="toggle" data-act="backup-sheet">立即备份</button><button class="toggle" data-act="backup-remind-off">不再提醒</button></div>';
+}
 function exportData(){toast('正在整理备份…');buildBackupFile().then(function(b){saveBlob(b.blob,b.name);markBackup();toast('已导出完整备份（含图片和录音）')}).catch(function(e){toast('导出备份失败：'+((e&&e.message)||'存储读取失败'))})}
 function backupSheet(){
  toast('正在整理备份…');
@@ -5913,6 +5939,28 @@ function focusCardHTML(){
  }
  return h+'</div>';
 }
+/* v141 从「今日安排 / 今日任务」直接开始专注：先确认这段时间的任务名和时长，可调，确认后自动关联该任务 */
+function taskFocusSheet(key,est,label){
+ var pool=collectTasks(viewDay()),hit=pool.find(function(x){return x.key===key});
+ var x=taskByKey(key);
+ label=label||(hit&&hit.label)||(x?taskText(x):'')||'这条任务';
+ label=String(label).replace(/\s+\d+\s*分(钟)?\s*$/,'');  /* 确认面板标题别把「60 分」再念一遍 */
+ var mn=num(est)||num(hit&&hit.est)||num(x&&x.est)||25;
+ UI.focusDraft={mode:'down',min:mn,taskKey:key,taskLabel:label,customMin:''};
+ var h='<h2>开始专注</h2>';
+ h+='<div class="note blue" style="margin-bottom:10px;">即将专注：<b>'+esc(label)+'</b><br>这段时间计划 <b>'+mn+' 分钟</b>。确认后自动关联这条任务并开始倒计时，到点响铃；结束时问你有没有做完，选完成才给任务打勾。</div>';
+ h+='<div class="field"><label>专注时长（分钟）</label><div class="chips">'+[15,25,45,60,90].map(function(n){return '<button class="chip'+(!UI.focusDraft.customMin&&n===mn?' on':'')+'" data-act="focus-min" data-v="'+n+'">'+n+'</button>'}).join('')+'</div>'
+  +'<div class="row" style="margin-top:8px;align-items:center;gap:8px;"><span class="tiny muted" style="white-space:nowrap;">自定义</span><input id="f-custom-min" type="number" min="1" max="600" inputmode="numeric" placeholder="输入分钟数" value="'+mn+'" style="flex:1;"><span class="tiny muted">1–600 分钟</span></div>'
+  +'<div class="tiny muted" style="margin-top:4px;">上面预填的就是这条安排的计划时长，改了按你改的来。</div></div>';
+ h+='<button class="btn primary wide" data-act="focus-go">确认并开始 '+mn+' 分钟倒计时</button><button class="btn wide" data-act="sheet-close" style="margin-top:8px">取消</button>';
+ showSheet(h);
+ var ci=document.getElementById('f-custom-min');
+ if(ci)ci.oninput=function(){
+  UI.focusDraft.customMin=ci.value;
+  Array.prototype.forEach.call(document.querySelectorAll('#sheet [data-act="focus-min"]'),function(b){b.classList.remove('on')});
+  var gb=document.querySelector('#sheet [data-act="focus-go"]');if(gb)gb.textContent='确认并开始 '+(num(ci.value)||mn)+' 分钟倒计时';
+ };
+}
 function focusSheet(){
  UI.focusDraft=UI.focusDraft||{mode:'up',min:25};
  var d=UI.focusDraft,opts=collectTasks(today()).filter(function(x){return /^[tcm]/.test(x.key)});
@@ -5939,9 +5987,13 @@ function focusSheet(){
  };
 }
 function focusGo(){
- var sel=document.getElementById('f-task'),key=sel?sel.value:'';
- var t=key?collectTasks(today()).find(function(x){return x.key===key}):null;
  var d=UI.focusDraft||{mode:'up',min:25};
+ var sel=document.getElementById('f-task');
+ /* v141 从任务「开始专注」进来：面板没有下拉框，用 draft 里预置的 key/label；其余情况照旧读下拉 */
+ var key=(d.taskKey!=null&&d.taskKey!=='')?d.taskKey:(sel?sel.value:'');
+ var t=key?collectTasks(today()).find(function(x){return x.key===key}):null;
+ var label=d.taskLabel||(t?t.label:'');
+ var module=t?(t.source||typeName(t.type)):(label?'任务':'自由专注');
  if(d.mode==='down'){
   var ci=document.getElementById('f-custom-min');
   /* 直接读输入框当前值：真实输入 / 切模式重绘（已从 draft 恢复）两条路都覆盖 */
@@ -5953,7 +6005,8 @@ function focusGo(){
   }
   if(!(num(d.min)>=1&&num(d.min)<=600))d.min=25; // 兜底：预设被清空且没填自定义时用 25
  }
- UI.focus={mode:d.mode,target:d.mode==='down'?d.min*60:0,minutes:d.min,key:key,label:t?t.label:'自由专注',module:t?(t.source||typeName(t.type)):'自由专注',acc:0,pausedAt:Date.now(),paused:false,tick:null,warned:false};
+ UI.focus={mode:d.mode,target:d.mode==='down'?d.min*60:0,minutes:d.min,key:key,label:label||'自由专注',module:module,acc:0,pausedAt:Date.now(),paused:false,tick:null,warned:false};
+ UI.focusDraft=null;   /* 下一次从专注板块进来不继承这条任务的预置 */
  hideSheet();
  var hud=document.createElement('div');hud.id='focushud';
  hud.style.cssText='position:fixed;left:0;right:0;top:0;z-index:9999;background:var(--card);border-bottom:1px solid var(--border);padding:9px 16px;text-align:center;box-shadow:0 2px 12px rgba(0,0,0,.06)';
@@ -6259,6 +6312,7 @@ document.addEventListener('click',function(e){
  else if(a==='manual-task-sheet'){showSheet('<h2>添加今日任务</h2><div class="field"><label>任务内容</label><input id="mt-text" placeholder="如：整理资料分析公式"></div><button class="btn primary wide" data-act="save-manual-task">添加</button>')}
  else if(a==='save-manual-task'){var tx=document.getElementById('mt-text').value.trim();if(!tx){toast('请填内容');return}ST.tasks.push({id:uid(),text:tx,date:today(),done:false,noSchedule:true,createdAt:Date.now()});save();hideSheet();renderWork();toast('已添加（随手记，不占时间轴）')}
  else if(a==='task-schedule'){var ts=ST.tasks.find(function(x){return x.id===id});if(ts){ts.noSchedule=!ts.noSchedule;save();renderWork();toast(ts.noSchedule?'已移出时间轴，只在今日任务显示':'已排进今日安排时间轴')}}
+ else if(a==='task-focus'){taskFocusSheet(el.getAttribute('data-key'),el.getAttribute('data-est'),el.getAttribute('data-label')||'');return}
  else if(a==='focus-sheet'){focusSheet();return}
  else if(a==='focus-mode'){
   UI.focusDraft=UI.focusDraft||{mode:'up',min:25};UI.focusDraft.mode=v;focusSheet();return;
@@ -6841,6 +6895,8 @@ else if(a==='new-mistake'){UI.newImg='';UI.newAimg='';UI.newStem='';UI.rmImg=fal
  else if(a==='copy-prompt'){var pv=el.getAttribute('data-v'),ta=document.getElementById(pv==='affairs'?'pt-affairs':'pt-words');copyPrompt(pv,ta?ta.value:promptText(pv))}
  else if(a==='save-limit'){var lm=num(document.getElementById('set-limit').value);if(lm&&lm>0){ST.settings.dailyLimit=Math.round(lm);save();toast('上限已保存');renderMe()}}
  else if(a==='save-note-limit'){var nl=num(document.getElementById('set-note-limit').value);if(nl&&nl>0){ST.settings.noteLimit=Math.round(nl);save();toast('知识点上限已保存');renderMe()}}
+ else if(a==='save-backup-remind'){var br=num(document.getElementById('set-backup-remind').value);if(br!=null&&br>=0){ST.settings.backupRemindDays=Math.min(90,Math.round(br));save();toast(br>0?'备份提醒已设为每 '+ST.settings.backupRemindDays+' 天':'备份提醒已关闭');renderMe()}}
+ else if(a==='backup-remind-off'){ST.settings.backupRemindDays=0;save();renderWork();toast('已关闭备份提醒，需开可到「我的 → 数据管理」设置')}
  else if(a==='tier-sheet'){tierSheet()}
  else if(a==='save-tiers'){['70','75','80'].forEach(function(k){ST.tiers[k]=ST.tiers[k]||{};XC.forEach(function(m){
   var md=ST.tiers[k][m.key]=ST.tiers[k][m.key]||{subs:{}},c=document.querySelector('[data-tier="'+k+'"][data-m="'+m.key+'"][data-k="c"]:not([data-s])'),t=document.querySelector('[data-tier="'+k+'"][data-m="'+m.key+'"][data-k="t"]:not([data-s])'),r=document.querySelector('[data-tier="'+k+'"][data-m="'+m.key+'"][data-k="rate"]:not([data-s])');
