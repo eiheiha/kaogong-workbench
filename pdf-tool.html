@@ -200,6 +200,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
 @keyframes asspin{to{transform:rotate(360deg)}}
 .autosheet .as-sec{margin:10px 0 12px}.autosheet .as-sec>b{display:block;font-size:13px;margin-bottom:6px}
 .autosheet label.as-lbl{display:flex;align-items:center;gap:6px;font-size:12px;padding:5px 0;cursor:pointer}
+input[type=radio],input[type=checkbox]{width:auto;flex:0 0 auto;margin:0;accent-color:#8A6BBF}
 .autosheet .as-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .autosheet input[type=number]{width:74px}
 .autosheet textarea{width:100%;min-height:150px;font:11px/1.5 ui-monospace,Consolas,monospace;background:#FAF9F6;border:1px solid #E8E8E2;border-radius:8px;padding:8px;resize:vertical;color:#3A3A38}
@@ -653,7 +654,7 @@ if(window.pdfjsLib)pdfjsLib.GlobalWorkerOptions.workerSrc='vendor/pdf.worker.min
 var S={qDoc:null,aDoc:null,qPage:1,aPage:1,qBoxes:{},aBoxes:{},items:[],qCanvas:null,aCanvas:null,qCrops:{},aCrops:{},quality:2,append:null,activeItem:0,lastSourceName:'',renderTimer:null,sources:[],notes:[],papers:[],materials:[],practiceLogs:[],noteOpen:{},noteEdit:{},defaultSubModule:'',stemMode:false,stemBoxes:{},stemCrops:{},stemImg:'',stemLabel:'',reasonHints:[],autoLog:''};
 /* ===== v143 自动裁题 ===== */
 var AUTO_KEY='kg-tool-auto-settings';
-var AUTO_DEF={engine:'text',apiUrl:'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions',apiKey:'',apiModel:'qwen3-vl-flash',ocrLang:'chi_sim'};
+var AUTO_DEF={engine:'text',apiUrl:'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions',apiKey:'',apiModel:'qwen3-vl-flash',ocrLang:'chi_sim',pageFrom:'',pageTo:''};
 var AUTO=Object.assign({},AUTO_DEF);
 try{var _a=JSON.parse(localStorage.getItem(AUTO_KEY)||'null');if(_a)AUTO=Object.assign({},AUTO_DEF,_a)}catch(err){}
 function saveAuto(){try{localStorage.setItem(AUTO_KEY,JSON.stringify(AUTO))}catch(err){}renderEngineBadge()}
@@ -732,15 +733,15 @@ function pageLabels(pageInfo){
 }
 function autoCropText(w){
  var doc=S[w+'Doc'];if(!doc){pdfToast('请先上传'+(w==='q'?'题目':'答案')+' PDF');return Promise.resolve([])}
- var total=doc.numPages,boxes=[],chain=Promise.resolve();
- for(var pg=1;pg<=total;pg++){(function(pg){
+ var rng=pageRange(doc),total=rng.to-rng.from+1,boxes=[],chain=Promise.resolve();
+ for(var pg=rng.from;pg<=rng.to;pg++){(function(pg){
   chain=chain.then(function(){return extractPageLines(doc,pg)}).then(function(info){
    if(!info||!info.rows.length)return;
    info.page=pg;
    var labs=pageLabels(info);
    var bs=labelsToBoxes(labs,info);
    boxes=boxes.concat(bs);
-   updateAutoProg(pg,total,w+' · 第 '+pg+' 页：'+labs.length+' 题');
+   updateAutoProg(pg-rng.from+1,total,w+' · 第 '+pg+' 页：'+labs.length+' 题');
   });
  })(pg)}
  return chain.then(function(){return boxes});
@@ -846,12 +847,15 @@ function autoCropOCR(w){
   return OCR_WORKER;
  }).then(function(worker){
   var boxes=[],chain=Promise.resolve();
-  for(var pg=1;pg<=doc.numPages;pg++){(function(pg){
+  var rng=pageRange(doc),doneCnt=0,t0=Date.now();
+  for(var pg=rng.from;pg<=rng.to;pg++){(function(pg){
    chain=chain.then(function(){
     if(AUTO_CANCEL)throw new Error('已取消');
     S._autoStage=w==='q'?'识别题目':'识别答案';
-    var pct=30+Math.round(pg/doc.numPages*65);
-    autoStatus(S._autoStage,pct,'正在识别第 '+pg+' / '+doc.numPages+' 页（渲染页面 + 找题号）…');
+    var pct=30+Math.round(doneCnt/(rng.to-rng.from+1)*65);
+    var eta=doneCnt>0?Math.round((Date.now()-t0)/doneCnt*(rng.to-pg+1)/1000):0;
+    var etaTxt=eta>0?('　预计还要 '+Math.round(eta/60)+' 分 '+eta%60+' 秒'):'';
+    autoStatus(S._autoStage,pct,'正在识别第 '+pg+' / '+rng.to+' 页（已识别 '+doneCnt+' 页）'+etaTxt);
     return renderCanvas(w,pg);
    }).then(function(c){
     if(!c||AUTO_CANCEL)return;
@@ -867,7 +871,8 @@ function autoCropOCR(w){
      rows.forEach(function(r){r.text=r.txt.replace(/\s+/g,' ').trim();r.y0=r.y;r.y1=r.y+r.h});
      var info={rows:rows.filter(function(r){return r.text}),W:c.width,H:c.height,page:pg};
      var labs=pageLabels(info);boxes=boxes.concat(labelsToBoxes(labs,info));
-     updateAutoProg(pg,doc.numPages,w+' · 第 '+pg+' 页：'+labs.length+' 题');
+     doneCnt++;
+     updateAutoProg(doneCnt,rng.to-rng.from+1,w+' · 第 '+pg+' 页：'+labs.length+' 题');
     });
    });
   })(pg)}
@@ -877,8 +882,8 @@ function autoCropOCR(w){
 function autoCropAPI(w){
  var doc=S[w+'Doc'];if(!doc)return Promise.resolve([]);
  if(!AUTO.apiKey){pdfToast('云端视觉 API 需要先填 API Key');return Promise.resolve([])}
- var boxes=[],chain=Promise.resolve();
- for(var pg=1;pg<=doc.numPages;pg++){(function(pg){
+ var boxes=[],chain=Promise.resolve(),rng=pageRange(doc),total=rng.to-rng.from+1,doneCnt=0;
+ for(var pg=rng.from;pg<=rng.to;pg++){(function(pg){
   chain=chain.then(function(){return renderCanvas(w,pg)}).then(function(c){
    if(!c)return;
    var img=c.toDataURL('image/jpeg',.82);
@@ -895,7 +900,8 @@ function autoCropAPI(w){
      if(!(ww>0.01&&hh>0.01))return;
      boxes.push({no:o.no==='prev'?null:parseInt(o.no,10),page:pg,x:x,y:y,w:ww,h:hh,raw:'',prev:o.no==='prev'});
     });
-    updateAutoProg(pg,doc.numPages,w+' · API 第 '+pg+' 页：'+arr.length+' 题');
+    doneCnt++;
+    updateAutoProg(doneCnt,total,w+' · API 第 '+pg+' 页：'+arr.length+' 题');
    });
   });
  })(pg)}
@@ -907,6 +913,13 @@ function recognizeDoc(w){
  return autoCropText(w);
 }
 var AUTO_PROMPT='你是试卷裁题助手，识别这一页所有题目的矩形框。题号形如：7.（21 四川）、(1)、第1题、1.【答案】C。一道题的框从题号顶部到下一题号之前，含题干/图形/选项/解析。排除页眉、页脚页码、注意事项、水印。页面顶部无题号但明显是上一题解析延续的，输出 no 为 "prev"。只输出 JSON 数组，不要解释：\n[{"no":7,"x":92,"y":143,"w":624,"h":205}]\nno 为题号数字（续段用 "prev"），x/y/w/h 是 0~1000 整数表示相对图片宽高的归一化坐标，按页面从上到下排列。';
+/* 识别页码范围：AUTO.pageFrom/pageTo 为空则整份；用于大部头先小范围试速度 */
+function pageRange(doc){
+ var from=parseInt(AUTO.pageFrom,10),to=parseInt(AUTO.pageTo,10);
+ from=(from>=1&&from<=doc.numPages)?from:1;
+ to=(to>=from&&to<=doc.numPages)?to:doc.numPages;
+ return {from:from,to:to};
+}
 function autoCropAll(){
  if(!S.qDoc){pdfToast('请先上传题目 PDF');return}
  if(!$('autoProg'))return;
@@ -990,16 +1003,18 @@ function bestReasonHint(it){
 function openAutoCropSheet(){
  var qn=S.qDoc?S.qDoc.numPages:0,an=S.aDoc?S.aDoc.numPages:0;
  if(!qn){pdfToast('请先上传题目 PDF');return}
- var qtext='';
- if(S.qDoc)qtext='已确认有文字层（前面探测能取到文字）';
- var h='<h2>🪄 自动裁题</h2><div class="note blue" style="margin-bottom:10px">扫描整份 PDF、按题号切框、答案按题号配对。识别后每道题的框都能拖动/缩放/删除，错因给候选（参考手机导出的历史错因），最后你人工筛一遍。</div>'
-  +'<div class="as-stat">题目 PDF：<b>'+qn+'</b> 页'+(an?' · 答案 PDF：<b>'+an+'</b> 页':' · 未上传答案 PDF')+'<br>识别引擎：'+(AUTO.engine==='text'?'文字层（零依赖、最快）':AUTO.engine==='tesseract'?'本地 OCR（离线、需下载模型）':'云端视觉 API（需 Key）')+'<br>历史错因样本：<b>'+S.reasonHints.length+'</b> 条'+(S.reasonHints.length?'（识别后自动给候选）':'（先在手机「导出套卷+知识点给电脑」导入，才给错因候选）')+'</div>'
+ var rng=pageRange(S.qDoc),pgTxt=(rng.from===1&&rng.to===qn)?('整份 '+qn+' 页'):('第 '+rng.from+'–'+rng.to+' 页（共 '+(rng.to-rng.from+1)+' 页）');
+ var est=(AUTO.engine==='tesseract')?('本地 OCR 每页约 2–5 秒，'+pgTxt+' 预计 '+(rng.to-rng.from+1)*2+'–'+(rng.to-rng.from+1)*5+' 秒'):'';
+ var h='<h2>🪄 自动裁题</h2><div class="note blue" style="margin-bottom:10px">扫描 PDF、按题号切框、答案按题号配对。识别后每道题的框都能拖动/缩放/删除，错因给候选（参考手机导出的历史错因），最后你人工筛一遍。</div>'
+  +'<div class="as-stat">题目 PDF：<b>'+qn+'</b> 页'+(an?' · 答案 PDF：<b>'+an+'</b> 页':' · 未上传答案 PDF')+'<br>识别引擎：'+(AUTO.engine==='text'?'文字层（零依赖、最快）':AUTO.engine==='tesseract'?'本地 OCR（离线、需下载模型）':'云端视觉 API（需 Key）')+'<br>本次识别：<b>'+pgTxt+'</b>'+(est?'<br><span class="muted">'+est+'</span>':'')+'<br>历史错因样本：<b>'+S.reasonHints.length+'</b> 条'+(S.reasonHints.length?'（识别后自动给候选）':'（先在手机「导出套卷+知识点给电脑」导入，才给错因候选）')+'</div>'
   +'<div class="as-sec"><b>支持范围</b><div class="tiny muted" style="line-height:1.6">文字层 PDF（能选中文字的）现在就能跑；扫描件 / 拍照卷请点「⚙ AI 设置」选本地 OCR 或云端 API，识别后会给出框坐标再套用。</div></div>'
   +'<div class="as-row" style="margin-top:12px"><button class="primary" onclick="closeSubSheet();autoCropAll()">开始识别</button><button onclick="openAISettings()">⚙ 换引擎</button><button onclick="closeSubSheet()">取消</button></div>';
  var s=openSubSheet(h);s.className+=' autosheet';
 }
 function openAISettings(){
  var h='<h2>⚙ AI 识别设置</h2><div class="note blue" style="margin-bottom:10px">设置只存在这台电脑的浏览器里，不上传。文字层 PDF 不需要任何配置；只有扫描件 / 拍照卷才需要选 OCR 或云端 API。</div>'
+  +'<div class="as-sec"><b>识别页码范围</b><div class="tiny muted" style="margin-bottom:6px;line-height:1.6">本地 OCR 每页约 2–5 秒，整本 272 页要十几分钟。第一次先填小范围（如 1–10）试速度和准确率，确认没问题再跑整本。留空=整份。</div>'
+  +'<div class="grid2"><div class="field"><label>从第几页</label><input id="ai-from" type="number" min="1" value="'+esc(AUTO.pageFrom||'')+'" placeholder="如 1"></div><div class="field"><label>到第几页</label><input id="ai-to" type="number" min="1" value="'+esc(AUTO.pageTo||'')+'" placeholder="如 10"></div></div></div>'
   +'<div class="as-sec"><b>识别引擎</b>'
   +'<label class="as-lbl"><input type="radio" name="autoeng" value="text" '+(AUTO.engine==='text'?'checked':'')+'> 文字层识别（零依赖，推荐先试）</label>'
   +'<label class="as-lbl"><input type="radio" name="autoeng" value="tesseract" '+(AUTO.engine==='tesseract'?'checked':'')+'> 本地 OCR（tesseract.js，中文，免费离线，首次需下载模型约 20MB）</label>'
@@ -1039,6 +1054,8 @@ function openAISettings(){
   AUTO.apiUrl=s.querySelector('#ai-url').value.trim()||AUTO_DEF.apiUrl;
   AUTO.apiKey=s.querySelector('#ai-key').value.trim();
   AUTO.apiModel=s.querySelector('#ai-model').value.trim()||AUTO_DEF.apiModel;
+  AUTO.pageFrom=s.querySelector('#ai-from').value.trim();
+  AUTO.pageTo=s.querySelector('#ai-to').value.trim();
   saveAuto();pdfToast('设置已保存（只存本机）');closeSubSheet();openAutoCropSheet();
  };
 }
