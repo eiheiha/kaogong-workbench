@@ -4543,6 +4543,22 @@ function backupSheet(){
  }).catch(function(e){toast('整理备份失败：'+((e&&e.message)||'存储读取失败'))})
 }
 function cleanSourceName(s){var v=String(s||'').trim().replace(/\s+/g,' ');if(!v||v.length>40)return '';if(v.length>24&&/[，。；？！、：]/.test(v))return '';if(/^\d/.test(v)&&/[一二三四五六七八九十]、/.test(v))return '';return v}
+/* v143 历史错因样本：手机出错因包给电脑，供自动裁题后按「同模块+相似题干」推荐候选错因。只带文本摘要，不带图片。 */
+function buildReasonHints(){
+ var out=[],seen={};
+ (ST.mistakes||[]).forEach(function(m){
+  if(!m)return;
+  var rs=reasonsOf(m);if(!rs.length)return;
+  var txt=String(m.content||'').replace(/〔[^〕]*〕/g,' ').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim().slice(0,90);
+  rs.forEach(function(r){
+   var cat=r.category||'',code=r.reasonCode||'';if(!cat&&!code)return;
+   var key=(m.module||'')+'|'+(m.subModule||'')+'|'+code+'|'+txt;
+   if(seen[key])return;seen[key]=1;
+   out.push({module:m.module||'',sub:m.subModule||'',cat:cat,code:code,detail:String(r.reasonDetail||'').slice(0,60),fix:String(r.fixMethod||'').slice(0,90),text:txt,src:m.sourceName||''});
+  });
+ });
+ return out.slice(0,600);
+}
 function exportLibrary(){var sources=[];function add(s){var v=cleanSourceName(s);if(v&&sources.indexOf(v)<0)sources.push(v)}
  (ST.papers||[]).forEach(function(p){add(p&&p.name)});(ST.mistakes||[]).forEach(function(m){add(m&&m.sourceName)});
  (ST.materials||[]).forEach(function(m){add(m&&m.name)});
@@ -4550,8 +4566,9 @@ function exportLibrary(){var sources=[];function add(s){var v=cleanSourceName(s)
  var materials=(ST.materials||[]).map(function(m){return{id:m.id,name:m.name,module:m.module||'',topics:(m.topics||[]).map(function(t){return{id:t.id,name:t.name,status:t.status||'',subKey:t.subKey||'',position:t.position||''}})}}).filter(function(m){return m.name});
  var logs=(ST.practiceLogs||[]).map(function(x){return{id:x.id,materialId:x.materialId,topicId:x.topicId,materialName:x.materialName||'',topicName:x.topicName||'',module:x.module||'',subKey:x.subKey||'',total:num(x.total),correct:num(x.correct),tier:x.tier||'',planRate:x.planRate==null?null:num(x.planRate),note:x.note||'',date:x.date||'',createdAt:x.createdAt||Date.now()}}).filter(function(x){return x.total&&x.correct!=null});
  return Promise.all(notes.map(function(n){return packAnswerWithImages(n.images||'').then(function(imgs){var o=Object.assign({},n);if(imgs)o.images=imgs;else delete o.images;return o})})).then(function(ns){
-  var out={app:'kaogong-workbench',type:'library',version:4,createdAt:new Date().toISOString(),sources:sources,papers:(ST.papers||[]).map(function(p){return{id:p.id,name:p.name,date:p.date,source:p.source}}),notes:ns,materials:materials,practiceLogs:logs};
-  var blob=new Blob([JSON.stringify(out)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='考公资料给电脑-'+today()+'.json';a.click();setTimeout(function(){URL.revokeObjectURL(a.href)},1000);toast('已导出 '+sources.length+' 个来源、'+ns.length+' 个知识点、'+materials.length+' 本资料、'+logs.length+' 条练习册记录');
+  var reasonHints=buildReasonHints();
+  var out={app:'kaogong-workbench',type:'library',version:5,createdAt:new Date().toISOString(),sources:sources,papers:(ST.papers||[]).map(function(p){return{id:p.id,name:p.name,date:p.date,source:p.source}}),notes:ns,materials:materials,practiceLogs:logs,reasonHints:reasonHints};
+  var blob=new Blob([JSON.stringify(out)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='考公资料给电脑-'+today()+'.json';a.click();setTimeout(function(){URL.revokeObjectURL(a.href)},1000);toast('已导出 '+sources.length+' 个来源、'+ns.length+' 个知识点、'+materials.length+' 本资料、'+logs.length+' 条练习册记录、'+reasonHints.length+' 条历史错因');
  }).catch(function(){toast('导出失败：图片读取出错')})}
 
 /* ============ 错题导出（Excel 分 Sheet + PDF 刷题/复盘版） ============ */
