@@ -989,7 +989,10 @@ function localOcrHealth(url){
  var u=String(url||localBase()).replace(/\/$/,'');
  return withTimeout(fetch(u+'/health',{cache:'no-store'}).then(function(r){return r.json()}),6000,'连接本地 OCR 服务')
   .then(function(j){if(!j||!j.ok)throw new Error('服务未就绪');return j})
-  .catch(function(e){throw new Error('连不上本地 OCR 服务（'+u+'）：'+e.message+'。请先双击运行 ocr-service/start_ocr.bat 并保持窗口打开，或点「换引擎」改用其他方式')});
+  .catch(function(e){
+   var extra=(location.protocol==='https:')?' 当前是 https 在线页面，浏览器禁止访问本机服务；请双击本地 app/pdf-tool.html 打开后再用本地 OCR（线上版仍可用文字层 / AI 提示词 / 云端 API）。':'';
+   throw new Error('连不上本地 OCR 服务（'+u+'）：'+e.message+'。请先双击运行 ocr-service/start_ocr.bat 并保持窗口打开。'+extra+'或点「换引擎」改用其他方式');
+  });
 }
 function localOcrPage(c){
  var img=c.toDataURL('image/jpeg',.85);
@@ -1277,7 +1280,8 @@ function openAISettings(){
   +'<div class="grid2"><div class="field"><label>答案从第几页</label><input id="ai-afrom" type="number" min="1" value="'+esc(AUTO.aFrom||'')+'" placeholder="留空=整份"></div><div class="field"><label>答案到第几页</label><input id="ai-ato" type="number" min="1" value="'+esc(AUTO.aTo||'')+'" placeholder="留空=整份"></div></div></div>'
   +'<div class="as-sec"><b>本地 RapidOCR 服务</b>'
   +'<div class="field"><label>服务地址</label><input id="ai-localurl" value="'+esc(AUTO.localUrl||AUTO_DEF.localUrl)+'" placeholder="http://127.0.0.1:8099"></div>'
-  +'<div class="tiny muted" style="line-height:1.6;margin-top:5px">首次使用：双击项目里的 <b>ocr-service/start_ocr.bat</b>，保持黑窗口开着；浏览器选「本地 RapidOCR」即可。中文约 3–5 秒/页，全程本机。<button id="ai-localtest" style="font-size:11px;padding:3px 9px;margin-left:4px;border-radius:7px;border:1px solid #D8CCEE;background:#fff;color:#6A4FA0;cursor:pointer">测试连接</button></div></div>'
+  +'<div class="tiny muted" style="line-height:1.6;margin-top:5px">首次使用：双击项目里的 <b>ocr-service/start_ocr.bat</b>，保持黑窗口开着；浏览器选「本地 RapidOCR」即可。中文约 3–5 秒/页，全程本机。<button id="ai-localtest" style="font-size:11px;padding:3px 9px;margin-left:4px;border-radius:7px;border:1px solid #D8CCEE;background:#fff;color:#6A4FA0;cursor:pointer">测试连接</button></div>'
+  +'<div class="tiny" style="color:#A33;line-height:1.6;margin-top:4px">若从 https://eiheiha.github.io 打开，浏览器禁止访问本机服务；本地 OCR 请双击项目里的 <b>app/pdf-tool.html</b> 使用（线上版仍能文字层 / AI 提示词 / 云端 API）。</div></div>'
   +'<div class="as-sec"><b>识别引擎</b>'
   +'<label class="as-lbl"><input type="radio" name="autoeng" value="text" '+(AUTO.engine==='text'?'checked':'')+'> 文字层识别（零依赖，有文字层时最快最准）</label>'
   +'<label class="as-lbl"><input type="radio" name="autoeng" value="local" '+(AUTO.engine==='local'?'checked':'')+'> 本地 RapidOCR（扫描件主力，3–5 秒/页，需启动本地服务）</label>'
