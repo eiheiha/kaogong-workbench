@@ -1038,23 +1038,8 @@ function pageRange(doc,w){
  to=(to>=from&&to<=doc.numPages)?to:doc.numPages;
  return {from:from,to:to};
 }
-function autoCropAll(){
- if(!S.qDoc){pdfToast('请先上传题目 PDF');return}
- if(!$('autoProg'))return;
- AUTO_CANCEL=false;AUTO_T0=Date.now();
- $('autoProg').style.display='block';$('autoProg').firstElementChild.style.width='0%';
- var eng={text:'文字层',tesseract:'本地 OCR',api:'云端视觉 API'}[AUTO.engine]||'文字层';
- S._autoStage='识别题目（'+eng+'）';
- autoStatus(S._autoStage,1,'正在读取题目 PDF（共 '+S.qDoc.numPages+' 页）…');
- recognizeDoc('q').then(function(qbs){
-  if(AUTO_CANCEL)throw new Error('已取消');
-  if(!qbs.length){autoStatus('没识别到题号',null,'这份 PDF 可能没有文字层、或题号是图片。建议点「换引擎」选本地 OCR / 云端 API，或用「AI 提示词」让别的 AI 出框',{err:true,done:true,actions:'<button data-as-cancel>关闭</button><button onclick="closeSubSheet();openAISettings()">换引擎</button>'});return null}
-  if(S.aDoc){S._autoStage='识别答案';autoStatus('识别答案',60,'题目已识别 '+qbs.length+' 道，正在识别答案 PDF（'+S.aDoc.numPages+' 页）并按题号配对…')}
-  var answerJob=S.aDoc?recognizeDoc('a'):Promise.resolve([]);
-  return answerJob.then(function(abs){return {q:qbs,a:abs}});
- }).then(function(res){
-  if(!res)return;
-  var qbs=res.q,abs=res.a;
+/* 把一组题目框/答案框排成条目、按题号配对、跨页续框拼图（自动识别与 AI 贴框共用） */
+function layoutBoxes(qbs,abs){
   // 清掉上一轮自动框，保留手动框（无 auto 标记的）
   ['q','a'].forEach(function(w){
    var bs=S[w+'Boxes'];
@@ -1089,7 +1074,8 @@ function autoCropAll(){
    (fallbackBoxes||[]).forEach(function(b){
     var t=textInBox(w,b);
     if(t)parts.push(t);
-    else if(b.raw&&!b.cont&&b===fallbackBoxes[0])parts.push(String(b.raw).replace(/\s+/g,' ').trim());
+    /* AI 贴框没有 pageInfo 文字行，靠 b.raw 兜底：主框或任何 AI 续框的文字都收进来 */
+    else if(b.raw&&((b===fallbackBoxes[0]&&!b.cont)||b.fromAI))parts.push(String(b.raw).replace(/\s+/g,' ').trim());
    });
    return parts.join('\n').replace(/\n{2,}/g,'\n').slice(0,4000);
   }
@@ -1136,6 +1122,25 @@ function autoCropAll(){
    autoStatus('识别完成',100,'共 '+S.items.length+' 道题'+(abs.length?'，配对 '+abs.length+' 条答案':'')+(noAns?'；'+noAns+' 道未配对答案（可手动改）':''),{done:true,actions:'<button data-as-cancel>关闭提示</button>'});
    setTimeout(hideAutoStatus,6000);
   });
+}
+
+function autoCropAll(){
+ if(!S.qDoc){pdfToast('请先上传题目 PDF');return}
+ if(!$('autoProg'))return;
+ AUTO_CANCEL=false;AUTO_T0=Date.now();
+ $('autoProg').style.display='block';$('autoProg').firstElementChild.style.width='0%';
+ var eng={text:'文字层',tesseract:'本地 OCR',api:'云端视觉 API'}[AUTO.engine]||'文字层';
+ S._autoStage='识别题目（'+eng+'）';
+ autoStatus(S._autoStage,1,'正在读取题目 PDF（共 '+S.qDoc.numPages+' 页）…');
+ recognizeDoc('q').then(function(qbs){
+  if(AUTO_CANCEL)throw new Error('已取消');
+  if(!qbs.length){autoStatus('没识别到题号',null,'这份 PDF 可能没有文字层、或题号是图片。建议点「换引擎」选本地 OCR / 云端 API，或用「AI 提示词」让别的 AI 出框',{err:true,done:true,actions:'<button data-as-cancel>关闭</button><button onclick="closeSubSheet();openAISettings()">换引擎</button>'});return null}
+  if(S.aDoc){S._autoStage='识别答案';autoStatus('识别答案',60,'题目已识别 '+qbs.length+' 道，正在识别答案 PDF（'+S.aDoc.numPages+' 页）并按题号配对…')}
+  var answerJob=S.aDoc?recognizeDoc('a'):Promise.resolve([]);
+  return answerJob.then(function(abs){return {q:qbs,a:abs}});
+ }).then(function(res){
+  if(!res)return;
+  return layoutBoxes(res.q,res.a);
  }).catch(function(e){if(AUTO_CANCEL){hideAutoStatus();pdfToast('已取消识别');return}ocrFail(e)});
 }
 /* 历史错因候选：同模块 + 题干关键词重合度 */
@@ -1241,64 +1246,91 @@ function openAISettings(){
  };
 }
 function showAutoPrompt(){
- var prompt='你是试卷裁题助手。我会发一张试卷页面图片，请识别这一页上所有题目，输出每道题的矩形框。\n\n'
-  +'【识别规则】\n'
-  +'1. 题号形如：7.（21 四川）、(1)、第1题、1.【答案】C。解析：、1、 等，数字通常 1~150。\n'
-  +'2. 一道题的框 = 从该题号文字顶部起，到下一道题号出现之前为止，必须包含题干、图形、表格、A/B/C/D 选项和解析段落。\n'
+ var prompt='你是试卷裁题助手。我会分多次发给你试卷截图，每张图前面都会标注「这是题目第 N 页」或「这是答案第 N 页」。请识别所有题目和答案，把结果合并成【一个 JSON 对象】输出。\n\n'
+  +'【输出格式】只输出一个 JSON 对象，不要解释、不要 Markdown 标记、不要代码块：\n'
+  +'{\n  "q": [\n'
+  +'    {"no":1,"page":1,"x":92,"y":143,"w":624,"h":205,"text":"第1题题干文字…","src":"3"},\n'
+  +'    {"no":2,"page":1,"x":92,"y":368,"w":624,"h":290},\n'
+  +'    {"no":2,"page":2,"x":92,"y":60,"w":624,"h":150,"cont":true}\n'
+  +'  ],\n  "a": [\n'
+  +'    {"no":1,"page":1,"x":100,"y":120,"w":600,"h":160,"text":"1.【答案】C 解析…"},\n'
+  +'    {"no":1,"page":2,"x":100,"y":60,"w":600,"h":120,"cont":true}\n'
+  +'  ]\n}\n\n'
+  +'【字段说明】\n'
+  +'- q: 题目框数组；a: 答案框数组。某一类没有就写 []。\n'
+  +'- no: 题号（1~150 的数字）。【关键】题目和它的答案必须写同一个 no，程序靠它自动配对。\n'
+  +'- page: 这张截图对应的 PDF 页码，就是我标的 N（题目页填题目 PDF 的页码，答案页填答案 PDF 的页码）。\n'
+  +'- x,y,w,h: 0~1000 的整数，相对这张图宽高的归一化坐标（左上角 0,0，右下角 1000,1000）。\n'
+  +'- cont: 跨页续框。同一道题/答案在本页被截断、下一页还有内容时，下一页那段再加一条框，写【相同的 no】和对应 page，并加 "cont":true；本页主框不要加 cont。程序会把同 no 的所有框按页码拼成一张图。\n'
+  +'- text: 可选，你读到的该题/该答案文字，越全越好，方便后面搜索；读不准可留空。\n'
+  +'- src: 可选，页脚印的书页码（页脚显示如"第 12 页"就填 "12"），没有就留空。\n\n'
+  +'【框选规则】\n'
+  +'1. 题号形如 7.、(1)、第1题、1.【答案】C。解析： 等，数字一般 1~150。\n'
+  +'2. 一道题的框 = 从该题号文字顶部起，到下一道题号出现之前，包含题干、图形、表格、A/B/C/D 选项和解析段落。\n'
   +'3. 必须排除：页眉（如"超格学员专用"）、页脚页码、考试注意事项、装订线、水印、空白区域。\n'
-  +'4. 若页面顶部有不带题号的文字，且明显是上一题解析的延续（如"⑤正确…"接上一题的选项分析），单独输出一条 no 为 "prev" 的记录框住它。\n'
-  +'5. 题目在页底被截断时只框本页可见部分，不要臆造内容。\n'
-  +'6. 一个题号对应一个框，不要把题干和选项拆成两个框。\n\n'
-  +'【输出格式】\n只输出一个 JSON 数组，不要解释、不要 Markdown 标记、不要前后缀：\n'
-  +'[\n  {"no":7,"x":92,"y":143,"w":624,"h":205},\n  {"no":"prev","x":80,"y":60,"w":640,"h":90}\n]\n'
-  +'字段：no 为题号数字，续段用字符串 "prev"；x,y,w,h 是 0~1000 的整数，表示相对图片宽高的归一化坐标（左上角 0,0，右下角 1000,1000）；按页面从上到下排列。';
- var h='<h2>📋 AI 提示词</h2><div class="note blue" style="margin-bottom:10px">复制下面话术，发给任意带视觉的 AI（元宝 / 豆包 / 千问等），再上传试卷页截图，它会返回题目框坐标 JSON。把 JSON 贴回下面，就能生成可拖动的框。</div>'
+  +'4. 页底被截断时只框本页可见部分，续段按 cont 规则放到下一页那条，不要臆造内容。\n'
+  +'5. 一个题号本页只出一个主框，不要把题干和选项拆成两个框。\n'
+  +'6. 把【所有页】的框合并进同一个对象，整份只输出一个 JSON 对象。';
+ var h='<h2>📋 AI 提示词（题目＋答案＋跨页）</h2><div class="note blue" style="margin-bottom:10px">复制话术发给带视觉的 AI（元宝 / 豆包 / 千问等），<b>把所有题目页和答案页截图一起发它</b>，每张图前标注「题目第 N 页」/「答案第 N 页」。它返回一个含 <b>q（题目）、a（答案）</b>的 JSON：<b>同 no 自动配对、带 cont 的跨页框自动拼接</b>。整段贴回下面即可。</div>'
   +'<textarea id="auto-prompt" readonly>'+esc(prompt)+'</textarea>'
   +'<div class="as-row" style="margin-top:8px"><button class="primary" id="prompt-copy">复制提示词</button></div>'
   +'<div class="as-sec" style="margin-top:14px"><b>粘贴 AI 返回的 JSON 生成框</b>'
-  +'<textarea id="ai-json" placeholder=\'[{"no":1,"x":90,"y":140,"w":620,"h":210}]\' style="min-height:90px"></textarea>'
-  +'<div class="tiny muted" style="margin-top:4px">可贴多页结果，用换行分隔，每行一个 JSON 数组；按顺序对应 PDF 第 1、2、3… 页。</div></div>'
+  +'<textarea id="ai-json" placeholder=\'{"q":[{"no":1,"page":1,"x":92,"y":143,"w":624,"h":205}],"a":[{"no":1,"page":1,"x":100,"y":120,"w":600,"h":160}]}\' style="min-height:110px"></textarea>'
+  +'<div class="tiny muted" style="margin-top:4px">整份一个 JSON 对象即可，不必按页分行（每行一个对象也兼容）。旧的「每行一个题目框数组、按顺序对应第 1、2、3… 页」格式仍然可用。</div></div>'
   +'<div class="as-row" style="margin-top:8px"><button class="primary" id="ai-apply">生成框</button><button onclick="closeSubSheet()">取消</button></div>';
  var s=openSubSheet(h);s.className+=' autosheet';
- s.querySelector('#prompt-copy').onclick=function(){var ta=s.querySelector('#auto-prompt');try{ta.select();document.execCommand('copy');pdfToast('提示词已复制，去 AI 里粘贴并上传试卷截图')}catch(e){pdfToast('复制失败，请手动选中复制')}};
+ s.querySelector('#prompt-copy').onclick=function(){var ta=s.querySelector('#auto-prompt');try{ta.select();document.execCommand('copy');pdfToast('提示词已复制：把所有题目页+答案页截图发给 AI，每张标注页码')}catch(e){pdfToast('复制失败，请手动选中复制')}};
  s.querySelector('#ai-apply').onclick=function(){applyAIJson(s.querySelector('#ai-json').value)};
 }
 function applyAIJson(txt){
  txt=String(txt||'').trim();if(!txt){pdfToast('请先粘贴 AI 返回的 JSON');return}
- var lines=txt.split(/\n+/).filter(function(x){return x.trim()}),pages=[];
- try{pages=lines.map(function(l){var a=JSON.parse(l);if(!Array.isArray(a))throw new Error('每行必须是数组');return a})}
- catch(e){pdfToast('JSON 解析失败：'+e.message);return}
  if(!S.qDoc){pdfToast('请先上传题目 PDF');return}
- ['q'].forEach(function(w){var bs=S[w+'Boxes'];Object.keys(bs).forEach(function(pg){bs[pg]=(bs[pg]||[]).filter(function(b){return !b.auto})})});
- var start=parseInt($('startNo').value,10)||1,all=[];
- pages.forEach(function(arr,pi){
-  var pg=pi+1;if(pg>S.qDoc.numPages)return;
-  arr.forEach(function(o){
-   var x=(num(o.x)/1000),y=(num(o.y)/1000),ww=(num(o.w)/1000),hh=(num(o.h)/1000);
-   if(!(ww>0.01&&hh>0.01))return;
-   var no=o.no==='prev'?null:parseInt(o.no,10);
-   all.push({no:no,page:pg,x:Math.max(0,x),y:Math.max(0,y),w:Math.min(1,ww),h:Math.min(1,hh),raw:'',prev:o.no==='prev'});
-  });
+ var qbs=[],abs=[];
+ function push(o,w,defPage){
+  if(!o||typeof o!=='object')return;
+  var x=num(o.x)/1000,y=num(o.y)/1000,ww=num(o.w)/1000,hh=num(o.h)/1000;
+  if(!(ww>0.01&&hh>0.01))return;
+  var pg=parseInt(o.page,10)||defPage||1;
+  var no=(o.no==='prev'||o.no==null||o.no==='')?null:parseInt(o.no,10);
+  var b={no:no,page:pg,x:Math.max(0,x),y:Math.max(0,y),w:Math.min(1,ww),h:Math.min(1,hh),
+   cont:!!(o.cont===true||o.cont===1||o.cont==='true'),raw:String(o.text||o.raw||''),fromAI:true,
+   src:o.src!=null?String(o.src).trim():''};
+  (w==='q'?qbs:abs).push(b);
+ }
+ function feedObj(o,defPage){
+  if(!o||typeof o!=='object')return;
+  if(Array.isArray(o.q)||Array.isArray(o.a)){
+   (o.q||[]).forEach(function(b){push(b,'q',defPage)});
+   (o.a||[]).forEach(function(b){push(b,'a',defPage)});
+  }else if(Array.isArray(o)){
+   o.forEach(function(b){var w=/答/.test(String(b.type||''))?'a':'q';push(b,w,defPage)});
+  }
+ }
+ /* 先把整段当一个 JSON 试解析；失败再按行（每行一个对象/数组，旧格式按行序对应页码） */
+ var whole=null,ok=true;
+ try{whole=JSON.parse(txt)}catch(e){ok=false}
+ if(ok)feedObj(whole,1);
+ else txt.split(/\n+/).filter(function(x){return x.trim()}).forEach(function(l,i){
+  var a=null;try{a=JSON.parse(l)}catch(e){return}feedObj(a,i+1);
  });
- if(!all.length){pdfToast('没读到有效框');return}
- var ids={};
- all.forEach(function(b){var id='auto-ai-'+b.page+'-'+Math.round(b.y*10000)+'-'+Math.random().toString(36).slice(2,5);
-  if(!S.qBoxes[b.page])S.qBoxes[b.page]=[];S.qBoxes[b.page].push({id:id,page:b.page,x:b.x,y:b.y,w:b.w,h:b.h,auto:true,no:b.no,prev:b.prev});
-  if(b.no!=null)ids[b.no]=id;
+ if(!qbs.length){pdfToast('没读到有效题目框，请检查 JSON 格式');return}
+ /* 页码越界裁剪，避免 cropBox 渲染空页 */
+ qbs=qbs.filter(function(b){return b.page>=1&&b.page<=S.qDoc.numPages});
+ abs=abs.filter(function(b){return b.page>=1&&b.page<=(S.aDoc?S.aDoc.numPages:S.qDoc.numPages)});
+ if(!qbs.length){pdfToast('题目框页码超出题目 PDF 范围（共 '+S.qDoc.numPages+' 页）');return}
+ /* 统一按页+纵坐标排序，保证跨页续框与主框的拼接顺序正确 */
+ var byPos=function(a,b){return a.page-b.page||a.y-b.y};qbs.sort(byPos);abs.sort(byPos);
+ /* 清掉上一轮 AI 的页码缓存，再写入本轮 AI 给的书页码 */
+ ['q','a'].forEach(function(w){S.printPages[w]={}});
+ [['q',qbs],['a',abs]].forEach(function(pair){
+  pair[1].forEach(function(b){var s=String(b.src||'').match(/\d+/);if(s&&S.printPages[pair[0]])S.printPages[pair[0]][b.page]=s[0]});
  });
- S.items=all.filter(function(b){return b.no!=null}).map(function(b,i){
-  var no=parseInt(b.no,10)||start+i,idq=ids[b.no];
-  var prevBoxes=all.filter(function(x){return x.prev&&x.page===b.page&&x.y<b.y});
-  prevBoxes.forEach(function(pb){S.qBoxes[b.page].push({id:'auto-prev-'+Math.round(pb.y*10000),page:b.page,x:pb.x,y:pb.y,w:pb.w,h:pb.h,auto:true,prev:true})});
-  var it={qNo:String(no),module:S.defaultModule||XC[0].name,subModule:subModuleName(S.defaultModule,S.defaultSubModule),sourceType:'PDF 导入',sourceName:S.lastSourceName||'',sourceDetail:'PDF 第 '+b.page+' 页',autoSourceDetail:false,content:'',answer:'',category:CATS[0],reasonCode:'',reasonDetail:'',fixMethod:'',concrete:'',reasons:[newReason(CATS[0])],noteTerms:[],qId:idq,qBoxes:[idq],answerId:'',aBoxes:[],img:'',answerImg:'',page:b.page,autoCrop:true};
-  applyRulesToItem(it);return it;
- });
- S.activeItem=S.items.length?0:-1;
- var jobs=[];Object.keys(S.qBoxes).forEach(function(pg){(S.qBoxes[pg]||[]).forEach(function(b){if(b.auto)jobs.push(cropBox('q',b).then(function(d){S.qCrops[b.id]=d}))})});
- Promise.all(jobs).then(function(){return rebuildImages('q')}).then(function(){
-  S.items.forEach(function(it){it.img=S.qCrops[it.qId]||''});
-  renderItems();setupBoxes('q');updateCount('q');$('exportBtn').disabled=false;
-  closeSubSheet();pdfToast('已生成 '+S.items.length+' 道题的框，可拖动调整');
+ $('genBtn').disabled=true;
+ layoutBoxes(qbs,abs).then(function(){
+  $('genBtn').disabled=false;
+  closeSubSheet();
+  var pairs=qbs.filter(function(b){return !b.cont&&abs.some(function(a){return parseInt(a.no,10)===parseInt(b.no,10)})}).length;
+  pdfToast('已生成 '+S.items.length+' 道题的框'+(abs.length?'，配对 '+pairs+' 条答案':'')+'，跨页框已自动拼接，可拖动调整');
  });
 }
 
