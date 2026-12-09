@@ -185,6 +185,19 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .autobar .ab-note{font-size:11px;color:#8A86A0;flex-basis:100%;line-height:1.5}
 .autoprog{height:6px;background:#E8E4F2;border-radius:6px;overflow:hidden;margin-top:6px;display:none}
 .autoprog>i{display:block;height:100%;width:0;background:#A98BD8;border-radius:6px;transition:width .2s}
+.autostatus{display:none;margin-top:8px;padding:9px 12px;background:#F3EEFB;border:1px solid #DCCCF2;border-radius:10px;font-size:12px;color:#5B4A75;line-height:1.6}
+.autostatus.err{background:#FFF0F0;border-color:#F3C4C4;color:#A33}
+.autostatus .as-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.autostatus .as-stage{font-weight:600;color:#6A4FA0}
+.autostatus.err .as-stage{color:#A33}
+.autostatus .as-pct{font-variant-numeric:tabular-nums;font-weight:600;color:#8A6BBF}
+.autostatus .as-msg{margin-top:3px;color:#8A86A0}
+.autostatus .as-actions{margin-top:7px;display:flex;gap:6px;flex-wrap:wrap}
+.autostatus .as-actions button{font-size:11px;padding:4px 10px;border-radius:7px;border:1px solid #D8CCEE;background:#fff;color:#6A4FA0;cursor:pointer}
+.autostatus.err .as-actions button{border-color:#EAB9B9;color:#A33}
+.autostatus .as-actions button:hover{background:#EAE0F8}
+.autostatus .as-spin{display:inline-block;width:11px;height:11px;border:2px solid #D8CCEE;border-top-color:#8A6BBF;border-radius:50%;margin-right:6px;vertical-align:-1px;animation:asspin .8s linear infinite}
+@keyframes asspin{to{transform:rotate(360deg)}}
 .autosheet .as-sec{margin:10px 0 12px}.autosheet .as-sec>b{display:block;font-size:13px;margin-bottom:6px}
 .autosheet label.as-lbl{display:flex;align-items:center;gap:6px;font-size:12px;padding:5px 0;cursor:pointer}
 .autosheet .as-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
@@ -208,6 +221,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
  <button class="sm" onclick="showAutoPrompt()">📋 AI 提示词</button>
  <span class="small muted" id="engineBadge">未配置 OCR · 先用文字层识别</span>
  <div class="autoprog" id="autoProg"><i></i></div>
+ <div class="autostatus" id="autoStatus"><div class="as-top"><span class="as-stage" id="asStage"></span><span class="as-pct" id="asPct"></span></div><div class="as-msg" id="asMsg"></div><div class="as-actions" id="asActions"></div></div>
  <div class="ab-note">文字层 PDF 直接按题号切；扫描件需先点「AI 设置」下载本地 OCR 模型（免费离线），或填云端 API Key。识别后每道题的框都能拖动/缩放/删除，答案按题号自动配对。错因会参考手机导出的历史错因给候选。</div>
 </div>
 <div class="grid4">
@@ -731,10 +745,41 @@ function autoCropText(w){
  })(pg)}
  return chain.then(function(){return boxes});
 }
+/* ---- 统一进度显示：细进度条 + 大字状态行（阶段/百分比/说明/操作） ---- */
+var AUTO_T0=0;
+function autoStatus(stage,pct,msg,opts){
+ opts=opts||{};var box=$('autoStatus');if(!box)return;
+ box.style.display='block';box.classList.toggle('err',!!opts.err);
+ var st=$('asStage'),pc=$('asPct'),ms=$('asMsg'),ac=$('asActions');
+ if(!AUTO_T0)AUTO_T0=Date.now();
+ var pctTxt=(typeof pct==='number'&&pct>=0)?Math.round(pct)+'%':'';
+ st.innerHTML=(opts.err?'':(!opts.done?'<span class="as-spin"></span>':'✓ '))+esc(stage);
+ pc.textContent=pctTxt;
+ var sec=Math.round((Date.now()-AUTO_T0)/1000);
+ ms.textContent=(msg||'')+(sec>=2?'　·　已用 '+sec+' 秒':'');
+ if(opts.actions){ac.innerHTML=opts.actions;box.querySelector('[data-as-cancel]')&&(box.querySelector('[data-as-cancel]').onclick=function(){AUTO_CANCEL=true;hideAutoStatus()})}
+ else ac.innerHTML='';
+}
+function hideAutoStatus(){var b=$('autoStatus');if(b){b.style.display='none';b.classList.remove('err')}var p=$('autoProg');if(p)p.style.display='none';AUTO_T0=0}
+var AUTO_CANCEL=false;
 function updateAutoProg(cur,total,msg){
  var bar=$('autoProg');if(!bar)return;bar.style.display='block';
- bar.firstElementChild.style.width=Math.round(cur/total*100)+'%';
+ bar.firstElementChild.style.width=(total>0?Math.round(cur/total*100):0)+'%';
  S.autoLog=msg;
+ if(total>0)autoStatus(S._autoStage||'识别中',Math.round(cur/total*100),msg,{keep:true});
+}
+/* 带超时的 Promise：超过 ms 毫秒没完成就抛错，避免无限等待 */
+function withTimeout(p,ms,label){
+ return new Promise(function(res,rej){
+  var t=setTimeout(function(){rej(new Error((label||'操作')+'超时（'+Math.round(ms/1000)+' 秒），可能是网络太慢或 CDN 被拦截。请看下方提示改用其他方式'))},ms);
+  Promise.resolve(p).then(function(v){clearTimeout(t);res(v)},function(e){clearTimeout(t);rej(e)});
+ });
+}
+function ocrFail(err,stage){
+ autoStatus('识别失败',null,(err&&err.message)||String(err||'未知错误'),{err:true,done:true,
+  actions:'<button data-as-cancel>知道了，关闭</button><button onclick="closeSubSheet();openAISettings()">换引擎</button>'});
+ var box=$('autoStatus');if(box){var c=box.querySelector('[data-as-cancel]');if(c)c.onclick=hideAutoStatus}
+ console.error('[自动裁题]',err);
 }
 /* ---- 4. 跨页续段：题号框外的底部文字，若下一页顶部无新题号，并入上一题 ---- */
 function detectContinuations(doc,boxes){
@@ -742,25 +787,74 @@ function detectContinuations(doc,boxes){
 }
 /* ---- 5. 主流程：识别 → 生成框 → 配对答案 → 建条目 ---- */
 /* ---- 引擎分流：文字层 / 本地 OCR / 云端视觉 API，统一返回 [{no,page,x,y,w,h,raw}] ---- */
+/* 关键：tesseract 主脚本 / worker / wasm 核心必须同源且可靠。
+   cdn.jsdelivr.net 实测对 worker.min.js 和 wasm 会间歇性失败（主脚本却能成功），
+   导致 importScripts NetworkError、界面永久卡住 —— 统一改用 unpkg / fastly。 */
+var TESS_VER='5.1.1';
+var TESS_CDNS=[
+ 'https://unpkg.com/tesseract.js@'+TESS_VER+'/dist/tesseract.min.js',
+ 'https://fastly.jsdelivr.net/npm/tesseract.js@'+TESS_VER+'/dist/tesseract.min.js',
+ 'https://cdn.jsdelivr.net/npm/tesseract.js@'+TESS_VER+'/dist/tesseract.min.js'
+];
+function tessOpts(logger){var o={
+ workerPath:'https://unpkg.com/tesseract.js@'+TESS_VER+'/dist/worker.min.js',
+ corePath:'https://unpkg.com/tesseract.js-core@'+TESS_VER+'/tesseract-core-simd.wasm.js',
+ langPath:'https://tessdata.projectnaptha.com/4.0.0'
+};if(logger)o.logger=logger;return o}
+function tessCreate(T,logger){return T.createWorker('chi_sim+eng',1,tessOpts(logger))}
 function loadTesseract(){
  if(window.Tesseract)return Promise.resolve(window.Tesseract);
- return new Promise(function(res,rej){
-  var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
-  s.onload=function(){res(window.Tesseract)};s.onerror=function(){rej(new Error('本地 OCR 引擎下载失败，请联网后重试，或改用云端 API / 文字层'))};
-  document.head.appendChild(s);
- });
+ function tryCdn(i){
+  if(i>=TESS_CDNS.length)return Promise.reject(new Error('OCR 引擎脚本下载失败（3 个源都试过）。请检查网络，或改用「云端视觉 API」/「AI 提示词」方式'));
+  return new Promise(function(res,rej){
+   var s=document.createElement('script');s.src=TESS_CDNS[i];
+   var done=false;
+   s.onload=function(){if(done)return;done=true;res(window.Tesseract)};
+   s.onerror=function(){if(done)return;done=true;s.remove();tryCdn(i+1).then(res,rej)};
+   document.head.appendChild(s);
+  });
+ }
+ return withTimeout(tryCdn(0),30000,'下载 OCR 引擎脚本');
 }
 var OCR_WORKER=null;
 function autoCropOCR(w){
  var doc=S[w+'Doc'];if(!doc)return Promise.resolve([]);
+ AUTO_CANCEL=false;AUTO_T0=Date.now();
+ autoStatus('准备本地 OCR',2,'正在下载识别引擎脚本（约 65KB，首次使用）…');
  return loadTesseract().then(function(T){
-  if(!OCR_WORKER)OCR_WORKER=T.createWorker('chi_sim+eng',1,{logger:function(m){if(m.status==='recognizing text')updateAutoProg(Math.round(m.progress*doc.numPages),doc.numPages,w+' · OCR 第 '+Math.max(1,Math.ceil(m.progress*doc.numPages))+' 页')}});
+  if(AUTO_CANCEL)throw new Error('已取消');
+  autoStatus('下载中文模型',5,'正在下载中文+英文识别模型（约 20MB），首次使用较慢，之后浏览器会缓存，不用再下…');
+  if(!OCR_WORKER){
+   return withTimeout(new Promise(function(res,rej){
+    var settled=false;
+    OCR_WORKER=tessCreate(T,function(m){
+     if(AUTO_CANCEL&&!settled){settled=true;try{OCR_WORKER.terminate()}catch(e){}OCR_WORKER=null;rej(new Error('已取消'));return}
+     var s=m.status||'';
+     if(s.indexOf('loading language')>=0||s.indexOf('traineddata')>=0){
+      var p=typeof m.progress==='number'?m.progress:0;
+      var ld=m.loaded,tot=m.total;
+      var extra=(ld&&tot)?('　'+Math.round(ld/1048576)+' / '+Math.round(tot/1048576)+' MB'):'';
+      autoStatus('下载中文模型',5+Math.round(p*20),'正在下载中文识别模型（约 20MB）'+extra+'…');
+     }else if(s.indexOf('initializing')>=0||s.indexOf('api')>=0){
+      autoStatus('初始化识别器',26,'模型已下载，正在初始化中文识别器…');
+     }
+    });
+    OCR_WORKER.then(res).catch(rej);
+   }),120000,'下载中文模型').catch(function(e){OCR_WORKER=null;throw e});
+  }
+  autoStatus('引擎就绪',30,'中文模型已就绪，开始逐页识别…');
   return OCR_WORKER;
  }).then(function(worker){
   var boxes=[],chain=Promise.resolve();
   for(var pg=1;pg<=doc.numPages;pg++){(function(pg){
-   chain=chain.then(function(){return renderCanvas(w,pg)}).then(function(c){
-    if(!c)return;
+   chain=chain.then(function(){
+    if(AUTO_CANCEL)throw new Error('已取消');
+    S._autoStage=w==='q'?'识别题目':'识别答案';
+    var pct=30+Math.round(pg/doc.numPages*65);
+    autoStatus(S._autoStage,pct,'正在识别第 '+pg+' / '+doc.numPages+' 页（渲染页面 + 找题号）…');
+    return renderCanvas(w,pg);
+   }).then(function(c){
+    if(!c||AUTO_CANCEL)return;
     return worker.recognize(c).then(function(res){
      var words=(res.data&&res.data.words||[]).map(function(wd){return{str:wd.text,x:wd.bbox.x0,y:wd.bbox.y0,w:wd.bbox.x1-wd.bbox.x0,h:wd.bbox.y1-wd.bbox.y0}});
      var rows=[];
@@ -773,7 +867,7 @@ function autoCropOCR(w){
      rows.forEach(function(r){r.text=r.txt.replace(/\s+/g,' ').trim();r.y0=r.y;r.y1=r.y+r.h});
      var info={rows:rows.filter(function(r){return r.text}),W:c.width,H:c.height,page:pg};
      var labs=pageLabels(info);boxes=boxes.concat(labelsToBoxes(labs,info));
-     updateAutoProg(pg,doc.numPages,w+' · OCR 第 '+pg+' 页：'+labs.length+' 题');
+     updateAutoProg(pg,doc.numPages,w+' · 第 '+pg+' 页：'+labs.length+' 题');
     });
    });
   })(pg)}
@@ -816,11 +910,15 @@ var AUTO_PROMPT='你是试卷裁题助手，识别这一页所有题目的矩形
 function autoCropAll(){
  if(!S.qDoc){pdfToast('请先上传题目 PDF');return}
  if(!$('autoProg'))return;
+ AUTO_CANCEL=false;AUTO_T0=Date.now();
  $('autoProg').style.display='block';$('autoProg').firstElementChild.style.width='0%';
  var eng={text:'文字层',tesseract:'本地 OCR',api:'云端视觉 API'}[AUTO.engine]||'文字层';
- pdfToast('正在用'+eng+'识别题目 PDF…');
+ S._autoStage='识别题目（'+eng+'）';
+ autoStatus(S._autoStage,1,'正在读取题目 PDF（共 '+S.qDoc.numPages+' 页）…');
  recognizeDoc('q').then(function(qbs){
-  if(!qbs.length){pdfToast('没识别到题号。文字层扫不到时，请点「AI 设置」换本地 OCR 或云端 API');return null}
+  if(AUTO_CANCEL)throw new Error('已取消');
+  if(!qbs.length){autoStatus('没识别到题号',null,'这份 PDF 可能没有文字层、或题号是图片。建议点「换引擎」选本地 OCR / 云端 API，或用「AI 提示词」让别的 AI 出框',{err:true,done:true,actions:'<button data-as-cancel>关闭</button><button onclick="closeSubSheet();openAISettings()">换引擎</button>'});return null}
+  if(S.aDoc){S._autoStage='识别答案';autoStatus('识别答案',60,'题目已识别 '+qbs.length+' 道，正在识别答案 PDF（'+S.aDoc.numPages+' 页）并按题号配对…')}
   var answerJob=S.aDoc?recognizeDoc('a'):Promise.resolve([]);
   return answerJob.then(function(abs){return {q:qbs,a:abs}});
  }).then(function(res){
@@ -868,9 +966,10 @@ function autoCropAll(){
    renderItems();setupBoxes('q');setupBoxes('a');updateCount('q');updateCount('a');
    $('genBtn').disabled=false;$('exportBtn').disabled=false;
    var noAns=S.items.filter(function(it){return !it.aBoxes.length}).length;
-   pdfToast('识别 '+S.items.length+' 道题'+(abs.length?'，配对 '+abs.length+' 条答案':'')+(noAns?'；'+noAns+' 道未配对答案（可手动改）':''));
+   autoStatus('识别完成',100,'共 '+S.items.length+' 道题'+(abs.length?'，配对 '+abs.length+' 条答案':'')+(noAns?'；'+noAns+' 道未配对答案（可手动改）':''),{done:true,actions:'<button data-as-cancel>关闭提示</button>'});
+   setTimeout(hideAutoStatus,6000);
   });
- }).catch(function(e){pdfToast('识别失败：'+((e&&e.message)||'未知错误'));console.error(e)});
+ }).catch(function(e){if(AUTO_CANCEL){hideAutoStatus();pdfToast('已取消识别');return}ocrFail(e)});
 }
 /* 历史错因候选：同模块 + 题干关键词重合度 */
 function bestReasonHint(it){
@@ -903,7 +1002,8 @@ function openAISettings(){
  var h='<h2>⚙ AI 识别设置</h2><div class="note blue" style="margin-bottom:10px">设置只存在这台电脑的浏览器里，不上传。文字层 PDF 不需要任何配置；只有扫描件 / 拍照卷才需要选 OCR 或云端 API。</div>'
   +'<div class="as-sec"><b>识别引擎</b>'
   +'<label class="as-lbl"><input type="radio" name="autoeng" value="text" '+(AUTO.engine==='text'?'checked':'')+'> 文字层识别（零依赖，推荐先试）</label>'
-  +'<label class="as-lbl"><input type="radio" name="autoeng" value="tesseract" '+(AUTO.engine==='tesseract'?'checked':'')+'> 本地 OCR（tesseract.js，免费离线，首次需下载中文模型约 15MB）</label>'
+  +'<label class="as-lbl"><input type="radio" name="autoeng" value="tesseract" '+(AUTO.engine==='tesseract'?'checked':'')+'> 本地 OCR（tesseract.js，中文，免费离线，首次需下载模型约 20MB）</label>'
+  +'<div class="tiny muted" style="margin:2px 0 8px 22px;line-height:1.6">首次使用要点一下面这个按钮把模型下到浏览器缓存，能看到实时进度；下完后以后都快。<button id="ai-preload" style="font-size:11px;padding:3px 9px;margin-left:4px;border-radius:7px;border:1px solid #D8CCEE;background:#fff;color:#6A4FA0;cursor:pointer">⬇ 预下载中文模型</button></div>'
   +'<label class="as-lbl"><input type="radio" name="autoeng" value="api" '+(AUTO.engine==='api'?'checked':'')+'> 云端视觉 API（按题号返回框坐标，需申请 Key）</label></div>'
   +'<div class="as-sec"><b>云端 API（选 api 时填）</b>'
   +'<div class="field"><label>接口地址</label><input id="ai-url" value="'+esc(AUTO.apiUrl)+'"></div>'
@@ -912,6 +1012,28 @@ function openAISettings(){
   +'<div class="tiny muted" style="line-height:1.6;margin-top:5px">默认填的是阿里云百炼兼容接口（qwen3-vl-flash，输入 ¥0.18/百万 token）。Key 只存本机 localStorage。想用别的模型改地址和模型名即可。</div></div>'
   +'<div class="as-row" style="margin-top:12px"><button class="primary" id="ai-save">保存设置</button><button onclick="openAutoCropSheet()">返回</button><button onclick="closeSubSheet()">取消</button></div>';
  var s=openSubSheet(h);s.className+=' autosheet';
+ s.querySelector('#ai-preload').onclick=function(){
+  AUTO_CANCEL=false;AUTO_T0=Date.now();
+  autoStatus('预下载中文模型',2,'正在下载识别引擎（约 65KB）…');
+  loadTesseract().then(function(T){
+   if(AUTO_CANCEL)throw new Error('已取消');
+   autoStatus('预下载中文模型',5,'正在下载中文识别模型（约 20MB），保持页面打开，能看到实时进度…');
+   return withTimeout(new Promise(function(res,rej){
+    var settled=false;
+    var w=tessCreate(T,function(m){
+     var st=m.status||'';
+     if(st.indexOf('loading language')>=0||st.indexOf('traineddata')>=0){
+      var p=typeof m.progress==='number'?m.progress:0;
+      var ld=m.loaded,tot=m.total,extra=(ld&&tot)?('　'+Math.round(ld/1048576)+' / '+Math.round(tot/1048576)+' MB'):'';
+      autoStatus('预下载中文模型',5+Math.round(p*90),'正在下载中文识别模型'+extra+'…');
+     }
+    });
+    w.then(function(x){if(!settled){settled=true;res(x)}}).catch(function(e){if(!settled){settled=true;rej(e)}});
+   }),120000,'下载中文模型').then(function(w){OCR_WORKER=w;return w});
+  }).then(function(){
+   autoStatus('模型已就绪',100,'中文模型已下载并缓存，以后识别不用再下。关闭本提示即可开始识别',{done:true,actions:'<button data-as-cancel>知道了</button>'});
+  }).catch(function(e){if(AUTO_CANCEL){hideAutoStatus();return}ocrFail(e)});
+ };
  s.querySelector('#ai-save').onclick=function(){
   var eng=s.querySelector('input[name=autoeng]:checked');AUTO.engine=eng?eng.value:'text';
   AUTO.apiUrl=s.querySelector('#ai-url').value.trim()||AUTO_DEF.apiUrl;
