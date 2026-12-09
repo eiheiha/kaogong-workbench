@@ -91,7 +91,8 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .box.stembox{border-color:#A8682C;background:rgba(168,104,44,.10)}
 .box.stembox .rs{border-color:#A8682C}
 .box.stembox .num{background:#A8682C}
-.box .rs{position:absolute;width:11px;height:11px;background:#fff;border:2px solid #1D9E75;border-radius:3px;pointer-events:auto;z-index:2}
+.box .rs{position:absolute;width:11px;height:11px;background:#fff;border:2px solid #1D9E75;border-radius:3px;pointer-events:auto;z-index:2;opacity:0;transition:opacity .12s}
+.box:hover .rs,.box.sel .rs{opacity:1}
 .box.cont .rs{border-color:#378ADD}
 .box .rs.nw{left:-6px;top:-6px;cursor:nwse-resize}
 .box .rs.ne{right:-6px;top:-6px;cursor:nesw-resize}
@@ -103,7 +104,8 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .box .rs.w{left:-6px;cursor:ew-resize}.box .rs.e{right:-6px;cursor:ew-resize}
 .box .num{position:absolute;left:-2px;top:-19px;background:#1D9E75;color:#fff;font-size:12px;line-height:18px;padding:0 6px;border-radius:4px 4px 4px 0;pointer-events:auto}
 .box.cont .num{background:#378ADD}
-.box .del{position:absolute;right:-9px;top:-9px;width:18px;height:18px;background:#E24B4A;color:#fff;border-radius:50%;font-size:13px;line-height:18px;text-align:center;cursor:pointer;pointer-events:auto}
+.box .del{position:absolute;right:-9px;top:-9px;width:18px;height:18px;background:#E24B4A;color:#fff;border-radius:50%;font-size:13px;line-height:18px;text-align:center;cursor:pointer;pointer-events:auto;opacity:0;transition:opacity .12s}
+.box:hover .del{opacity:1}
 .dragbox{position:absolute;border:2px dashed #1D9E75;background:rgba(29,158,117,.12);pointer-events:none}
 .tip{font-size:12px;color:#5F5E5A;background:#E6F1FB;border-radius:8px;padding:7px 11px;margin-bottom:10px;line-height:1.5}
 .appendbar{display:flex;gap:10px;align-items:center;justify-content:space-between;background:#FFF1E4;border:1px solid #F0C49B;color:#8A4B16;border-radius:8px;padding:7px 11px;margin-top:10px;font-size:12px}
@@ -654,7 +656,7 @@ if(window.pdfjsLib)pdfjsLib.GlobalWorkerOptions.workerSrc='vendor/pdf.worker.min
 var S={qDoc:null,aDoc:null,qPage:1,aPage:1,qBoxes:{},aBoxes:{},items:[],qCanvas:null,aCanvas:null,qCrops:{},aCrops:{},quality:2,append:null,activeItem:0,lastSourceName:'',renderTimer:null,sources:[],notes:[],papers:[],materials:[],practiceLogs:[],noteOpen:{},noteEdit:{},defaultSubModule:'',stemMode:false,stemBoxes:{},stemCrops:{},stemImg:'',stemLabel:'',reasonHints:[],autoLog:''};
 /* ===== v143 自动裁题 ===== */
 var AUTO_KEY='kg-tool-auto-settings';
-var AUTO_DEF={engine:'text',apiUrl:'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions',apiKey:'',apiModel:'qwen3-vl-flash',ocrLang:'chi_sim',pageFrom:'',pageTo:''};
+var AUTO_DEF={engine:'text',apiUrl:'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions',apiKey:'',apiModel:'qwen3-vl-flash',ocrLang:'chi_sim',pageFrom:'',pageTo:'',boxWidth:'page'};
 var AUTO=Object.assign({},AUTO_DEF);
 try{var _a=JSON.parse(localStorage.getItem(AUTO_KEY)||'null');if(_a)AUTO=Object.assign({},AUTO_DEF,_a)}catch(err){}
 function saveAuto(){try{localStorage.setItem(AUTO_KEY,JSON.stringify(AUTO))}catch(err){}renderEngineBadge()}
@@ -714,7 +716,12 @@ function labelsToBoxes(labels,pageInfo,opts){
   var y0=next?(next.row.y0-marginTop*H):(H*(1-marginBot));
   var lo=Math.max(0,Math.min(y0,y1)-2),hi=Math.min(H,Math.max(y0,y1)+2);
   if(hi-lo<H*0.025)return;
-  var x0=Math.max(0,lb.row.x0/W-marginX),x1=Math.min(1,(lb.row.x1/W)+0.32);
+  var x0,x1;
+  if(opts.boxWidth==='text'){
+   x0=Math.max(0,lb.row.x0/W-marginX);x1=Math.min(1,(lb.row.x1/W)+0.32);
+  }else{
+   x0=marginX;x1=1-marginX;
+  }
   out.push({no:lb.no,page:pageInfo.page,x:x0,y:lo/H,w:Math.max(0.08,x1-x0),h:(hi-lo)/H,raw:lb.raw,yTop:lb.row.y0,yBot:hi});
  });
  return out;
@@ -739,7 +746,7 @@ function autoCropText(w){
    if(!info||!info.rows.length)return;
    info.page=pg;
    var labs=pageLabels(info);
-   var bs=labelsToBoxes(labs,info);
+   var bs=labelsToBoxes(labs,info,{boxWidth:AUTO.boxWidth});
    boxes=boxes.concat(bs);
    updateAutoProg(pg-rng.from+1,total,w+' · 第 '+pg+' 页：'+labs.length+' 题');
   });
@@ -870,7 +877,7 @@ function autoCropOCR(w){
      rows.sort(function(a,b){return a.y-b.y});
      rows.forEach(function(r){r.text=r.txt.replace(/\s+/g,' ').trim();r.y0=r.y;r.y1=r.y+r.h});
      var info={rows:rows.filter(function(r){return r.text}),W:c.width,H:c.height,page:pg};
-     var labs=pageLabels(info);boxes=boxes.concat(labelsToBoxes(labs,info));
+     var labs=pageLabels(info);boxes=boxes.concat(labelsToBoxes(labs,info,{boxWidth:AUTO.boxWidth}));
      doneCnt++;
      updateAutoProg(doneCnt,rng.to-rng.from+1,w+' · 第 '+pg+' 页：'+labs.length+' 题');
     });
@@ -1000,6 +1007,13 @@ function bestReasonHint(it){
  return score>=4?best:null;
 }
 /* ---- 6. 设置 / 提示词面板 ---- */
+function detectTextLayer(doc,pg){
+ if(!doc)return Promise.resolve(null);
+ return extractPageLines(doc,Math.min(pg||1,doc.numPages)).then(function(info){
+  var n=info&&info.rows?info.rows.filter(function(r){return r.text&&r.text.replace(/\s/g,'').length>=4}).length:0;
+  return {count:n,has:n>=5};
+ }).catch(function(){return null});
+}
 function openAutoCropSheet(){
  var qn=S.qDoc?S.qDoc.numPages:0,an=S.aDoc?S.aDoc.numPages:0;
  if(!qn){pdfToast('请先上传题目 PDF');return}
@@ -1007,9 +1021,21 @@ function openAutoCropSheet(){
  var est=(AUTO.engine==='tesseract')?('本地 OCR 每页约 2–5 秒，'+pgTxt+' 预计 '+(rng.to-rng.from+1)*2+'–'+(rng.to-rng.from+1)*5+' 秒'):'';
  var h='<h2>🪄 自动裁题</h2><div class="note blue" style="margin-bottom:10px">扫描 PDF、按题号切框、答案按题号配对。识别后每道题的框都能拖动/缩放/删除，错因给候选（参考手机导出的历史错因），最后你人工筛一遍。</div>'
   +'<div class="as-stat">题目 PDF：<b>'+qn+'</b> 页'+(an?' · 答案 PDF：<b>'+an+'</b> 页':' · 未上传答案 PDF')+'<br>识别引擎：'+(AUTO.engine==='text'?'文字层（零依赖、最快）':AUTO.engine==='tesseract'?'本地 OCR（离线、需下载模型）':'云端视觉 API（需 Key）')+'<br>本次识别：<b>'+pgTxt+'</b>'+(est?'<br><span class="muted">'+est+'</span>':'')+'<br>历史错因样本：<b>'+S.reasonHints.length+'</b> 条'+(S.reasonHints.length?'（识别后自动给候选）':'（先在手机「导出套卷+知识点给电脑」导入，才给错因候选）')+'</div>'
-  +'<div class="as-sec"><b>支持范围</b><div class="tiny muted" style="line-height:1.6">文字层 PDF（能选中文字的）现在就能跑；扫描件 / 拍照卷请点「⚙ AI 设置」选本地 OCR 或云端 API，识别后会给出框坐标再套用。</div></div>'
+  +'<div class="as-sec"><b>引擎建议</b><div id="engineAdvice" class="tiny muted" style="line-height:1.7">正在探测两份 PDF 有没有文字层…</div></div>'
   +'<div class="as-row" style="margin-top:12px"><button class="primary" onclick="closeSubSheet();autoCropAll()">开始识别</button><button onclick="openAISettings()">⚙ 换引擎</button><button onclick="closeSubSheet()">取消</button></div>';
  var s=openSubSheet(h);s.className+=' autosheet';
+ // 异步探测每份 PDF 的文字层，给出引擎建议，避免给文字版解析误选 OCR
+ var advice=$('engineAdvice');
+ Promise.all([detectTextLayer(S.qDoc,rng.from),S.aDoc?detectTextLayer(S.aDoc,1):Promise.resolve(null)]).then(function(res){
+  if(!advice||!advice.isConnected)return;
+  var q=res[0],a=res[1];
+  function line(name,r){
+   if(!r)return name+'：检测失败，按经验选（有文字层选文字层，扫描卷选 OCR）';
+   return name+'：<b>'+(r.has?'有文字层（'+r.count+' 行文字）':'未发现文字层，应为扫描件')+'</b> → 建议用'+(r.has?'「文字层识别」（快且准）':'「本地 OCR」或「云端 API」');
+  }
+  var warn=(AUTO.engine==='tesseract'&&q&&q.has)?'<div style="color:#A33;margin-top:6px">⚠ 题目 PDF 有文字层，却选了本地 OCR。OCR 对文字版排版（如 PPT 导出的解析）识别很差，建议点「⚙ 换引擎」改成文字层识别。</div>':'';
+  advice.innerHTML=line('题目 PDF',q)+'<br>'+(a?line('答案 PDF',a):'答案 PDF：未上传')+warn;
+ });
 }
 function openAISettings(){
  var h='<h2>⚙ AI 识别设置</h2><div class="note blue" style="margin-bottom:10px">设置只存在这台电脑的浏览器里，不上传。文字层 PDF 不需要任何配置；只有扫描件 / 拍照卷才需要选 OCR 或云端 API。</div>'
