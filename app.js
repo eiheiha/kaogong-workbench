@@ -2082,7 +2082,8 @@ function taskListTitleHTML(key,text,done){
 function taskRow(key,text,extra,sub,ro){
  var d=isDone(viewDay(),key),p=partOf(viewDay(),key),fx=taskByKey(key);
  var partBtn=ro?'':'<button class="toggle" data-act="part-sheet" data-k="'+esc(key)+'" data-label="'+esc(text)+'">'+(p>0&&p<100?'改比例':'部分')+'</button>';
- var focusBtn=ro?'':'<button class="toggle" data-act="task-focus" data-key="'+esc(key)+'" data-est="'+num(fx&&fx.est)+'" data-label="'+esc(text)+'">⏱ 开始专注</button>';
+ var fxMin=num(fx&&fx.dispEst)||num(fx&&fx.est)||0;  /* 今日任务的预填时长 = 这条安排的规定时长 */
+ var focusBtn=ro?'':'<button class="toggle" data-act="task-focus" data-key="'+esc(key)+'" data-est="'+fxMin+'" data-label="'+esc(text)+'">⏱ 开始专注</button>';
  /* v141 三行标题要够宽才不挤成一条竖线：标题独占一行，按钮另起一行右对齐 */
  var acts=focusBtn+partBtn+(ro?'':(extra||''));
  return '<div class="row" style="flex-wrap:wrap;gap:4px 8px;"><span class="check '+(d?'on':'')+'" data-act="toggle-task" data-k="'+esc(key)+'">'+(d?'✓':(p>0?p+'%':''))+'</span><div style="flex:1 1 120px;min-width:0;">'+taskListTitleHTML(key,text,d)+(sub?'<div class="tiny muted">'+esc(sub)+'</div>':'')+'</div>'+(acts?'<div style="flex:1 1 100%;text-align:right;display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;">'+acts+'</div>':'')+'</div>';
@@ -3536,13 +3537,15 @@ function renderWorkInner(){
   }
   if(r.fixedId){
    var fon=!!fdone[r.fixedId],fc=r.study?typeColor('study'):'#E4E3DD';
+   /* 固定时段可打卡的也给「开始专注」：预填就是这段固定时段本身的长度；回看态只读 */
+   var fFocus=(r.study&&!ro)?'<button class="toggle" data-act="task-focus" data-key="fixed:'+esc(r.fixedId)+'" data-est="'+num(r.est)+'" data-label="'+esc(r.label)+'">⏱ 开始专注</button>':'';
    parts.arrange+='<div style="display:flex;gap:10px;align-items:flex-start;padding:'+(r.study?'7px':'5px')+' 0;border-top:.5px solid #EFEFE9;">'+
     '<span class="tiny muted" style="width:44px;flex:none;">'+fmtMin(r.start)+'</span>'+
     '<div style="flex:1;border-left:'+(r.study?'3px solid '+fc:'2px solid '+fc)+';padding-left:9px;min-width:0;">'+
      '<div style="display:flex;justify-content:space-between;gap:6px;align-items:center;">'+
       (r.study?'<span class="check '+(fon?'on':'')+'" data-act="fixed-done" data-id="'+esc(r.fixedId)+'" title="打卡这段学习">'+(fon?'✓':'')+'</span>':'<span style="width:18px;flex:none;"></span>')+
       '<span class="grow" style="'+(r.study?'font-size:12px;'+(fon?'color:var(--muted)':''):'font-size:11px;color:var(--muted);')+'">'+esc(r.label)+'</span>'+
-      (r.study?'<span class="pill teal">可打卡</span>':'<span class="tiny muted" style="flex:none;">固定</span>')+
+      (fFocus?' · '+fFocus:'')+(r.study?'<span class="pill teal">可打卡</span>':'<span class="tiny muted" style="flex:none;">固定</span>')+
      '</div><div class="tiny muted" style="'+(r.study?'':'opacity:.7;')+'">'+(r.hint?fmtMin(r.start)+' – 次日 '+r.hint:fmtMin(r.start)+' – '+fmtMin(r.end))+' · '+fmtSpan(r.est)+'</div>'+
     '</div></div>';
    return;
@@ -3551,7 +3554,8 @@ function renderWorkInner(){
   var rbtn=r.recite?'<button class="toggle" data-act="go-recite-kind" data-kind="'+esc(r.kind||'mistake')+'">去背诵</button>':
    (r.source==='背诵计划'?'<button class="toggle" data-act="go-recite" data-key="'+esc(r.key)+'">去背</button>':(ro?'':'<button class="toggle" data-act="plan-edit" data-key="'+esc(r.key)+'">编辑</button>'));
   var logBtn=(ro||r.recite)?'':'<button class="toggle" data-act="log-time" data-key="'+esc(r.key)+'">记耗时</button>';
-  var focusBtn=ro?'<button class="toggle" data-act="task-focus" data-key="'+esc(r.key)+'" data-label="'+esc(r.label)+'">⏱ 开始专注</button>':'<button class="toggle" data-act="task-focus" data-key="'+esc(r.key)+'" data-est="'+num(r.est)+'" data-label="'+esc(r.label)+'">⏱ 开始专注</button>';
+  var slotMin=num(r.dispEst)||num(r.est)||num(r.end-r.start)||0;  /* 预填用这段安排的规定时长，背诵时段 est=0 时取时段长 */
+  var focusBtn=ro?'<button class="toggle" data-act="task-focus" data-key="'+esc(r.key)+'" data-label="'+esc(r.label)+'">⏱ 开始专注</button>':'<button class="toggle" data-act="task-focus" data-key="'+esc(r.key)+'" data-est="'+slotMin+'" data-label="'+esc(r.label)+'">⏱ 开始专注</button>';
   var pvBtn=r.preview?'<button class="toggle" data-act="preview-topics" data-key="'+esc(r.key)+'">看 '+r.preview.total+' 篇</button>':'';
   var pvBar=r.preview?('<div class="bar" style="margin-top:6px;height:5px;"><i style="width:'+Math.round(r.preview.done/r.preview.total*100)+'%;background:#1D9E75;"></i></div><div class="tiny muted" style="margin-top:2px;">资料已搞定 '+r.preview.done+' / '+r.preview.total+'</div>'):'';
   parts.arrange+='<div style="display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-top:.5px solid #EFEFE9;"><span class="tiny muted" style="width:44px;flex:none;">'+fmtMin(r.start)+'</span><div style="flex:1;border-left:3px solid '+color+';padding-left:9px;min-width:0;"><div style="display:flex;justify-content:space-between;gap:6px;align-items:center;"><span class="check '+(dn?'on':'')+'" data-act="plan-done" data-key="'+esc(r.key)+'">'+(dn?'✓':'')+'</span>'+taskTitleHTML(r,dn)+logBtn+rbtn+'</div><div class="tiny muted">'+fmtMin(r.start)+' – '+fmtMin(r.end)+' · '+fmtSpan(r.dispEst!=null?r.dispEst:r.est)+' · '+(r.recite?'背诵':typeName(r.type))+(r.source?' · 来自'+esc(r.source):'')+(act!=null?' · 实际 '+fmtSpan(act):' · 未记耗时')+(pvBtn?' · '+pvBtn:'')+(focusBtn?' · '+focusBtn:'')+'</div>'+pvBar+'</div></div>';
@@ -5945,7 +5949,9 @@ function taskFocusSheet(key,est,label){
  var x=taskByKey(key);
  label=label||(hit&&hit.label)||(x?taskText(x):'')||'这条任务';
  label=String(label).replace(/\s+\d+\s*分(钟)?\s*$/,'');  /* 确认面板标题别把「60 分」再念一遍 */
- var mn=num(est)||num(hit&&hit.est)||num(x&&x.est)||25;
+ /* 预填时长口径：按钮传来的「这段时间规定的分钟数」优先（背诵时段 est=0 但 dispEst=时段长），
+    其次这条任务的显示时长/预估；都不存在才用 25。背诵 15 分钟不能再回退成 25。 */
+ var mn=num(est)||num(hit&&hit.dispEst)||num(hit&&hit.est)||num(x&&x.dispEst)||num(x&&x.est)||25;
  UI.focusDraft={mode:'down',min:mn,taskKey:key,taskLabel:label,customMin:''};
  var h='<h2>开始专注</h2>';
  h+='<div class="note blue" style="margin-bottom:10px;">即将专注：<b>'+esc(label)+'</b><br>这段时间计划 <b>'+mn+' 分钟</b>。确认后自动关联这条任务并开始倒计时，到点响铃；结束时问你有没有做完，选完成才给任务打勾。</div>';
@@ -6005,18 +6011,79 @@ function focusGo(){
   }
   if(!(num(d.min)>=1&&num(d.min)<=600))d.min=25; // 兜底：预设被清空且没填自定义时用 25
  }
- UI.focus={mode:d.mode,target:d.mode==='down'?d.min*60:0,minutes:d.min,key:key,label:label||'自由专注',module:module,acc:0,pausedAt:Date.now(),paused:false,tick:null,warned:false};
+ UI.focus={mode:d.mode,target:d.mode==='down'?d.min*60:0,minutes:d.min,key:key,label:label||'自由专注',module:module,acc:0,pausedAt:Date.now(),paused:false,tick:null,warned:false,restStart:0,restSec:0};
  UI.focusDraft=null;   /* 下一次从专注板块进来不继承这条任务的预置 */
  hideSheet();
- var hud=document.createElement('div');hud.id='focushud';
- hud.style.cssText='position:fixed;left:0;right:0;top:0;z-index:9999;background:var(--card);border-bottom:1px solid var(--border);padding:9px 16px;text-align:center;box-shadow:0 2px 12px rgba(0,0,0,.06)';
- hud.innerHTML='<div style="font-size:11px;color:var(--muted)">'+esc(UI.focus.label)+' · <span id="fh-mode">'+(d.mode==='down'?'⏳ 倒计时 '+d.min+' 分钟':'⏱ 正计时')+'</span></div>'
-  +'<div id="fh-clock" style="font-size:27px;font-weight:600;margin:2px 0;">'+(d.mode==='down'?fmtClock(d.min*60):'00:00')+'</div>'
-  +'<div id="fh-tip" class="tiny muted" style="margin-bottom:6px;">'+(d.mode==='down'?'距离结束 · 到点会响铃提醒':'已用时长 · 做完点结束')+'</div>'
-  +'<div style="display:flex;gap:8px;justify-content:center"><button class="btn sm" data-act="focus-pause">暂停</button><button class="btn sm primary" data-act="focus-finish">结束并记录</button></div>';
- document.body.appendChild(hud);
- /* 暂停/结束交给全局 data-act 事件委托，别在这里再绑一层，否则点一次会处理两次 */
+ focusHUDCreate();
  UI.focus.tick=setInterval(focusTick,250);focusTick();
+}
+/* v142 悬浮窗：默认停在右侧，拖动改位置（存 UI.fhPos），点时间开详情，暂停=休息正计时 */
+function focusHUDCreate(){
+ var old=document.getElementById('focushud');if(old)old.remove();
+ var hud=document.createElement('div');hud.id='focushud';
+ if(UI.fhMini)hud.classList.add('mini');
+ hud.innerHTML='<div class="fh-grip"></div><button class="fh-fold" data-act="fh-fold" title="缩小/展开">'+(UI.fhMini?'▢':'—')+'</button>'
+  +'<div class="fh-name">'+esc(UI.focus.label)+'</div>'
+  +'<div id="fh-clock" data-act="focus-detail" title="点开详情">'+(UI.focus.mode==='down'?fmtClock(UI.focus.target):'00:00')+'</div>'
+  +'<div class="fh-mode" id="fh-mode"></div>'
+  +'<div class="fh-acts"><button data-act="focus-pause" id="fh-pause">暂停</button><button data-act="focus-detail">详情</button></div>';
+ document.body.appendChild(hud);
+ if(UI.fhPos){hud.style.left=UI.fhPos.x+'px';hud.style.top=UI.fhPos.y+'px';hud.style.right='auto'}
+ focusHUDPaint();focusHUDDrag();
+}
+function focusHUDPaint(){
+ var hud=document.getElementById('focushud');if(!hud||!UI.focus)return;
+ var f=UI.focus,clock=hud.querySelector('#fh-clock'),mode=hud.querySelector('#fh-mode'),pause=hud.querySelector('#fh-pause');
+ if(!f.paused){
+  hud.classList.remove('rest');
+  var s=focusSec();
+  if(clock)clock.textContent=f.mode==='down'?fmtClock(Math.max(0,f.target-s)):fmtClock(s);
+  if(mode)mode.textContent=f.mode==='down'?'⏳ 倒计时 · '+f.minutes+' 分钟':'⏱ 正计时';
+  if(pause){pause.textContent='暂停';pause.classList.remove('fh-play')}
+ }else{
+  hud.classList.add('rest');
+  var rest=f.restSec+Math.floor((Date.now()-f.restStart)/1000);
+  if(clock)clock.textContent=fmtClock(rest);
+  if(mode)mode.textContent='☕ 休息中 · 正计时';
+  if(pause){pause.textContent='继续';pause.classList.add('fh-play')}
+ }
+ if(f.warned&&f.mode==='down'&&!f.paused)hud.classList.add('timeup');else hud.classList.remove('timeup');
+}
+function focusHUDDrag(){
+ var hud=document.getElementById('focushud');if(!hud)return;
+ var dragging=false,moved=false,x0=0,y0=0,lx=0,ly=0;
+ function start(e){if(e.target.closest('button'))return;dragging=true;moved=false;x0=e.clientX;y0=e.clientY;
+  var r=hud.getBoundingClientRect();lx=r.left;ly=r.top;hud.setPointerCapture&&hud.setPointerCapture(e.pointerId)}
+ function move(e){if(!dragging)return;var dx=e.clientX-x0,dy=e.clientY-y0;if(Math.abs(dx)+Math.abs(dy)>5)moved=true;
+  if(!moved)return;var r=hud.getBoundingClientRect();
+  var nx=Math.max(2,Math.min(window.innerWidth-r.width-2,lx+dx)),ny=Math.max(2,Math.min(window.innerHeight-r.height-2,ly+dy));
+  hud.style.left=nx+'px';hud.style.top=ny+'px';hud.style.right='auto';UI.fhPos={x:nx,y:ny}}
+ function end(e){if(!dragging)return;dragging=false;if(moved){UI.fhSuppressClick=true;setTimeout(function(){UI.fhSuppressClick=false},80)}}
+ hud.addEventListener('pointerdown',start);hud.addEventListener('pointermove',move);hud.addEventListener('pointerup',end);hud.addEventListener('pointercancel',function(){dragging=false});
+}
+function focusDetailSheet(){
+ if(!UI.focus)return;
+ var f=UI.focus,down=f.mode==='down',rest=f.restSec+(f.paused?Math.floor((Date.now()-f.restStart)/1000):0);
+ var s=focusSec(),left=down?Math.max(0,f.target-s):s;
+ var h='<h2 id="fd-title">'+(f.paused?'休息中':'专注中')+'</h2>';
+ h+='<div class="note blue" style="margin-bottom:10px;">'+esc(f.label)+(f.key?'':' · 自由专注')+'<br><span class="tiny">'+(down?'⏳ 倒计时 '+f.minutes+' 分钟':'⏱ 正计时')+' · 目标 '+(down?fmtClock(f.target):'不限')+'</span></div>';
+ h+='<div class="fh-detail-clock'+(f.paused?' rest':'')+'" id="fd-clock">'+fmtClock(f.paused?rest:left)+'</div>';
+ h+='<div class="fh-detail-sub" id="fd-sub">'+(f.paused?'☕ 休息中 · 已休息 '+fmtClock(rest)+' · 暂停时间不计入专注':(down?'距离结束 · 到点会响铃提醒':'已用时长 · 做完点结束'))+'</div>';
+ h+='<div class="grid2" style="margin-bottom:8px"><button class="btn" data-act="focus-pause" id="fd-pause">'+(f.paused?'继续专注':'暂停休息')+'</button><button class="btn primary" data-act="focus-finish">结束并记录</button></div>';
+ h+='<div class="tiny muted" style="text-align:center;margin:8px 0 10px;">已专注 '+fmtClock(s)+' · 已休息 '+fmtClock(rest)+' · 悬浮窗可拖动、可缩小，点时间回到这里。</div>';
+ h+='<button class="btn wide" data-act="sheet-close">返回</button>';
+ showSheet(h);
+ UI.fdTick=setInterval(focusDetailTick,250);
+}
+function focusDetailTick(){
+ var el=document.getElementById('fd-clock');if(!el||!UI.focus){if(UI.fdTick)clearInterval(UI.fdTick);UI.fdTick=null;return}
+ focusHUDPaint();
+ var f=UI.focus,s=focusSec(),rest=f.restSec+(f.paused?Math.floor((Date.now()-f.restStart)/1000):0);
+ el.textContent=fmtClock(f.paused?rest:(f.mode==='down'?Math.max(0,f.target-s):s));
+ el.className='fh-detail-clock'+(f.paused?' rest':'');
+ var sub=document.getElementById('fd-sub');if(sub)sub.textContent=f.paused?('☕ 休息中 · 已休息 '+fmtClock(rest)+' · 暂停时间不计入专注'):(f.mode==='down'?'距离结束 · 到点会响铃提醒':'已用时长 · 做完点结束');
+ var pb=document.getElementById('fd-pause');if(pb)pb.textContent=f.paused?'继续专注':'暂停休息';
+ var ti=document.getElementById('fd-title');if(ti)ti.textContent=f.paused?'休息中':'专注中';
 }
 function focusSec(){var f=UI.focus;if(!f)return 0;return f.acc+(f.paused?0:Math.floor((Date.now()-f.pausedAt)/1000))}
 function focusRing(){
@@ -6026,43 +6093,45 @@ function focusRing(){
  if(navigator.vibrate)try{navigator.vibrate([200,120,200])}catch(e){}
 }
 function focusTick(){
- var f=UI.focus,e=document.getElementById('fh-clock');if(!f||!e)return;
+ var f=UI.focus;if(!f)return;
+ focusHUDPaint();
  var s=focusSec();
- if(f.mode==='down'){
-  e.textContent=fmtClock(Math.max(0,f.target-s));
-  if(s>=f.target&&!f.warned){
-   f.warned=true;focusRing();toast('⏰ 时间到！可以结束了');
-   var hud=document.getElementById('focushud');if(hud)hud.classList.add('timeup');
-   var tip=document.getElementById('fh-tip');if(tip){tip.textContent='⏰ 时间到 · 想继续也行，结束时会问是否完成';tip.style.color='var(--amber)'}
-   var b=document.querySelector('#focushud [data-act="focus-finish"]');if(b){b.textContent='⏰ 时间到 · 去记录';b.classList.add('primary')}
-  }
- }else e.textContent=fmtClock(s);
+ if(f.mode==='down'&&s>=f.target&&!f.warned){
+  f.warned=true;focusRing();toast('⏰ 时间到！可以结束了');
+ }
 }
 function focusPause(){
  var f=UI.focus;if(!f)return;
- if(f.paused){f.paused=false;f.pausedAt=Date.now()}
- else{f.acc+=Math.floor((Date.now()-f.pausedAt)/1000);f.paused=true;f.pausedAt=Date.now()}
- var b=document.querySelector('#focushud [data-act="focus-pause"]');if(b)b.textContent=f.paused?'继续':'暂停';
- var tip=document.getElementById('fh-tip');if(tip&&!(f.warned&&f.mode==='down'))tip.textContent=f.paused?'已暂停 · 暂停时间不计入':(f.mode==='down'?'距离结束 · 到点会响铃提醒':'已用时长 · 做完点结束');
- focusTick();
+ if(f.paused){
+  /* 结束休息 → 继续专注：休息时长入账，重新起专注表 */
+  f.restSec+=Math.floor((Date.now()-f.restStart)/1000);f.restStart=0;
+  f.paused=false;f.pausedAt=Date.now();toast('继续专注');
+ }else{
+  /* 暂停 = 休息：专注表结算，另起一段正计时休息，休息不计入专注 */
+  f.acc+=Math.floor((Date.now()-f.pausedAt)/1000);
+  f.paused=true;f.restStart=Date.now();toast('☕ 休息中 · 这段不计入专注');
+ }
+ focusHUDPaint();
+ if(document.getElementById('fd-clock'))focusDetailTick();
 }
 function focusFinish(){
  var f=UI.focus;if(!f)return;
  if(!f.paused)f.acc+=Math.floor((Date.now()-f.pausedAt)/1000);
  var s=Math.max(60,f.acc);if(f.tick)clearInterval(f.tick);
+ if(UI.fdTick){clearInterval(UI.fdTick);UI.fdTick=null}
  var over=f.mode==='down'&&s>=f.target,hit=f.mode==='down'&&!over;
- UI.focusPending={sec:s,key:f.key,label:f.label,module:f.module,mode:f.mode,minutes:f.minutes,target:f.target,over:over};
+ UI.focusPending={sec:s,key:f.key,label:f.label,module:f.module,mode:f.mode,minutes:f.minutes,target:f.target,over:over,restSec:f.restSec+(f.paused?Math.floor((Date.now()-f.restStart)/1000):0)};
  var hud=document.getElementById('focushud');if(hud)hud.remove();UI.focus=null;
  var fb=over?'<div class="note" style="background:var(--amberbg);color:var(--amber);margin-bottom:10px;">⏰ 目标 '+fmtClock(f.target)+' 已到，实际专注 '+fmtClock(s)+'（超出 '+(f.warned?'已响铃提醒':'')+'）。</div>'
   :(hit?'<div class="note teal" style="margin-bottom:10px;">提前完成目标 '+fmtClock(f.target)+'，实际专注 '+fmtClock(s)+'。</div>':'');
- showSheet('<h2>专注结束</h2>'+fb+'<div class="note" style="margin-bottom:12px;">本次专注 <b>'+fmtClock(s)+'</b>'+(f.mode==='down'?' · ⏳ 倒计时 '+f.minutes+' 分钟':' · ⏱ 正计时')+(f.key?' · '+esc(f.label):'')+'。这件事做完了吗？只有选「完成了」才会给关联任务打勾。</div><button class="btn primary wide" data-act="focus-commit" data-v="1" style="margin-bottom:8px">完成了，记耗时并打勾</button><button class="btn wide" data-act="focus-commit" data-v="0">没完成，只记耗时</button><button class="btn wide" data-act="sheet-close" style="margin-top:8px">先不记</button>');
+ showSheet('<h2>专注结束</h2>'+fb+'<div class="note" style="margin-bottom:12px;">本次专注 <b>'+fmtClock(s)+'</b>'+(f.mode==='down'?' · ⏳ 倒计时 '+f.minutes+' 分钟':' · ⏱ 正计时')+(f.key?' · '+esc(f.label):'')+'。'+((UI.focusPending.restSec||0)>0?'其中休息 '+fmtClock(UI.focusPending.restSec)+'（不计入）。':'')+'这件事做完了吗？只有选「完成了」才会给关联任务打勾。</div><button class="btn primary wide" data-act="focus-commit" data-v="1" style="margin-bottom:8px">完成了，记耗时并打勾</button><button class="btn wide" data-act="focus-commit" data-v="0">没完成，只记耗时</button><button class="btn wide" data-act="sheet-close" style="margin-top:8px">先不记</button>');
 }
 function focusCommit(v){
  var p=UI.focusPending;if(!p)return;
  var done=v==='1',d=today(),dp=ST.dayPlan[d]=ST.dayPlan[d]||{},actual=dp.actual=dp.actual||{};
  var k=p.key||('focus-'+uid());
  actual[k]=(num(actual[k])||0)+Math.round(p.sec/60);
- ST.focusLog.push({id:uid(),date:d,sec:p.sec,key:p.key,label:p.label,module:p.module,mode:p.mode,minutes:p.minutes,target:p.target,over:!!p.over,done:done,createdAt:Date.now()});
+ ST.focusLog.push({id:uid(),date:d,sec:p.sec,key:p.key,label:p.label,module:p.module,mode:p.mode,minutes:p.minutes,target:p.target,over:!!p.over,restSec:p.restSec||0,done:done,createdAt:Date.now()});
  if(done&&p.key&&/^t/.test(p.key))toggleDone(d,p.key);
  UI.focusPending=null;hideSheet();renderWork();toast('已记 '+fmtClock(p.sec)+(done&&p.key?'，任务已打勾':''));
 }
@@ -6325,6 +6394,12 @@ document.addEventListener('click',function(e){
  }
  else if(a==='focus-go'){focusGo();return}
  else if(a==='focus-pause'){focusPause();return}
+ else if(a==='focus-detail'){if(UI.fhSuppressClick)return;focusDetailSheet();return}
+ else if(a==='fh-fold'){
+  UI.fhMini=!UI.fhMini;var hud=document.getElementById('focushud');
+  if(hud){hud.classList.toggle('mini',!!UI.fhMini);var fb=hud.querySelector('.fh-fold');if(fb)fb.textContent=UI.fhMini?'▢':'—'}
+  return;
+ }
  else if(a==='focus-finish'){focusFinish();return}
  else if(a==='focus-commit'){focusCommit(v);return}
  else if(a==='focus-stats'){focusStatsSheet();return}
@@ -6910,7 +6985,7 @@ else if(a==='backup-share'){var sf=UI.backupFile;if(!sf)return;var fl=new File([
 else if(a==='backup-import'){document.getElementById('import-file').click()}
 else if(a==='import'){document.getElementById('import-file').click()}
  else if(a==='clear-all'){confirmBox('清空所有数据？建议先导出备份，此操作不可撤销。',function(){ST=blankData();ST.papers=[seedPaper()];save();hideSheet();go('work')})}
- else if(a==='sheet-close'){hideSheet();if(UI.tab==='work')renderWork()}
+ else if(a==='sheet-close'){if(UI.fdTick){clearInterval(UI.fdTick);UI.fdTick=null}hideSheet();if(UI.tab==='work')renderWork()}
  else if(a==='confirm-yes'){var cb=document.getElementById('sheet')._cb;hideSheet();if(cb)cb()}
 });
 document.addEventListener('input',function(e){
