@@ -1008,11 +1008,13 @@ function bestReasonHint(it){
 }
 /* ---- 6. 设置 / 提示词面板 ---- */
 function detectTextLayer(doc,pg){
- if(!doc)return Promise.resolve(null);
- return extractPageLines(doc,Math.min(pg||1,doc.numPages)).then(function(info){
-  var n=info&&info.rows?info.rows.filter(function(r){return r.text&&r.text.replace(/\s/g,'').length>=4}).length:0;
-  return {count:n,has:n>=5};
- }).catch(function(){return null});
+ if(!doc||typeof doc.getPage!=='function')return Promise.resolve(null);
+ try{
+  return extractPageLines(doc,Math.min(pg||1,doc.numPages||1)).then(function(info){
+   var n=info&&info.rows?info.rows.filter(function(r){return r.text&&r.text.replace(/\s/g,'').length>=4}).length:0;
+   return {count:n,has:n>=5};
+  }).catch(function(){return null});
+ }catch(e){return Promise.resolve(null)}
 }
 function openAutoCropSheet(){
  var qn=S.qDoc?S.qDoc.numPages:0,an=S.aDoc?S.aDoc.numPages:0;
