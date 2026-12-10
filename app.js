@@ -2015,6 +2015,31 @@ function moveOverdueTo(id,to){
  var x=(ST.tasks||[]).find(function(y){return y.id===id});if(!x||!x.date||x.date>=to)return false;
  x.rollFrom=x.rollFrom||x.date;x.rolled=(x.rolled||0)+1;x.date=to;return true;
 }
+/* v160：被从原定日期挪到别处（旧自动顺延 / 手动改到今天）且未完成的任务。
+   rollFrom 保留的是最初原定日（多次挪动只记第一次），已打卡的不列入，避免打卡记录对不上。 */
+function rolledTasks(){
+ return (ST.tasks||[]).filter(function(x){
+  return x.rollFrom&&x.rollFrom<x.date&&!isDone(x.date,'t'+x.id);
+ }).sort(function(a,b){return a.rollFrom<b.rollFrom?-1:a.rollFrom>b.rollFrom?1:0});
+}
+function restoreRolled(id,all){
+ var list=all?rolledTasks():rolledTasks().filter(function(x){return x.id===id}),n=0;
+ list.forEach(function(x){x.date=x.rollFrom;delete x.rollFrom;delete x.rolled;n++});
+ if(n){save();renderWork();toast('已还原 '+n+' 项到原定日期')}
+ return n;
+}
+function rolledSheet(){
+ var list=rolledTasks();
+ if(!list.length){toast('没有被挪动过的任务');return}
+ var h='<h2>还原被挪动的任务 · '+list.length+' 项</h2><div class="note amber" style="margin-bottom:10px">这些任务原本定在别的日子，后来被挪到了现在。<b>还原会把日期改回原定日</b>，之后不再自动挪动。已打卡的不在此列。</div>';
+ list.forEach(function(x){
+  h+='<div class="row" style="gap:6px;padding:6px 0;border-top:.5px solid #EFEFE9;align-items:flex-start;">'+
+   '<span class="grow tiny">'+esc(cleanTaskText(taskText(x)))+(x.source?' · '+esc(x.source):'')+'<br><span class="muted">原定 '+cnDate(x.rollFrom)+' → 现在 '+cnDate(x.date)+'</span></span>'+
+   '<button class="toggle" data-act="rolled-restore" data-id="'+esc(x.id)+'" style="flex:none;">还原</button></div>';
+ });
+ h+='<button class="btn wide" data-act="rolled-restore-all" style="margin-top:12px">全部还原到原定日（'+list.length+' 项）</button>';
+ showSheet(h);
+}
 function weekCard(){
  var t=today(),ws=addDays(t,-((weekday(t)+6)%7)),days=[],total=0,done=0;
  for(var i=0;i<7;i++){
@@ -2863,7 +2888,13 @@ function buildPlan(d){
     var b=free[i],slot=slotOf(b.start),ok=!onlyPref||(prefs[slot]||[]).indexOf(task.type)>=0;
     if(ok&&b.used+task.est<=b.end){assigned.push({task:task,block:i,start:b.used,end:b.used+task.est});b.used+=task.est;placed=true}
    });
-   if(!placed&&!onlyPref)overflow.push(task);
+   if(!placed&&!onlyPref){
+    /* v160：记录排不下原因，供明细里说明，便于用户判断是固定时段冲突还是空档不够 */
+    var ts2=task.timeStart!=null?task.timeStart:(task.custom&&task.custom.start!=null?task.custom.start:null);
+    var inFixed=ts2!=null&&fixed.some(function(f){return fixedBusyAt(f,ts2)});
+    task.overflowWhy=inFixed?'指定时间被固定时段占用':'当天可用空档不足';
+    overflow.push(task);
+   }
   });
  }
  place(tasks.slice().sort(taskOrder),true);
@@ -3538,6 +3569,12 @@ function renderWorkInner(){
     '<span>有 <b>'+ovd.length+'</b> 项逾期未完成（原定 '+odTxt+'），仍留在原定日期不会自动推移</span>'+
     '<button class="toggle" data-act="overdue-sheet" style="flex:none;">查看处理</button></div>';
   }
+  var rld=rolledTasks();
+  if(rld.length){
+   parts.arrange+='<div class="note" style="margin-bottom:8px;display:flex;justify-content:space-between;gap:8px;align-items:center;">'+
+    '<span>有 <b>'+rld.length+'</b> 项是从别的日子挪过来的（之前自动顺延或手动改的），可还原回原定日</span>'+
+    '<button class="toggle" data-act="rolled-sheet" style="flex:none;">查看还原</button></div>';
+  }
  }
  var t2=t,pd2=planData(t),fixed2=currentFixed(t),fdone=fixedDoneMap(t);
  var rows=[];
@@ -3627,7 +3664,7 @@ function renderWorkInner(){
    plan.overflow.forEach(function(x){
     var mins=num(x.dispEst)!=null?num(x.dispEst):num(x.est)||0;
     parts.arrange+='<div class="row" style="padding:4px 0;border-top:.5px solid #EFEFE9;align-items:flex-start;">'+
-     '<span class="grow tiny">'+esc(x.label)+(x.source?' · '+esc(x.source):'')+'</span>'+
+     '<span class="grow tiny">'+esc(x.label)+(x.source?' · '+esc(x.source):'')+(x.overflowWhy?'<br><span class="muted">'+esc(x.overflowWhy)+'</span>':'')+'</span>'+
      '<span class="tiny muted" style="flex:none;">'+(mins?fmtSpan(mins):'')+'</span></div>';
    });
    parts.arrange+='<div class="tiny muted" style="margin-top:6px;">这些任务还在「今日任务」里，可以手动调整时间或改到别的日子；没排进时间轴不代表被删掉。</div></div>';
@@ -6344,6 +6381,15 @@ document.addEventListener('click',function(e){
  if(!guardViewEdit(a))return;
  if(a==='overflow-toggle'){UI.overflowOpen=!UI.overflowOpen;renderWork();return}
  if(a==='overdue-sheet'){overdueSheet();return}
+ if(a==='rolled-sheet'){rolledSheet();return}
+ else if(a==='rolled-restore'){
+  if(restoreRolled(el.getAttribute('data-id'))){hideSheet();rolledSheet()}
+  return;
+ }
+ else if(a==='rolled-restore-all'){
+  confirmBox('把列出的任务全部还原到原定日期？已打卡的不受影响。',function(){restoreRolled(null,true);hideSheet()});
+  return;
+ }
  else if(a==='overdue-viewday'){viewSet(v);hideSheet();renderWork();return}
  else if(a==='overdue-goday'){
   if(moveOverdueTo(el.getAttribute('data-id'),today())){save();overdueSheet();renderWork();toast('已改到今天')}
