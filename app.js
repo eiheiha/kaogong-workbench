@@ -2902,6 +2902,25 @@ function buildPlan(d){
  assigned.sort(function(a,b){return a.start-b.start});
  return {free:free,assigned:assigned,overflow:overflow};
 }
+/* v161：给「排不下」展开明细算这天的空档账，区分「排满」还是「空档被切碎」。纯计算不改动任何数据。 */
+function planCapacity(plan){
+ var free=(plan&&plan.free)||[],of=(plan&&plan.overflow)||[];
+ var freeMin=0,usedMin=0,maxRemain=0;
+ free.forEach(function(b){
+  var u=b.used!=null?b.used:b.start;
+  freeMin+=Math.max(0,b.end-b.start);
+  usedMin+=Math.max(0,u-b.start);
+  var r=b.end-u;if(r>maxRemain)maxRemain=r;
+ });
+ var minNeed=null;
+ of.forEach(function(x){var e=num(x.dispEst)!=null?num(x.dispEst):num(x.est);if(e!=null&&e>0&&(minNeed==null||e<minNeed))minNeed=e});
+ var why='';
+ if(minNeed!=null){
+  if(freeMin-usedMin<minNeed)why='今天可用时间基本排满，剩余不到 '+minNeed+' 分钟';
+  else if(maxRemain<minNeed)why='空档被固定时段切成小段，最大的一段也只剩 '+maxRemain+' 分钟';
+ }
+ return {freeMin:freeMin,usedMin:usedMin,remainMin:Math.max(0,freeMin-usedMin),maxRemain:maxRemain,minNeed:minNeed,why:why};
+}
 /* ===== 阶段③ 背诵时段规划：选周几+时段，用实测典型耗时算这段能背几项，命中当天写入今日安排时间轴 ===== */
 function recitePlanMins(kind){var s=timingStats(kind);return Math.max(1,Math.ceil(s.typical/60))}
 function recitePlanCapacity(pl){
@@ -3660,6 +3679,11 @@ function renderWorkInner(){
     '<span>还有 <b>'+plan.overflow.length+'</b> 项今天排不下（'+od+'），没有自动顺延</span>'+
     '<button class="toggle" data-act="overflow-toggle" style="flex:none;">'+(open?'收起':'展开看是哪些')+'</button></div>';
   if(open){
+   var cap=planCapacity(plan);
+   parts.arrange+='<div class="tiny muted" style="margin:8px 0 6px;padding:6px 8px;background:#F7F7F2;border-radius:8px;">'+
+    '今日可用空档 <b>'+fmtSpan(cap.freeMin)+'</b> · 已排 <b>'+fmtSpan(cap.usedMin)+'</b> · 剩余 <b>'+fmtSpan(cap.remainMin)+'</b>，其中最大一段空档 <b>'+fmtSpan(cap.maxRemain)+'</b>'+
+    (cap.minNeed!=null?'。排不下的任务最短需要 '+fmtSpan(cap.minNeed):'')+
+    (cap.why?'<br><span style="color:#A66;">'+esc(cap.why)+'</span>':'')+'</div>';
    parts.arrange+='<div style="margin-top:8px;">';
    plan.overflow.forEach(function(x){
     var mins=num(x.dispEst)!=null?num(x.dispEst):num(x.est)||0;
