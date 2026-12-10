@@ -1985,13 +1985,35 @@ function syncRefDone(k,on){
  return msg;
 }
 function rolloverTasks(){
- var t=today(),changed=false;
- (ST.tasks||[]).forEach(function(x){
-  if(!x.date||x.date>=t)return;
-  if(isDone(x.date,'t'+x.id))return;
-  x.rollFrom=x.rollFrom||x.date;x.rolled=(x.rolled||0)+1;x.date=t;changed=true;
+ /* v158：不再自动把过期任务推到今天。AI 计划定在哪天就留在哪天，
+    逾期项只在今日安排顶部提示，由用户自己决定回看那天或改到今天。 */
+ return 0;
+}
+/* 逾期未完成的任务（AI 计划 / 普通清单），按原定日期升序。只统计，不改数据。 */
+function overdueTasks(){
+ var t=today();
+ return (ST.tasks||[]).filter(function(x){
+  return x.date&&x.date<t&&!isDone(x.date,'t'+x.id);
+ }).sort(function(a,b){return a.date<b.date?-1:a.date>b.date?1:0});
+}
+function overdueSheet(){
+ var list=overdueTasks(),t=today();
+ if(!list.length){toast('没有逾期任务');return}
+ var h='<h2>逾期未完成 · '+list.length+' 项</h2><div class="note amber" style="margin-bottom:10px">这些任务仍留在原定日期，<b>不会自动推移</b>。你可以在这里逐条改到今天，或回到那天补打卡。打卡记录按原日期保存。</div>';
+ var lastDate='';
+ list.forEach(function(x){
+  if(x.date!==lastDate){lastDate=x.date;h+='<div class="tiny muted" style="margin:10px 0 4px;">原定 '+cnDate(x.date)+'</div>'}
+  h+='<div class="row" style="gap:6px;padding:6px 0;border-top:.5px solid #EFEFE9;align-items:center;">'+
+   '<span class="grow tiny">'+esc(cleanTaskText(taskText(x)))+(x.source?' · '+esc(x.source):'')+'</span>'+
+   '<button class="toggle" data-act="overdue-goday" data-id="'+esc(x.id)+'">改到今天</button>'+
+   '<button class="toggle" data-act="overdue-viewday" data-v="'+esc(x.date)+'">回看那天</button></div>';
  });
- if(changed)save();return changed;
+ h+='<button class="btn wide" data-act="overdue-all" style="margin-top:12px">全部改到今天（'+list.length+' 项）</button>';
+ showSheet(h);
+}
+function moveOverdueTo(id,to){
+ var x=(ST.tasks||[]).find(function(y){return y.id===id});if(!x||!x.date||x.date>=to)return false;
+ x.rollFrom=x.rollFrom||x.date;x.rolled=(x.rolled||0)+1;x.date=to;return true;
 }
 function weekCard(){
  var t=today(),ws=addDays(t,-((weekday(t)+6)%7)),days=[],total=0,done=0;
@@ -2000,14 +2022,14 @@ function weekCard(){
   list.forEach(function(x){dn+=doneScore(d,'t'+x.id)});
   total+=list.length;done+=dn;days.push({date:d,n:list.length,done:dn,pct:list.length?Math.round(dn/list.length*100):0,today:d===t});
  }
- var pending=ST.tasks.filter(function(x){return x.date<t&&!isDone(x.date,'t'+x.id)}).length;
+ var pending=overdueTasks().length;
  var h='<div class="card"><div class="head" style="margin-bottom:8px"><h2>本周打卡</h2><span class="small muted">完成 '+(+done.toFixed(1))+' / '+total+' · '+(total?Math.round(done/total*100):0)+'%</span></div>';
  h+='<div class="tiny muted" style="margin-bottom:8px">只统计清单和计划任务；闪卡、习惯这类每天自动刷新的不计入历史。</div>';
  days.forEach(function(x){
   var dt=new Date(x.date+'T00:00:00'),wd=['日','一','二','三','四','五','六'][dt.getDay()];
   h+='<div class="row" style="padding:4px 0"><span class="pill '+(x.today?'teal':'gray')+'" style="width:52px;text-align:center">周'+wd+'</span><span class="grow tiny muted">'+cnDate(x.date)+' · '+x.n+' 项</span><span class="tiny">'+(+x.done.toFixed(1))+'/'+x.n+'</span><span class="tiny" style="width:34px;text-align:right">'+x.pct+'%</span></div>';
  });
- if(pending)h+='<div class="note amber" style="margin-top:8px">有 '+pending+' 项过期未完成，已自动顺延到今天</div>';
+ if(pending)h+='<div class="note amber" style="margin-top:8px">有 '+pending+' 项逾期未完成（仍留在原定日期）。<button class="toggle" data-act="overdue-sheet">查看处理</button></div>';
  h+='<button class="btn wide" data-act="week-roll" style="margin-top:8px">把本周未完成批量顺延到今天</button></div>';
  return h;
 }
@@ -2775,7 +2797,15 @@ function collectTasks(d){
  ST.tasks.filter(function(x){return x.date===t&&!x.noSchedule&&!(x.ref&&x.ref.type==='review')}).forEach(function(x){
   push('t'+x.id,cleanTaskText(taskText(x)),x.est||15,x.source||'临时清单');
   var added=tasks[tasks.length-1];
-  if(added&&added.key==='t'+x.id&&x.timeStart!=null)added.timeStart=x.timeStart;
+  if(added&&added.key==='t'+x.id){
+   if(x.timeStart!=null)added.timeStart=x.timeStart;
+   /* v158：同讲次「先预习后网课」兜底——没给具体时间时按 phase 排序，别让 learn 抢到 preview 前面 */
+   if(x.ref&&x.ref.type==='course'){
+    added.phase=normalizePhase(x.ref.phase)||'learn';
+    added.lesson=num(x.ref.lesson)||0;
+    added.courseId=x.ref.id;
+   }
+  }
  });
  /* v139：资料库 / 网课不再自动塞进今日任务；除「安排的背诵」外，今日安排只来自 AI 制定的备考计划 */
  (pd.custom||[]).forEach(function(c){if(pd.removed[c.key])return;tasks.push({key:c.key,label:c.label,est:c.est,dispEst:c.dispEst,type:c.type||'focus',source:'今日安排',custom:c})});
@@ -2812,6 +2842,16 @@ function buildPlan(d){
   if(cs+task.est>cb.end)return;                   /* 这段塞不下就交给后面的通用排程兜底 */
   assigned.push({task:task,block:ci,start:cs,end:cs+task.est});cb.used=Math.max(cb.used,cs+task.est)
  });
+ /* v158：同课程同讲次按「预习 preview → 网课 learn → 复盘 review」排序，
+    避免没给具体时间的任务按 est 乱排、出现先网课后预习。不同课程/讲次仍按 est 降序（大块先占槽）。 */
+ function taskOrder(a,b){
+  var ak=a.courseId+':'+a.lesson,bk=b.courseId+':'+b.lesson;
+  if(a.phase&&b.phase&&ak===bk){
+   var pr={preview:0,learn:1,review:2};
+   if(pr[a.phase]!==pr[b.phase])return pr[a.phase]-pr[b.phase];
+  }
+  return b.est-a.est;
+ }
  function place(list,onlyPref){
   list.forEach(function(task){
    if(assigned.some(function(a){return a.task.key===task.key}))return;
@@ -2826,8 +2866,8 @@ function buildPlan(d){
    if(!placed&&!onlyPref)overflow.push(task);
   });
  }
- place(tasks.slice().sort(function(a,b){return b.est-a.est}),true);
- place(tasks.slice().sort(function(a,b){return b.est-a.est}),false);
+ place(tasks.slice().sort(taskOrder),true);
+ place(tasks.slice().sort(taskOrder),false);
  assigned.sort(function(a,b){return a.start-b.start});
  return {free:free,assigned:assigned,overflow:overflow};
 }
@@ -3489,6 +3529,16 @@ function renderWorkInner(){
  parts.arrange='<div class="card"><div class="head" style="margin-bottom:8px;"><h2>'+(ro?'那天安排':'今日安排')+'</h2><div>'+(ro?'<span class="pill amber">只可打卡</span>':'<button class="toggle" data-act="ai-import-sheet">导入 AI</button> · <button class="toggle" data-act="schedule-sheet">固定时间</button> · <button class="toggle" data-act="reroll-plan">重排</button>')+'</div></div>';
  parts.arrange+=viewDateNavHTML();
  parts.arrange+='<div class="tiny muted" style="margin:-2px 0 8px;">'+(ro?'正在回看 '+cnDate(t)+' 的计划：点方框可以给那天补打卡，进度、专注和统计仍按今天；要改计划请先回今天。':'AI 备考计划里的任务和固定时段按时间排在这里；可打卡的学习段点左边方框记录。日历里没有的任务不会自动塞进来，要加就导入计划或手动添加。')+'</div>';
+ if(!ro){
+  var ovd=overdueTasks();
+  if(ovd.length){
+   var ods={};ovd.forEach(function(x){ods[x.date]=(ods[x.date]||0)+1});
+   var odTxt=Object.keys(ods).sort().map(function(d){return cnDate(d)+' '+ods[d]+' 项'}).join('、');
+   parts.arrange+='<div class="note amber" style="margin-bottom:8px;display:flex;justify-content:space-between;gap:8px;align-items:center;">'+
+    '<span>有 <b>'+ovd.length+'</b> 项逾期未完成（原定 '+odTxt+'），仍留在原定日期不会自动推移</span>'+
+    '<button class="toggle" data-act="overdue-sheet" style="flex:none;">查看处理</button></div>';
+  }
+ }
  var t2=t,pd2=planData(t),fixed2=currentFixed(t),fdone=fixedDoneMap(t);
  var rows=[];
  /* 背诵时段块 est=0，排程落点会被 10 分钟粒度钳制成 start=end（显示 07:40–07:40）；
@@ -3567,7 +3617,22 @@ function renderWorkInner(){
  if(plan.overflow.length){
   var oc={};plan.overflow.forEach(function(x){var s=x.source||'其它';oc[s]=(oc[s]||0)+1});
   var od=Object.keys(oc).map(function(k){return k+' '+oc[k]}).join('、');
-  parts.arrange+='<div class="note" style="margin-top:8px;">还有 '+plan.overflow.length+' 项排不下，已顺延到明天（'+od+'）<br><span class="tiny muted">闪卡 / 知识点由背诵时段决定今天背几项，剩下的留在待背池、明天接着来，不会再堆成「到期雪球」。</span></div>';
+  var open=!!UI.overflowOpen;
+  parts.arrange+='<div class="note" style="margin-top:8px;">'+
+   '<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;">'+
+    '<span>还有 <b>'+plan.overflow.length+'</b> 项今天排不下（'+od+'），没有自动顺延</span>'+
+    '<button class="toggle" data-act="overflow-toggle" style="flex:none;">'+(open?'收起':'展开看是哪些')+'</button></div>';
+  if(open){
+   parts.arrange+='<div style="margin-top:8px;">';
+   plan.overflow.forEach(function(x){
+    var mins=num(x.dispEst)!=null?num(x.dispEst):num(x.est)||0;
+    parts.arrange+='<div class="row" style="padding:4px 0;border-top:.5px solid #EFEFE9;align-items:flex-start;">'+
+     '<span class="grow tiny">'+esc(x.label)+(x.source?' · '+esc(x.source):'')+'</span>'+
+     '<span class="tiny muted" style="flex:none;">'+(mins?fmtSpan(mins):'')+'</span></div>';
+   });
+   parts.arrange+='<div class="tiny muted" style="margin-top:6px;">这些任务还在「今日任务」里，可以手动调整时间或改到别的日子；没排进时间轴不代表被删掉。</div></div>';
+  }
+  parts.arrange+='</div>';
  }
  var planMin=plan.assigned.reduce(function(a,b){return a+b.task.est},0),actMin=0,actN=0;
  plan.assigned.forEach(function(a){if(pd2.actual&&pd2.actual[a.task.key]!=null){actMin+=pd2.actual[a.task.key];actN++}});
@@ -6277,6 +6342,17 @@ document.addEventListener('click',function(e){
  var el=e.target.closest('[data-act]');if(!el)return;
  var a=el.getAttribute('data-act'),id=el.getAttribute('data-id'),v=el.getAttribute('data-v');
  if(!guardViewEdit(a))return;
+ if(a==='overflow-toggle'){UI.overflowOpen=!UI.overflowOpen;renderWork();return}
+ if(a==='overdue-sheet'){overdueSheet();return}
+ else if(a==='overdue-viewday'){viewSet(v);hideSheet();renderWork();return}
+ else if(a==='overdue-goday'){
+  if(moveOverdueTo(el.getAttribute('data-id'),today())){save();overdueSheet();renderWork();toast('已改到今天')}
+  return;
+ }
+ else if(a==='overdue-all'){
+  var t=today(),n=0;overdueTasks().forEach(function(x){if(moveOverdueTo(x.id,t))n++});
+  save();hideSheet();renderWork();toast('已把 '+n+' 项改到今天');return;
+ }
  if(a==='view-shift'){viewShift(parseInt(v,10)||0);renderWork();return}
  else if(a==='view-today'){viewSet(today());hideSheet();renderWork();return}
  else if(a==='view-cal'){viewCalSheet();return}

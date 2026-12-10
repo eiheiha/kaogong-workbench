@@ -656,13 +656,13 @@ if(window.pdfjsLib)pdfjsLib.GlobalWorkerOptions.workerSrc='vendor/pdf.worker.min
 var S={qDoc:null,aDoc:null,qPage:1,aPage:1,qBoxes:{},aBoxes:{},items:[],qCanvas:null,aCanvas:null,qCrops:{},aCrops:{},quality:2,append:null,activeItem:0,lastSourceName:'',renderTimer:null,sources:[],notes:[],papers:[],materials:[],practiceLogs:[],noteOpen:{},noteEdit:{},defaultSubModule:'',stemMode:false,stemBoxes:{},stemCrops:{},stemImg:'',stemLabel:'',reasonHints:[],autoLog:'',pageInfo:{q:{},a:{}},printPages:{q:{},a:{}}};
 /* ===== v143 自动裁题 ===== */
 var AUTO_KEY='kg-tool-auto-settings';
-var AUTO_DEF={engine:'text',localUrl:'http://127.0.0.1:8099',apiUrl:'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions',apiKey:'',apiModel:'qwen3-vl-flash',ocrLang:'chi_sim',pageFrom:'',pageTo:'',aFrom:'',aTo:'',boxWidth:'page'};
+var AUTO_DEF={engine:'auto',localUrl:'http://127.0.0.1:8099',apiUrl:'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions',apiKey:'',apiModel:'qwen3-vl-flash',ocrLang:'chi_sim',pageFrom:'',pageTo:'',aFrom:'',aTo:'',boxWidth:'page'};
 var AUTO=Object.assign({},AUTO_DEF);
 try{var _a=JSON.parse(localStorage.getItem(AUTO_KEY)||'null');if(_a)AUTO=Object.assign({},AUTO_DEF,_a)}catch(err){}
 function saveAuto(){try{localStorage.setItem(AUTO_KEY,JSON.stringify(AUTO))}catch(err){}renderEngineBadge()}
 function renderEngineBadge(){
  var el=$('engineBadge');if(!el)return;
- var n={text:'文字层识别（零依赖）',local:'本地 RapidOCR（扫描件主力）',tesseract:'备用 OCR（tesseract.js）',api:'云端视觉 API'}[AUTO.engine]||'文字层识别';
+ var n={auto:'自动分流（有文字层→文字层，扫描件→RapidOCR）',text:'文字层识别（零依赖）',local:'本地 RapidOCR（扫描件主力）',tesseract:'备用 OCR（tesseract.js）',api:'云端视觉 API'}[AUTO.engine]||'自动分流';
  var keyOk=AUTO.apiKey?'已填 Key':'未填 Key';
  var hint=AUTO.engine==='api'?(' · '+keyOk):(AUTO.engine==='local'?(' · '+(AUTO.localUrl||AUTO_DEF.localUrl)):(AUTO.engine==='tesseract'?' · 慢，仅备用':''));
  el.textContent='当前：'+n+hint+' · 历史错因 '+S.reasonHints.length+' 条';
@@ -747,20 +747,56 @@ function isNoiseLine(t){
  t=String(t||'').trim();
  return !t||/^(超格学员专用|参考答案|答案与解析|答案详解|目\s*录|注意事项)/.test(t)||/^\d{1,3}\s*\/\s*\d{1,3}$/.test(t);
 }
+/* 视觉内容底：OCR 只认文字，图形选项/图片不进文字行。按渲染画布找最后一条“有宽度”的非空行，避开页脚小页码。 */
+function visualContentBottom(c,W,H){
+ if(!c||!c.getContext)return 0;
+ /* 只读 45%–98% 这条带的像素，避免全量每页拷贝整张高清画布（同步 getImageData 会卡主线程） */
+ var ch=c.height,cw=c.width,yLo=Math.floor(ch*0.45),yHi=Math.floor(ch*0.98),xi=Math.floor(cw*0.04),xa=Math.floor(cw*0.96),step=2;
+ var bandH=yHi-yLo+1,data;
+ try{data=c.getContext('2d').getImageData(xi,yLo,xa-xi,bandH).data}catch(e){return 0}
+ var bw=xa-xi;
+ for(var yy=bandH-1;yy>=0;yy--){
+  var cnt=0,minX=xa,maxX=xi;
+  for(var x=xi;x<xa;x+=step){
+   var i=(yy*bw+(x-xi))*4;
+   if((data[i]+data[i+1]+data[i+2])/3<100){cnt++;if(x<minX)minX=x;if(x>maxX)maxX=x}
+  }
+  if(cnt>=bw*0.004&&(maxX-minX)/bw>=0.05)return (yLo+yy)/ch;
+ }
+ return 0;
+}
+/* 页脚纯数字行：底部 16% 内、居中、短行。扫描件页码常在 88% 左右，旧 92% 阈值会漏掉。 */
+function isFooterRow(r,W,H){
+ if(!r)return false;
+ var t=String(r.text||'').trim();
+ var y0=r.y0!=null?r.y0:r.y,y1=r.y1!=null?r.y1:y0+(r.h||0);
+ return y0>H*0.84&&/^\d{1,3}$/.test(t)&&r.x0>W*0.25&&r.x1<W*0.75&&(y1-y0)<H*0.06;
+}
 /* ---- 3. 由题号行切框：归一化 0-1 ---- */
 function labelsToBoxes(labels,pageInfo,opts){
  opts=opts||{};var out=[],rows=pageInfo.rows,W=pageInfo.W||1,H=pageInfo.H||1;
  var marginX=0.045,marginTop=0.012,marginBot=0.02;
- /* 页脚页码：页面底部 8% 内、居中的纯数字短行，最后一题框底收到它上方，避免把页码框进去 */
+ /* 页脚页码：最后一题框底收到它上方，避免把页码框进去 */
  var footerTop=H;
- (rows||[]).forEach(function(r){
-  var t=String(r.text||'').trim();
-  if(r.y0>H*0.92&&/^\d{1,3}$/.test(t)&&r.x0>W*0.3&&r.x1<W*0.7){footerTop=Math.min(footerTop,r.y0-marginTop*H)}
- });
+ (rows||[]).forEach(function(r){if(isFooterRow(r,W,H))footerTop=Math.min(footerTop,(r.y0!=null?r.y0:r.y)-marginTop*H)});
+ /* 最后一题：框底收到最后一行正文，不再拖到页面底（答案页常见大块空白） */
+ var lastLab=labels[labels.length-1],contentBottom=H*(1-marginBot);
+ if(lastLab){
+  var ly0=lastLab.row.y0!=null?lastLab.row.y0:lastLab.row.y;
+  var ly1=lastLab.row.y1!=null?lastLab.row.y1:ly0+(lastLab.row.h||0);
+  contentBottom=ly1;
+  (rows||[]).forEach(function(r){
+   if(isFooterRow(r,W,H)||isNoiseLine(r.text))return;
+   var ry0=r.y0!=null?r.y0:r.y,ry1=r.y1!=null?r.y1:ry0+(r.h||0);
+   if(ry0>=ly0-2)contentBottom=Math.max(contentBottom,ry1);
+  });
+  contentBottom=Math.min(contentBottom+marginTop*H,footerTop,H*(1-marginBot));
+  if(pageInfo.visualBottom)contentBottom=Math.min(Math.max(contentBottom,pageInfo.visualBottom*H),footerTop,H*(1-marginBot));
+ }
  labels.forEach(function(lb,i){
   var y1=lb.row.y0-marginTop*H;
   var next=labels[i+1];
-  var y0=next?(next.row.y0-marginTop*H):Math.min(H*(1-marginBot),footerTop);
+  var y0=next?(next.row.y0-marginTop*H):contentBottom;
   var lo=Math.max(0,Math.min(y0,y1)-2),hi=Math.min(H,Math.max(y0,y1)+2);
   if(hi-lo<H*0.025)return;
   var x0,x1;
@@ -780,6 +816,14 @@ function pageLabels(pageInfo,opts){
  rows.forEach(function(r){
   var t=r.text;if(isNoiseLine(t))return;
   var no=parse(t);
+  /* v158：文字版解析页常见「5 答案A」「5答案A」这种题号后无点号的行，严格版 parseQNo 认不出。
+     漏掉这题后它不进 labels，前一题框底会跨到再下一题 → 答案页相邻解析混题。
+     用容错版补漏，但只接受「正好填补连续题号缺口」的行（== lastNo+1，或首题 1~150），
+     避免把行首普通数字（年份/时长/数量）误认成题号。OCR 引擎本就走 loose，不受影响。 */
+  if(no==null&&!opts.loose){
+   var ln=parseQNoLoose(t);
+   if(ln!=null&&(ln===lastNo+1||(lastNo<0&&ln>=1&&ln<=150)))no=ln;
+  }
   if(no!=null){
    if(no===lastNo+1||no===1||lastNo<0){labs.push({no:no,row:r,raw:t.slice(0,50)});lastNo=no}
    else if(no>lastNo&&no-lastNo<=3){labs.push({no:no,row:r,raw:t.slice(0,50)});lastNo=no}
@@ -792,10 +836,47 @@ function pageLabels(pageInfo,opts){
 function detectPrintPage(info){
  var n=0,W=info.W||1,H=info.H||1;
  (info.rows||[]).forEach(function(r){
-  var t=String(r.text||'').trim();
-  if(r.y0>H*0.9&&/^\d{1,3}$/.test(t)&&r.x0>W*0.25&&r.x1<W*0.75)n=parseInt(t,10)||0;
+  if(isFooterRow(r,W,H))n=parseInt(String(r.text||'').trim(),10)||0;
  });
  return n;
+}
+/* 1100px OCR 画布漏掉小页码：在高清画布底部找「居中的小窄黑块」，裁出来放大后走单字识别接口。 */
+function findFooterDigitCrop(c,W,H){
+ /* 只读底部 15% 中间条带，避免每页全画布 getImageData */
+ var y0=Math.floor(H*0.85),y1=Math.floor(H*0.995),xa=Math.floor(W*0.34),xb=Math.floor(W*0.66),bands=[],cur=null;
+ var bw=xb-xa,bh=y1-y0,data;
+ try{data=c.getContext('2d').getImageData(xa,y0,bw,bh).data}catch(e){return null}
+ for(var yy=0;yy<bh;yy++){
+  var cnt=0,minX=W,maxX=0;
+  for(var x=xa;x<xb;x++){
+   var i=(yy*bw+(x-xa))*4;
+   if((data[i]+data[i+1]+data[i+2])/3<160){cnt++;if(x<minX)minX=x;if(x>maxX)maxX=x}
+  }
+  if(cnt>=1&&cnt<=W*0.012&&(maxX-minX)<=W*0.04){
+   if(!cur)cur={y0:y0+yy,y1:y0+yy,x0:minX,x1:maxX};
+   else{cur.y1=y0+yy;cur.x0=Math.min(cur.x0,minX);cur.x1=Math.max(cur.x1,maxX)}
+  }else if(cur){bands.push(cur);cur=null}
+ }
+ if(cur)bands.push(cur);
+ var b=bands.filter(function(v){var hh=v.y1-v.y0,cx=(v.x0+v.x1)/2;return hh>=H*0.003&&hh<=H*0.025&&cx>W*0.43&&cx<W*0.57}).pop();
+ if(!b)return null;
+ var pad=Math.max(4,Math.round((b.y1-b.y0)*0.4));
+ var sx=Math.max(0,b.x0-pad),sy=Math.max(0,b.y0-pad);
+ var sw=Math.min(c.width-sx,b.x1-b.x0+2*pad),sh=Math.min(c.height-sy,b.y1-b.y0+2*pad);
+ var out=document.createElement('canvas');out.width=sw;out.height=sh;
+ out.getContext('2d').drawImage(c,sx,sy,sw,sh,0,0,sw,sh);
+ return out;
+}
+function detectFooterHighRes(w,pg){
+ if(currentEngine(w)!=='local')return Promise.resolve(0);
+ return renderCanvas(w,pg).then(function(c){
+  if(!c)return 0;
+  var crop=findFooterDigitCrop(c,c.width,c.height);if(!crop)return 0;
+  return fetch(localBase()+'/digit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image:crop.toDataURL('image/png'),scale:6})})
+   .then(function(r){return r.json()}).then(function(j){
+    var t=String((j&&j.text)||'').trim();return /^\d{1,3}$/.test(t)?(parseInt(t,10)||0):0;
+   }).catch(function(){return 0});
+ });
 }
 function cachePage(w,pg,info){
  if(!info)return;
@@ -825,7 +906,7 @@ function autoCropText(w){
    var labs=pageLabels(info);
    var bs=labelsToBoxes(labs,info,{boxWidth:AUTO.boxWidth});
    boxes=boxes.concat(bs);
-   updateAutoProg(pg-rng.from+1,total,w+' · 第 '+pg+' 页：'+labs.length+' 题');
+   updateAutoProg(pg-rng.from+1,total,w+' · 第 '+pg+' 页：'+labs.length+' 题',w);
   });
  })(pg)}
  return chain.then(function(){return boxes});
@@ -847,11 +928,20 @@ function autoStatus(stage,pct,msg,opts){
 }
 function hideAutoStatus(){var b=$('autoStatus');if(b){b.style.display='none';b.classList.remove('err')}var p=$('autoProg');if(p)p.style.display='none';AUTO_T0=0}
 var AUTO_CANCEL=false;
-function updateAutoProg(cur,total,msg){
+/* 双通道并发时题目/答案各报进度，这里合并成一条：cur/total 累加，消息并列显示。
+   传 w（q/a）时记入 S._prog；不传 w（如生成题图阶段）则独立显示、不叠加旧记录。 */
+function updateAutoProg(cur,total,msg,w){
  var bar=$('autoProg');if(!bar)return;bar.style.display='block';
- bar.firstElementChild.style.width=(total>0?Math.round(cur/total*100):0)+'%';
- S.autoLog=msg;
- if(total>0)autoStatus(S._autoStage||'识别中',Math.round(cur/total*100),msg,{keep:true});
+ var pct,log;
+ if(w){
+  S._prog=S._prog||{};S._prog[w]={cur:cur,total:total,msg:msg};
+  var c=0,t=0,msgs=[];
+  Object.keys(S._prog).forEach(function(k){c+=S._prog[k].cur;t+=S._prog[k].total;msgs.push(S._prog[k].msg)});
+  pct=t>0?Math.round(c/t*100):0;log=msgs.join(' ｜ ');
+ }else{pct=total>0?Math.round(cur/total*100):0;log=msg}
+ bar.firstElementChild.style.width=pct+'%';
+ S.autoLog=log;
+ if(pct>0)autoStatus(S._autoStage||'识别中',pct,log,{keep:true});
 }
 /* 带超时的 Promise：超过 ms 毫秒没完成就抛错，避免无限等待 */
 function withTimeout(p,ms,label){
@@ -971,12 +1061,12 @@ function autoCropOCR(w){
     return worker.recognize(c).then(function(res){
      var words=(res.data&&res.data.words||[]).map(function(wd){return{str:wd.text,x:wd.bbox.x0,y0:wd.bbox.y0,y1:wd.bbox.y1,h:wd.bbox.y1-wd.bbox.y0}});
      var rows=regroupWords(words);
-     var info={rows:rows.filter(function(r){return r.text}),W:c.width,H:c.height,page:pg};
+     var info={rows:rows.filter(function(r){return r.text}),W:c.width,H:c.height,page:pg,visualBottom:visualContentBottom(c,c.width,c.height)};
      cachePage(w,pg,info);
      if(pg>rng.to)return;
      var labs=pageLabels(info,{loose:true});boxes=boxes.concat(labelsToBoxes(labs,info,{boxWidth:AUTO.boxWidth}));
      doneCnt++;
-     updateAutoProg(doneCnt,rng.to-rng.from+1,w+' · 第 '+pg+' 页：'+labs.length+' 题');
+     updateAutoProg(doneCnt,rng.to-rng.from+1,w+' · 第 '+pg+' 页：'+labs.length+' 题',w);
     });
    });
   })(pg)}
@@ -985,14 +1075,23 @@ function autoCropOCR(w){
 }
 /* ---- 引擎：本地 RapidOCR（Python 服务，127.0.0.1:8099），输出与 tesseract 同形词组 ---- */
 function localBase(){return String(AUTO.localUrl||AUTO_DEF.localUrl||'http://127.0.0.1:8099').replace(/\/$/,'')}
-function localOcrHealth(url){
+function localOcrHealth(url,opt){
  var u=String(url||localBase()).replace(/\/$/,'');
- return withTimeout(fetch(u+'/health',{cache:'no-store'}).then(function(r){return r.json()}),6000,'连接本地 OCR 服务')
-  .then(function(j){if(!j||!j.ok)throw new Error('服务未就绪');return j})
-  .catch(function(e){
-   var extra=(location.protocol==='https:')?' 当前是 https 在线页面，浏览器禁止访问本机服务；请双击本地 app/pdf-tool.html 打开后再用本地 OCR（线上版仍可用文字层 / AI 提示词 / 云端 API）。':'';
-   throw new Error('连不上本地 OCR 服务（'+u+'）：'+e.message+'。请先双击运行 ocr-service/start_ocr.bat 并保持窗口打开。'+extra+'或点「换引擎」改用其他方式');
-  });
+ opt=opt||{};
+ var tries=opt.tries!=null?opt.tries:20;      /* 服务可能正在后台启动，最多自动等 ~30 秒 */
+ function attempt(n){
+  return fetch(u+'/health',{cache:'no-store'}).then(function(r){return r.json()})
+   .then(function(j){if(j&&j.ok)return j;throw new Error('服务未就绪')})
+   .catch(function(e){
+    if(n<tries&&location.protocol!=='https:'){
+     if(n===1)autoStatus('等待本地 OCR 服务',2,'服务正在后台启动，最多等 30 秒…');
+     return new Promise(function(res){setTimeout(res,1500)}).then(function(){return attempt(n+1)});
+    }
+    var extra=(location.protocol==='https:')?' 当前是 https 在线页面，浏览器禁止访问本机服务；请双击本地 app/pdf-tool.html 打开后再用本地 OCR（线上版仍可用文字层 / AI 提示词 / 云端 API）。':'';
+    throw new Error('连不上本地 OCR 服务（'+u+'）：'+e.message+'。请先双击运行 ocr-service/start_ocr.bat 并保持窗口打开。'+extra+'或点「换引擎」改用其他方式');
+   });
+ }
+ return attempt(1);
 }
 function localOcrPage(c){
  var img=c.toDataURL('image/jpeg',.85);
@@ -1032,12 +1131,35 @@ function autoCropLocal(w){
     return localOcrPage(c).then(function(j){
      var words=(j.items||[]).map(function(wd){return{str:wd.str,x:wd.x,y0:wd.y0,y1:wd.y1,h:wd.h}});
      var rows=regroupWords(words);
-     var info={rows:rows.filter(function(r){return r.text}),W:j.width||c.width,H:j.height||c.height,page:pg};
+     var info={rows:rows.filter(function(r){return r.text}),W:j.width||c.width,H:j.height||c.height,page:pg,visualBottom:visualContentBottom(c,j.width||c.width,j.height||c.height)};
      cachePage(w,pg,info);
-     if(pg>rng.to)return;
-     var labs=pageLabels(info,{loose:true});boxes=boxes.concat(labelsToBoxes(labs,info,{boxWidth:AUTO.boxWidth}));
-     doneCnt++;
-     updateAutoProg(doneCnt,rng.to-rng.from+1,w+' · 第 '+pg+' 页：'+labs.length+' 题（本地 '+j.ms+' ms）');
+     if(pg>rng.to)return;  /* 相邻页仅为续框判定读取，不出框、也不做页脚识别 */
+     var labs=pageLabels(info,{loose:true});
+     /* 首题漏识别补救：1083px OCR 画布可能漏掉页面顶部小字号的第 1 题题号行
+        （如讲义第22页只认到「②和③…」第二行，题号从 2 开始）。题号不从 1 起始属反常，
+        对该页高清重识别一次；高清认出更早题号就改用高清结果。
+        全量时只有个别章节首页触发，不会每页都付高清成本。 */
+     var minNo=labs.length?parseInt(labs[0].no,10):0;
+     /* 仅对「题目 PDF 的本次起始页」补救：讲义每章首页从第 1 题起，首题漏识别会表现为从 2 起。
+        答案页题号天然接续（如从 5 起）、题目跨页续页也不是起始页，都不适用，避免误触发高清重识别。 */
+     var firstQPage=(w==='q'&&pg===rng.from);
+     var retry=(firstQPage&&minNo>1)?renderCanvas(w,pg).then(function(hc){return localOcrPage(hc).then(function(hj){
+       var hrows=regroupWords((hj.items||[]).map(function(wd){return{str:wd.str,x:wd.x,y0:wd.y0,y1:wd.y1,h:wd.h}})).filter(function(r){return r.text});
+       var hinfo={rows:hrows,W:hj.width||hc.width,H:hj.height||hc.height,page:pg,visualBottom:visualContentBottom(hc,hj.width||hc.width,hj.height||hc.height)};
+       var hlabs=pageLabels(hinfo,{loose:true});
+       var hmin=hlabs.length?parseInt(hlabs[0].no,10):0;
+       if(hmin>0&&hmin<minNo){cachePage(w,pg,hinfo);return {info:hinfo,labs:hlabs}}
+       return {info:info,labs:labs};
+     }).catch(function(){return {info:info,labs:labs}})}):Promise.resolve({info:info,labs:labs});
+     return retry.then(function(best){
+       boxes=boxes.concat(labelsToBoxes(best.labs,best.info,{boxWidth:AUTO.boxWidth}));
+       doneCnt++;
+       updateAutoProg(doneCnt,rng.to-rng.from+1,w+' · 第 '+pg+' 页：'+best.labs.length+' 题（本地 '+j.ms+' ms）',w);
+       /* 只有本页真的出了题框、且 OCR 文字行里没读到页码时，才额外渲染高清找小页码；
+          全量时避免每一页（含无题号页）都多渲染一张 1520px 画布。 */
+       if(!best.labs.length||S.printPages[w][pg])return;
+       return detectFooterHighRes(w,pg).then(function(n){if(n)S.printPages[w][pg]=n});
+     });
     });
    });
   })(pg)}
@@ -1066,25 +1188,42 @@ function autoCropAPI(w){
      boxes.push({no:o.no==='prev'?null:parseInt(o.no,10),page:pg,x:x,y:y,w:ww,h:hh,raw:'',prev:o.no==='prev'});
     });
     doneCnt++;
-    updateAutoProg(doneCnt,total,w+' · API 第 '+pg+' 页：'+arr.length+' 题');
+    updateAutoProg(doneCnt,total,w+' · API 第 '+pg+' 页：'+arr.length+' 题',w);
    });
   });
  })(pg)}
  return chain.then(function(){return boxes});
 }
+/* 自动分流：有文字层→文字层（快且准），扫描件→本地 RapidOCR。
+   只对 engine==='auto' 生效；用户手动选的引擎一律尊重，不覆盖。
+   题目/答案分开判定：题目有文字层但答案是扫描件时，各自走合适的引擎。 */
+var AUTO_RESOLVED={q:'',a:''};
+function resolveEngine(w){
+ if(AUTO.engine!=='auto')return Promise.resolve(AUTO.engine);
+ var doc=S[w+'Doc'];if(!doc||typeof doc.getPage!=='function')return Promise.resolve('text');
+ var rng=pageRange(doc,w);
+ return detectTextLayer(doc,rng.from).then(function(r){
+  var eng=(r&&r.has)?'text':'local';
+  S._autoResolved=S._autoResolved||{};S._autoResolved[w]=eng;
+  return eng;
+ }).catch(function(){return 'text'});
+}
+function currentEngine(w){return (AUTO.engine==='auto'&&S._autoResolved&&S._autoResolved[w])?S._autoResolved[w]:(AUTO.engine==='auto'?'text':AUTO.engine)}
 function recognizeDoc(w){
  var doc=S[w+'Doc'],rng=doc?pageRange(doc,w):{from:1,to:0};
  /* 每轮开始清掉上一轮的页面文字缓存，避免换 PDF/换范围后串页 */
  S.pageInfo[w]={};S.printPages[w]={};
- var job=AUTO.engine==='local'?autoCropLocal(w):(AUTO.engine==='tesseract'?autoCropOCR(w):(AUTO.engine==='api'?autoCropAPI(w):autoCropText(w)));
- return job.then(function(boxes){
+ return resolveEngine(w).then(function(eng){
+  var job=eng==='local'?autoCropLocal(w):(eng==='tesseract'?autoCropOCR(w):(eng==='api'?autoCropAPI(w):autoCropText(w)));
+  return job.then(function(boxes){
   /* 文字层/OCR 有逐页文字行，能做跨页续框；API 引擎用模型输出的 prev 框，不再叠加 */
-  if(AUTO.engine==='api'||!boxes.length)return boxes;
+  if(eng==='api'||!boxes.length)return boxes;
   var cont=detectContinuations(w,boxes,rng);
   if(!cont.length)return boxes;
   var have={};boxes.forEach(function(b){have[b.page+'-'+b.no+'-'+Math.round(b.y*1000)]=1});
   cont.forEach(function(b){var k=b.page+'-'+b.no+'-'+Math.round(b.y*1000);if(!have[k])boxes.push(b)});
   return boxes;
+  });
  });
 }
 var AUTO_PROMPT='你是试卷裁题助手，识别这一页所有题目的矩形框。题号形如：7.（21 四川）、(1)、第1题、1.【答案】C。一道题的框从题号顶部到下一题号之前，含题干/图形/选项/解析。排除页眉、页脚页码、注意事项、水印。页面顶部无题号但明显是上一题解析延续的，输出 no 为 "prev"。只输出 JSON 数组，不要解释：\n[{"no":7,"x":92,"y":143,"w":624,"h":205}]\nno 为题号数字（续段用 "prev"），x/y/w/h 是 0~1000 整数表示相对图片宽高的归一化坐标，按页面从上到下排列。';
@@ -1111,13 +1250,42 @@ function isGarbledOcrLine(t){
  if(/[\u4e00-\u9fff]\s*[-－]\s*\d+\s*[\u4e00-\u9fff]/.test(t))return true;
  return false;
 }
+var CIRCLED=['①','②','③','④','⑤','⑥','⑦','⑧','⑨','⑩','⑪','⑫'];
+/* 圈号恢复：OCR 常把 ① 认成 (1)/0，把 ④ 认成 04。只在选项行/答案行且有分组符号时做保守替换。 */
+function restoreCircled(line){
+ var s=String(line||'');
+ if(!/^[ABCD][.．、：:]/.test(s)&&!/答案/.test(s))return s;
+ if(!/[,，、;；\/]|[①②③④⑤⑥⑦⑧⑨⑩]/.test(s))return s;
+ s=s.replace(/\(([1-9]|1[0-2])\)/g,function(m,n){return CIRCLED[parseInt(n,10)-1]||m});
+ s=s.replace(/\d{2,6}/g,function(m){
+  if(/^(19|20)\d{2}$/.test(m))return m;
+  return m.split('').map(function(ch){return ch==='0'?'①':(CIRCLED[parseInt(ch,10)-1]||ch)}).join('');
+ });
+ return s;
+}
 function cleanOcrText(txt){
  if(!txt)return '';
  return String(txt).split(/\r?\n/).map(function(line){
-  return isGarbledOcrLine(line)?'〔表格/公式见题图〕':line;
+  return isGarbledOcrLine(line)?'〔表格/公式见题图〕':restoreCircled(line);
  }).join('\n').replace(/\n{2,}/g,'\n');
 }
 
+/* 并发限流：全量几百道题时，避免一次性发起上千个整页渲染/图片解码把主线程拖死。
+   按 limit 个小批推进，全部完成才 resolve，单个失败即 reject。 */
+function mapLimit(arr,limit,fn){
+ return new Promise(function(resolve,reject){
+  var out=new Array(arr.length),i=0,active=0,done=0;
+  if(!arr.length)return resolve(out);
+  function launch(){
+   while(active<limit&&i<arr.length){
+    (function(idx){var cur=arr[idx];i++;active++;
+     Promise.resolve().then(function(){return fn(cur,idx)}).then(function(v){out[idx]=v;active--;done++;if(done===arr.length)resolve(out);else launch()},function(e){active--;reject(e)});
+    })(i);
+   }
+  }
+  launch();
+ });
+}
 function layoutBoxes(qbs,abs){
   // 清掉上一轮自动框，保留手动框（无 auto 标记的）
   ['q','a'].forEach(function(w){
@@ -1186,39 +1354,126 @@ function layoutBoxes(qbs,abs){
    return it;
   });
   S.activeItem=S.items.length?0:-1;
-  var jobs=[];
+  /* 全量裁图：按页分组，每页只渲染一次画布、页内所有框共用；并发限 3，裁完立即释放，
+     避免上千个 cropBox 各自 renderCanvas 整页、上千张高清 canvas 同时存活导致浏览器未响应。 */
+  var pageJobs=[];
   ['q','a'].forEach(function(w){
    Object.keys(S[w+'Boxes']).forEach(function(pg){
-    (S[w+'Boxes'][pg]||[]).forEach(function(b){if(b.auto)jobs.push(cropBox(w,b).then(function(d){(w==='q'?S.qCrops:S.aCrops)[b.id]=d}))});
+    var autos=(S[w+'Boxes'][pg]||[]).filter(function(b){return b.auto});
+    if(autos.length)pageJobs.push({w:w,pg:Number(pg),boxes:autos});
    });
   });
+  var cropDone=0;
+  function cropPage(job){
+   if(!S[job.w+'Doc']||typeof S[job.w+'Doc'].getPage!=='function')return;  /* 无文档（如解析/测试环境）跳过裁图 */
+   return renderCanvas(job.w,job.pg).then(function(c){
+    if(!c)return;
+    var ck=job.w==='q'?S.qCrops:S.aCrops;
+    job.boxes.forEach(function(b){
+     var sx=Math.round(b.x*c.width),sy=Math.round(b.y*c.height),
+      sw=Math.max(1,Math.round(b.w*c.width)),sh=Math.max(1,Math.round(b.h*c.height)),
+      out=document.createElement('canvas');out.width=sw;out.height=sh;
+      out.getContext('2d').drawImage(c,sx,sy,sw,sh,0,0,sw,sh);
+      ck[b.id]=out.toDataURL('image/jpeg',.88);
+    });
+    cropDone++;
+    if(cropDone%5===0||cropDone===pageJobs.length)updateAutoProg(cropDone,pageJobs.length,'生成题图 · 已裁 '+cropDone+' / '+pageJobs.length+' 页');
+    /* 立即释放整页高清画布，避免峰值内存堆积 */
+    try{c.width=0;c.height=0}catch(e){}
+   });
+  }
   $('genBtn').disabled=true;
+  var cropChain=mapLimit(pageJobs,3,cropPage);
   /* rebuildImages 已按 qBoxes/aBoxes 把跨页续框拼成一张图，不要再覆盖回主框图 */
-  return Promise.all(jobs).then(function(){return rebuildImages('q')}).then(function(){return rebuildImages('a')}).then(function(){
+  return cropChain.then(function(){return rebuildImages('q')}).then(function(){return rebuildImages('a')}).then(function(){
    renderItems();setupBoxes('q');setupBoxes('a');updateCount('q');updateCount('a');
    $('genBtn').disabled=false;$('exportBtn').disabled=false;
    var noAns=S.items.filter(function(it){return !it.aBoxes.length}).length;
-   autoStatus('识别完成',100,'共 '+S.items.length+' 道题'+(abs.length?'，配对 '+abs.length+' 条答案':'')+(noAns?'；'+noAns+' 道未配对答案（可手动改）':''),{done:true,actions:'<button data-as-cancel>关闭提示</button>'});
+   var miss=metaNeedFill().length;
+   autoStatus('识别完成',100,'共 '+S.items.length+' 道题'+(abs.length?'，配对 '+abs.length+' 条答案':'')+(noAns?'；'+noAns+' 道未配对答案（可手动改）':'')+(miss?'；'+miss+' 道待补模块/细分':''),{done:true,actions:'<button data-as-cancel>关闭提示</button>'});
    setTimeout(hideAutoStatus,6000);
+   if(miss)setTimeout(openMetaFillSheet,350);
   });
 }
 
+/* ---- 识别后补全模块 / 细分：没确定的逐条列出来让用户确认（可跳过） ---- */
+function metaNeedFill(){
+ return S.items.filter(function(it){
+  var mod=String(it.module||'').trim(),sub=String(it.subModule||'').trim();
+  return !sub||!mod||(!S.defaultModule&&mod===XC[0].name);
+ });
+}
+function guessMeta(it){
+ var txt=String(it.content||'');
+ if(/图形|黑白块|位置|旋转|对称|面数量|线数量|笔画/.test(txt))return {module:'判断推理',subModule:'图形推理',guessed:true};
+ if(/定义判断/.test(txt))return {module:'判断推理',subModule:'定义判断',guessed:true};
+ if(/类比推理/.test(txt))return {module:'判断推理',subModule:'类比推理',guessed:true};
+ if(/逻辑判断|削弱|加强|前提|结论/.test(txt))return {module:'判断推理',subModule:'逻辑判断',guessed:true};
+ return {module:String(it.module||S.defaultModule||XC[0].name),subModule:String(it.subModule||S.defaultSubModule||''),guessed:false};
+}
+function metaSelectAll(on){Array.prototype.forEach.call(document.querySelectorAll('.meta-sel'),function(c){c.checked=!!on})}
+function applyMetaBatch(){
+ var ms=document.getElementById('batchModule'),ss=document.getElementById('batchSub');
+ var mod=ms?ms.value:'',sub=ss?String(ss.value||'').trim():'',n=0;
+ Array.prototype.forEach.call(document.querySelectorAll('.meta-row'),function(row){
+  var c=row.querySelector('.meta-sel');if(!c||!c.checked)return;
+  if(mod){var m=row.querySelector('[data-meta="module"]');if(m)m.value=mod}
+  if(sub){var s=row.querySelector('[data-meta="subModule"]');if(s)s.value=sub}
+  n++;
+ });
+ pdfToast(n?('已更新 '+n+' 道（点保存生效）'):'请先勾选题目');
+}
+function openMetaFillSheet(){
+ var list=metaNeedFill();if(!list.length)return;
+ var opts=XC.map(function(m){return '<option value="'+esc(m.name)+'">'+esc(m.name)+'</option>'}).join('');
+ var h='<h2>🧩 补全模块 / 细分</h2><div class="note blue" style="margin-bottom:10px">识别出 '+S.items.length+' 道题，其中 <b>'+list.length+'</b> 道还没确定模块或细分。按题号逐条确认，留空就保持默认。</div>'
+  +'<div class="as-sec" style="margin-bottom:10px"><div class="tiny muted" style="margin-bottom:6px">批量：勾选下面的题，统一设置模块 / 细分（点「应用到选中」后再保存）</div>'
+  +'<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">'
+  +'<button onclick="metaSelectAll(true)">全选</button><button onclick="metaSelectAll(false)">清空</button>'
+  +'<select id="batchModule" style="width:auto;min-width:120px;padding:4px 6px"><option value="">模块不变</option>'+opts+'</select>'
+  +'<input id="batchSub" list="subModuleList" placeholder="细分（留空不变）" style="flex:1;min-width:130px;padding:4px 6px">'
+  +'<button class="primary" onclick="applyMetaBatch()">应用到选中</button></div></div>'
+  +'<div class="tiny muted" style="margin-bottom:8px">已按题干先猜了一版，不对就改；也可以点「稍后再填」，在右侧每题里单独改。</div>';
+ list.forEach(function(it){
+  var i=S.items.indexOf(it),g=guessMeta(it),mod=g.guessed?g.module:String(it.module||g.module),sub=String(it.subModule||g.subModule);
+  h+='<div class="meta-row" data-i="'+i+'" style="display:flex;gap:6px;align-items:center;margin:6px 0;padding:6px 8px;border:1px solid #e7e3f4;border-radius:10px;background:#faf9ff">'
+   +'<input type="checkbox" class="meta-sel" style="width:auto;flex:0 0 auto" title="选中以批量设置">'
+   +'<b style="min-width:34px">#'+esc(it.qNo)+'</b>'
+   +'<select data-meta="module" style="width:auto;min-width:110px;padding:4px 6px">'+XC.map(function(m){return '<option value="'+esc(m.name)+'"'+(m.name===mod?' selected':'')+'>'+esc(m.name)+'</option>'}).join('')+'</select>'
+   +'<input data-meta="subModule" list="subModuleList" value="'+esc(sub)+'" placeholder="细分，如 图形推理" style="flex:1;min-width:120px;padding:4px 6px">'
+   +'<span class="tiny muted" style="max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc((it.content||'').slice(0,26))+'</span>'
+   +'</div>';
+ });
+ h+='<div class="as-row" style="margin-top:12px"><button class="primary" onclick="saveMetaFill()">保存模块 / 细分</button><button onclick="closeSubSheet()">稍后再填</button></div>';
+ openSubSheet(h);
+}
+function saveMetaFill(){
+ Array.prototype.forEach.call(document.querySelectorAll('.meta-row'),function(row){
+  var i=parseInt(row.getAttribute('data-i'),10),it=S.items[i];if(!it)return;
+  var m=row.querySelector('[data-meta="module"]'),s=row.querySelector('[data-meta="subModule"]');
+  if(m&&m.value)it.module=m.value;
+  if(s){var v=subModuleName(it.module,String(s.value||'').trim())||String(s.value||'').trim();it.subModule=v}
+  applyRulesToItem(it);syncPrimary(it);
+ });
+ renderItems();closeSubSheet();pdfToast('模块 / 细分已保存');
+}
 function autoCropAll(){
  if(!S.qDoc){pdfToast('请先上传题目 PDF');return}
  if(!$('autoProg'))return;
- AUTO_CANCEL=false;AUTO_T0=Date.now();
+ AUTO_CANCEL=false;AUTO_T0=Date.now();S._autoResolved={};S._prog={};
  $('autoProg').style.display='block';$('autoProg').firstElementChild.style.width='0%';
- var eng={text:'文字层',local:'本地 RapidOCR',tesseract:'备用 OCR',api:'云端视觉 API'}[AUTO.engine]||'文字层';
+ var eng=AUTO.engine==='auto'?'自动分流':({text:'文字层',local:'本地 RapidOCR',tesseract:'备用 OCR',api:'云端视觉 API'}[AUTO.engine]||'文字层');
  S._autoStage='识别题目（'+eng+'）';
  autoStatus(S._autoStage,1,'正在读取题目 PDF（共 '+S.qDoc.numPages+' 页）…');
  recognizeDoc('q').then(function(qbs){
   if(AUTO_CANCEL)throw new Error('已取消');
   if(!qbs.length){autoStatus('没识别到题号',null,'这份 PDF 可能没有文字层、或题号是图片。建议点「换引擎」选本地 RapidOCR / 云端 API，或用「AI 提示词」让别的 AI 出框',{err:true,done:true,actions:'<button data-as-cancel>关闭</button><button onclick="closeSubSheet();openAISettings()">换引擎</button>'});return null}
-  if(S.aDoc){S._autoStage='识别答案';autoStatus('识别答案',60,'题目已识别 '+qbs.length+' 道，正在识别答案 PDF（'+S.aDoc.numPages+' 页）并按题号配对…')}
+  if(S.aDoc){S._prog={};S._autoStage='识别答案';autoStatus('识别答案',60,'题目已识别 '+qbs.length+' 道，正在识别答案 PDF（'+S.aDoc.numPages+' 页）并按题号配对…')}
   var answerJob=S.aDoc?recognizeDoc('a'):Promise.resolve([]);
   return answerJob.then(function(abs){return {q:qbs,a:abs}});
  }).then(function(res){
   if(!res)return;
+  S._autoStage='生成题图 + 配对';
   return layoutBoxes(res.q,res.a);
  }).catch(function(e){if(AUTO_CANCEL){hideAutoStatus();pdfToast('已取消识别');return}ocrFail(e)});
 }
@@ -1253,9 +1508,10 @@ function openAutoCropSheet(){
  var rng=pageRange(S.qDoc),pgTxt=(rng.from===1&&rng.to===qn)?('整份 '+qn+' 页'):('第 '+rng.from+'–'+rng.to+' 页（共 '+(rng.to-rng.from+1)+' 页）');
  var arng=an?pageRange(S.aDoc,'a'):null;
  var aTxt=arng?((arng.from===1&&arng.to===an)?('整份 '+an+' 页'):('第 '+arng.from+'–'+arng.to+' 页')):'未上传';
- var est=(AUTO.engine==='local')?('本地 RapidOCR 每页约 3–5 秒，'+pgTxt+' 预计 '+(rng.to-rng.from+1)*3+'–'+(rng.to-rng.from+1)*5+' 秒'):(AUTO.engine==='tesseract'?('备用 OCR 每页约 1–3 分钟，'+pgTxt+' 较慢'):'');
+ var est=(AUTO.engine==='local'||AUTO.engine==='auto')?('扫描件走本地 RapidOCR，每页约 3–5 秒；若 PDF 有文字层则自动走文字层（瞬时）'):(AUTO.engine==='tesseract'?('备用 OCR 每页约 1–3 分钟，'+pgTxt+' 较慢'):'');
+ var engName=AUTO.engine==='auto'?'自动分流（有文字层→文字层，扫描件→本地 RapidOCR）':(AUTO.engine==='text'?'文字层（零依赖、最快）':AUTO.engine==='local'?'本地 RapidOCR（需先启动本地服务）':AUTO.engine==='tesseract'?'备用 OCR（tesseract.js，慢）':'云端视觉 API（需 Key）');
  var h='<h2>🪄 自动裁题</h2><div class="note blue" style="margin-bottom:10px">扫描 PDF、按题号切框、答案按题号配对。识别后每道题的框都能拖动/缩放/删除，错因给候选（参考手机导出的历史错因），最后你人工筛一遍。</div>'
-  +'<div class="as-stat">题目 PDF：<b>'+qn+'</b> 页'+(an?' · 答案 PDF：<b>'+an+'</b> 页':' · 未上传答案 PDF')+'<br>识别引擎：'+(AUTO.engine==='text'?'文字层（零依赖、最快）':AUTO.engine==='local'?'本地 RapidOCR（需先启动本地服务）':AUTO.engine==='tesseract'?'备用 OCR（tesseract.js，慢）':'云端视觉 API（需 Key）')+'<br>本次识别：题目 <b>'+pgTxt+'</b> · 答案 <b>'+aTxt+'</b>'+(est?'<br><span class="muted">'+est+'</span>':'')+'<br>历史错因样本：<b>'+S.reasonHints.length+'</b> 条'+(S.reasonHints.length?'（识别后自动给候选）':'（先在手机「导出套卷+知识点给电脑」导入，才给错因候选）')+'</div>'
+  +'<div class="as-stat">题目 PDF：<b>'+qn+'</b> 页'+(an?' · 答案 PDF：<b>'+an+'</b> 页':' · 未上传答案 PDF')+'<br>识别引擎：<b>'+engName+'</b><br>本次识别：题目 <b>'+pgTxt+'</b> · 答案 <b>'+aTxt+'</b>'+(est?'<br><span class="muted">'+est+'</span>':'')+'<br>历史错因样本：<b>'+S.reasonHints.length+'</b> 条'+(S.reasonHints.length?'（识别后自动给候选）':'（先在手机「导出套卷+知识点给电脑」导入，才给错因候选）')+'</div>'
   +'<div class="as-sec"><b>引擎建议</b><div id="engineAdvice" class="tiny muted" style="line-height:1.7">正在探测两份 PDF 有没有文字层…</div></div>'
   +'<div class="as-row" style="margin-top:12px"><button class="primary" onclick="closeSubSheet();autoCropAll()">开始识别</button><button onclick="openAISettings()">⚙ 换引擎</button><button onclick="closeSubSheet()">取消</button></div>';
  var s=openSubSheet(h);s.className+=' autosheet';
@@ -1268,8 +1524,9 @@ function openAutoCropSheet(){
    if(!r)return name+'：检测失败，按经验选（有文字层选文字层，扫描卷选 OCR）';
    return name+'：<b>'+(r.has?'有文字层（'+r.count+' 行文字）':'未发现文字层，应为扫描件')+'</b> → 建议用'+(r.has?'「文字层识别」（快且准）':'「本地 RapidOCR」或「云端 API」');
   }
-  var warn=((AUTO.engine==='tesseract'||AUTO.engine==='local')&&q&&q.has)?'<div style="color:#A33;margin-top:6px">⚠ 题目 PDF 有文字层，却选了本地 OCR。OCR 对文字版排版（如 PPT 导出的解析）识别很差，建议点「⚙ 换引擎」改成文字层识别。</div>':'';
-  advice.innerHTML=line('题目 PDF',q)+'<br>'+(a?line('答案 PDF',a):'答案 PDF：未上传')+warn;
+  var warn=((AUTO.engine==='tesseract'||AUTO.engine==='local')&&q&&q.has)?'<div style="color:#A33;margin-top:6px">⚠ 题目 PDF 有文字层，却选了本地 OCR。OCR 对文字版排版（如 PPT 导出的解析）识别很差，建议点「⚙ 换引擎」改成「自动分流」或文字层识别。</div>':'';
+  var autoNote=AUTO.engine==='auto'?'<div style="color:#46745E;margin-top:6px">✓ 自动分流已开启：开始识别时会按上面的探测结果自动选引擎（有文字层用文字层、扫描件用本地 RapidOCR），无需手动切换。</div>':'';
+  advice.innerHTML=line('题目 PDF',q)+'<br>'+(a?line('答案 PDF',a):'答案 PDF：未上传')+warn+autoNote;
  });
 }
 function openAISettings(){
@@ -1283,6 +1540,7 @@ function openAISettings(){
   +'<div class="tiny muted" style="line-height:1.6;margin-top:5px">首次使用：双击项目里的 <b>ocr-service/start_ocr.bat</b>，保持黑窗口开着；浏览器选「本地 RapidOCR」即可。中文约 3–5 秒/页，全程本机。<button id="ai-localtest" style="font-size:11px;padding:3px 9px;margin-left:4px;border-radius:7px;border:1px solid #D8CCEE;background:#fff;color:#6A4FA0;cursor:pointer">测试连接</button></div>'
   +'<div class="tiny" style="color:#A33;line-height:1.6;margin-top:4px">若从 https://eiheiha.github.io 打开，浏览器禁止访问本机服务；本地 OCR 请双击项目里的 <b>app/pdf-tool.html</b> 使用（线上版仍能文字层 / AI 提示词 / 云端 API）。</div></div>'
   +'<div class="as-sec"><b>识别引擎</b>'
+  +'<label class="as-lbl"><input type="radio" name="autoeng" value="auto" '+(AUTO.engine==='auto'?'checked':'')+'> 自动分流（推荐 · 有文字层自动走文字层，扫描件自动走本地 RapidOCR）</label>'
   +'<label class="as-lbl"><input type="radio" name="autoeng" value="text" '+(AUTO.engine==='text'?'checked':'')+'> 文字层识别（零依赖，有文字层时最快最准）</label>'
   +'<label class="as-lbl"><input type="radio" name="autoeng" value="local" '+(AUTO.engine==='local'?'checked':'')+'> 本地 RapidOCR（扫描件主力，3–5 秒/页，需启动本地服务）</label>'
   +'<label class="as-lbl"><input type="radio" name="autoeng" value="tesseract" '+(AUTO.engine==='tesseract'?'checked':'')+'> 备用 OCR（tesseract.js，很慢，已不推荐）</label>'
@@ -1325,7 +1583,7 @@ function openAISettings(){
   }).catch(function(e){ocrFail(e)});
  };
  s.querySelector('#ai-save').onclick=function(){
-  var eng=s.querySelector('input[name=autoeng]:checked');AUTO.engine=eng?eng.value:'text';
+  var eng=s.querySelector('input[name=autoeng]:checked');AUTO.engine=eng?eng.value:'auto';
   var lu=s.querySelector('#ai-localurl');AUTO.localUrl=lu?(lu.value.trim()||AUTO_DEF.localUrl):AUTO_DEF.localUrl;
   AUTO.apiUrl=s.querySelector('#ai-url').value.trim()||AUTO_DEF.apiUrl;
   AUTO.apiKey=s.querySelector('#ai-key').value.trim();
@@ -1743,9 +2001,9 @@ function detachBox(w,id){
 function loadImg(src){return new Promise(function(res,rej){var im=new Image();im.onload=function(){res(im)};im.onerror=function(){rej(new Error('图片解码失败'))};im.src=src})}
 function stitchImages(w,ids){
  if(!ids||!ids.length)return Promise.resolve('');
- return Promise.all(ids.map(function(id){var ck=w==='q'?S.qCrops:S.aCrops;if(ck[id])return Promise.resolve(ck[id]);var b=findBox(w,id);return b?cropBox(w,b):Promise.resolve('')})).then(function(ds){
+ return mapLimit(ids,4,function(id){var ck=w==='q'?S.qCrops:S.aCrops;if(ck[id])return ck[id];var b=findBox(w,id);return b?cropBox(w,b):''}).then(function(ds){
   var list=ds.filter(Boolean);if(!list.length)return '';
-  return Promise.all(list.map(loadImg)).then(function(imgs){
+  return mapLimit(list,4,loadImg).then(function(imgs){
    if(imgs.length===1)return imgs[0].src;
    var W=Math.max.apply(null,imgs.map(function(im){return im.width})),gap=6;
    var hs=imgs.map(function(im){return Math.round(im.height*(W/im.width))});
@@ -1754,14 +2012,16 @@ function stitchImages(w,ids){
    var ctx=c.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,W,H);
    var y=0;imgs.forEach(function(im,j){ctx.drawImage(im,0,y,W,hs[j]);y+=hs[j]+gap});
    ctx.fillStyle='#E8E8E2';y=0;hs.forEach(function(h,j){y+=h;if(j<hs.length-1){ctx.fillRect(0,y,W,gap);y+=gap}});
-   return c.toDataURL('image/jpeg',.9);
+   var out=c.toDataURL('image/jpeg',.9);
+   try{c.width=0;c.height=0}catch(e){}
+   return out;
   })
  })
 }
 function rebuildImages(w){
- return Promise.all(S.items.map(function(it){
+ return mapLimit(S.items,4,function(it){
   return stitchImages(w,itemIds(w,it)).then(function(d){if(w==='q')it.img=d;else it.answerImg=d})
- }))
+ })
 }
 /* ===== 共用题干（资料分析 / 一拖五：一大题干 + 多道小题共享同一张题干图） ===== */
 function stemBoxIds(){var ids=[];Object.keys(S.qBoxes).forEach(function(pg){(S.qBoxes[pg]||[]).forEach(function(b){if(b.stem)ids.push(b.id)})});return ids}
@@ -1939,7 +2199,19 @@ function generateItems(){var qs=allBoxes('q'),as=allBoxes('a');if(!qs.length){al
  });
  return Promise.all([rebuildImages('q'),rebuildImages('a')]);
 }).then(function(){if(S.activeItem>=S.items.length)S.activeItem=Math.max(0,S.items.length-1);renderItems();setupBoxes('q');setupBoxes('a');$('exportBtn').disabled=false;$('genBtn').disabled=false;$('genBtn').textContent='按当前框重建'})}
-function removeItem(i){S.items.splice(i,1);if(S.activeItem>=S.items.length)S.activeItem=Math.max(0,S.items.length-1);setAppend(null);renderItems();setupBoxes('q');setupBoxes('a')}
+function removeItem(i){
+ if(!S.items[i])return;
+ var box=$('items'),st=box?box.scrollTop:0;
+ S.items.splice(i,1);
+ /* 当前项跟着删除位置前移：删的是它之前的题就 -1；删的就是它则停在原位置（现在的下一题）。
+    不能让它停在旧索引——后面题会顶上来，看起来像“连跳两三题”。 */
+ if(S.activeItem>i)S.activeItem=i===S.activeItem?S.activeItem:S.activeItem-1;
+ if(S.activeItem>=S.items.length)S.activeItem=Math.max(0,S.items.length-1);
+ if(S.activeItem<0)S.activeItem=0;
+ setAppend(null);renderItems();
+ if(box)box.scrollTop=st;
+ setupBoxes('q');setupBoxes('a');updateCount('q');updateCount('a');
+}
 function dropBox(i,w,id){
  var it=S.items[i];if(!it)return;
  var key=w==='q'?'qBoxes':'aBoxes',pk=w==='q'?'qId':'answerId',ids=itemIds(w,it).filter(function(x){return x!==id});
@@ -1968,8 +2240,23 @@ function dropNote(i,j){if(!S.items[i])return;var a=S.items[i].noteTerms||[];if(a
 function toggleNoteDetail(i,j){var t=(S.items[i].noteTerms||[])[j];if(!t)return;S.noteEdit[i]=false;S.noteOpen[i]=(S.noteOpen[i]===t?null:t);refreshItemDOM(i)}
 function shotsHTML(it,i){
  var apick='<div class="grid2" style="margin:8px 0"><div class="field"><label>主解析框（换绑会清空已有解析续框）</label><select data-i="'+i+'" data-f="answerId">'+answerOptions('不配解析图')+'</select></div><div class="field"><label>追加解析框（可逐次添加多个）</label><select data-i="'+i+'" data-f="addAnswerId">'+answerOptions('选择要追加的解析框…')+'</select></div></div>';
- var aimg=it.answerImg?'<div class="shotlabel">解析图（已拼接）</div><img class="bigthumb" src="'+it.answerImg+'" alt="解析">':'<div class="shotlabel muted">未连接解析图</div>';
- return '<div class="shots">'+boxChips('q',it,i)+boxChips('a',it,i)+'<div class="shotlabel">题目图</div><img class="bigthumb" src="'+(it.img||'')+'" alt="题目">'+aimg+apick+'</div>';
+ /* 图片 base64 不内联进 innerHTML：全量几百道题会把字符串撑到 V8 上限（Invalid string length）。
+    这里只放占位，渲染后由 hydrateItemImages() 用 JS 逐个设 src。 */
+ var aimg=it.answerImg?'<div class="shotlabel">解析图（已拼接）</div><img class="bigthumb" data-shot="a" alt="解析">':'<div class="shotlabel muted">未连接解析图</div>';
+ return '<div class="shots">'+boxChips('q',it,i)+boxChips('a',it,i)+'<div class="shotlabel">题目图</div><img class="bigthumb" data-shot="q" alt="题目">'+aimg+apick+'</div>';
+}
+/* 把 S.items[i] 的题图/解析图 base64 写入已渲染的占位 img，避免拼进超大 innerHTML 字符串 */
+function hydrateOneImages(el){
+ var i=parseInt(el.getAttribute('data-idx'),10),it=S.items[i];if(!it)return;
+ var q=el.querySelector('img[data-shot="q"]');if(q&&!q.getAttribute('data-done')){if(it.img)q.src=it.img;q.setAttribute('data-done','1')}
+ var a=el.querySelector('img[data-shot="a"]');if(a&&!a.getAttribute('data-done')){if(it.answerImg)a.src=it.answerImg;a.setAttribute('data-done','1')}
+}
+function hydrateItemImages(scope){
+ var root=scope||document,list;
+ /* scope 可能就是单个 .item（refreshItemDOM 传 el），此时它自身就是要回填的对象 */
+ if(root.matches&&root.matches('#items .item'))list=[root];
+ else list=root.querySelectorAll('#items .item');
+ Array.prototype.forEach.call(list,hydrateOneImages);
 }
 function knowHTML(it,i){
  var ns=it.noteTerms||[],open=S.noteOpen&&S.noteOpen[i];
@@ -2013,7 +2300,7 @@ function refreshItemDOM(i){
  var el=document.querySelectorAll('#items .item')[i];if(!el||!S.items[i])return;
  var box=$('items'),st=box.scrollTop;
  var sh=el.querySelector('.shots');
- if(sh){sh.outerHTML=shotsHTML(S.items[i],i);var fresh=el.querySelector('.shots');if(fresh)bindItemFields(fresh)}
+ if(sh){sh.outerHTML=shotsHTML(S.items[i],i);var fresh=el.querySelector('.shots');if(fresh){hydrateItemImages(el);bindItemFields(fresh)}}
  var kz=el.querySelector('.knowzone');if(kz)kz.outerHTML=knowHTML(S.items[i],i);
  var ne=el.querySelector('#ne-images-'+i);if(ne)tplMakeEditor(ne,ne.getAttribute('data-markup')||'');
  fillAnsImgs(el);
@@ -2076,7 +2363,7 @@ function renderItems(){
  $('itemCount').textContent=S.items.length+' 道';
  if(!S.items.length){box.innerHTML='<div class="muted small">在题目 PDF 上拖拽框选，拖一道就出一道错题。跨页的题用条目里的「＋续框」补充。</div>';return}
  box.innerHTML=S.items.map(function(it,i){
-  var head='<div class="itemhead"><b>第 '+esc(it.qNo)+' 题 · <span class="pgedit" title="点一下直接改页码，填 auto 恢复自动推算" onclick="editPage('+i+')">'+esc(itemPage(it))+' ✎</span>'+(S.activeItem===i?' <span class="small muted">· 当前</span>':'')+'</b><button class="danger sm" onclick="removeItem('+i+')">删除该题</button></div>';
+  var head='<div class="itemhead"><b>第 '+esc(it.qNo)+' 题 · <span class="pgedit" title="点一下直接改页码，填 auto 恢复自动推算" onclick="editPage('+i+');event.stopPropagation()">'+esc(itemPage(it))+' ✎</span>'+(S.activeItem===i?' <span class="small muted">· 当前</span>':'')+'</b><button class="danger sm" onclick="event.stopPropagation();removeItem('+i+')">删除该题</button></div>';
   var f='<div class="iform">'
    +'<div class="grid3"><div class="field"><label>题号</label><input data-i="'+i+'" data-f="qNo" value="'+esc(it.qNo)+'"></div><div class="field"><label>模块</label><select data-i="'+i+'" data-f="module">'+XC.map(function(m){return '<option '+(m.name===it.module?'selected':'')+'>'+m.name+'</option>'}).join('')+'</select></div><div class="field"><label>细分模块（可直接输入，可触发规则）</label><input data-subpick data-i="'+i+'" data-f="subModule" value="'+esc(it.subModule||'')+'" placeholder="如 图形推理 / 法律常识"></div></div>'
    +'<div class="field"><label>来源名称（自动记忆，可下拉选套卷）</label><input list="sourceList" data-i="'+i+'" data-f="sourceName" value="'+esc(it.sourceName)+'" title="'+esc(it.sourceName)+'" placeholder="书名 / 套卷 / 讲义"></div>'
@@ -2089,6 +2376,7 @@ function renderItems(){
    +'</div>';
   return '<div class="item'+(S.activeItem===i?' active':'')+'" data-idx="'+i+'" onclick="setActive('+i+')">'+head+'<div class="itembody">'+shotsHTML(it,i)+f+'</div></div>';
  }).join('');
+ hydrateItemImages(box);
  bindItemFields(box);
  attachSubPickers();
  S.items.forEach(function(_,i){bindReasonFields(i)});
@@ -2141,8 +2429,16 @@ function exportPack(){
   Promise.all(notes.map(function(n){return packAnswerWithImages(n.images||'').then(function(a){var o=Object.assign({},n);if(a)o.images=a;else delete o.images;return o})}))
  ]).then(function(res){
   var items=res[0],notes=res[1];
-  var pack={app:'kaogong-workbench',version:3,createdAt:new Date().toISOString(),items:items,notes:notes,stem:(S.stemImg?{img:S.stemImg,label:S.stemLabel||''}:null)};
-  var blob=new Blob([JSON.stringify(pack)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='考公错题框选包.json';a.click();setTimeout(function(){URL.revokeObjectURL(a.href)},1000);
+  /* 分片构建 Blob：全量几百道题带 base64 图时，一次性 JSON.stringify(pack) 会生成几百 MB 的
+     单个字符串，触发 V8 的 Invalid string length。逐条序列化成小片段再交给 Blob 合并。 */
+  var parts=['{"app":"kaogong-workbench","version":3,"createdAt":'+JSON.stringify(new Date().toISOString())+',"items":['];
+  items.forEach(function(it,i){parts.push((i?',':'')+JSON.stringify(it))});
+  parts.push('],"notes":[');
+  notes.forEach(function(n,i){parts.push((i?',':'')+JSON.stringify(n))});
+  parts.push(']');
+  if(S.stemImg)parts.push(',"stem":'+JSON.stringify({img:S.stemImg,label:S.stemLabel||''}));
+  parts.push('}');
+  var blob=new Blob(parts,{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='考公错题框选包.json';a.click();setTimeout(function(){URL.revokeObjectURL(a.href)},1000);
   alert('已导出 '+S.items.length+' 道错题、'+notes.length+' 个关联知识点'+(S.stemImg?'、1 张共用题干图（每道小题都会带上）':'')+'，把 JSON 发到手机导入即可');
  }).catch(function(){pdfToast('导出失败：图片读取出错')});
 }
