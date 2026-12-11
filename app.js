@@ -4944,7 +4944,7 @@ function printPlanSheet(){
   +'<div class="field"><label>结束日'+(f.mode?' · 自动':'')+'</label><input id="pp-to" type="date" value="'+esc(f.to)+'" '+(f.mode?'disabled':'')+' onchange="readPrintForm()"></div></div>';
  h+='<div id="pp-range" class="tiny muted" style="margin:8px 0 12px"></div>';
  h+='<div class="grid2"><button class="btn" data-act="print-preview">打印预览</button><button class="btn primary" data-act="print-go">生成打印页</button></div>'
-  +'<button class="btn wide" data-act="print-export-pdf" style="margin-top:6px">导出 PDF · 一天一页（手机用这个）</button>';
+  +'<button class="btn wide" data-act="print-export-pdf" style="margin-top:6px">导出 PDF · 矢量清晰版（手机用这个）</button>';
  h+='<button class="btn wide" data-act="sheet-close" style="margin-top:8px">关闭</button>';
  showSheet(h);refreshPrintRange();
 }
@@ -5265,11 +5265,160 @@ function renderPrintPDF(f){
    });
   });
 }
+/* ============ v175 矢量 PDF：按打印页 DOM 位置直接画文字和框，不再截图 ============
+   旧版把页面截图塞进 PDF（JPEG），所以打印有噪点、文字选不中。
+   这版用 pdf-lib 读同一份打印页的真实 DOM 坐标，把文字、框线、底色画成 PDF 对象；
+   中文字体用开源 Droid Sans Fallback（TrueType，各 PDF 阅读器都能正常渲染），
+   数字/字母用 PDF 内置 Helvetica，两者按字符分段绘制，中文可选中且不出噪点。 */
+function printFontkit(){return window.fontkit&&window.fontkit.create?window.fontkit:(window.fontkit&&window.fontkit.default&&window.fontkit.default.create?window.fontkit.default:null)}
+function loadPrintFontBytes(){
+ if(window.__PRINT_FONT_BYTES__)return Promise.resolve(window.__PRINT_FONT_BYTES__);
+ return fetch('vendor/fonts/DroidSansFallbackFull.ttf').then(function(r){
+  if(!r||!r.ok)throw new Error('中文字体加载失败');return r.arrayBuffer()
+ }).then(function(b){window.__PRINT_FONT_BYTES__=b;return b});
+}
+function renderPrintPDFVector(f){
+ return loadVendor('pdf-lib.min.js',function(){return !!(window.PDFLib&&window.PDFLib.PDFDocument)})
+  .then(function(){return loadVendor('fontkit.umd.min.js',function(){return !!printFontkit()})})
+  .then(loadPrintFontBytes)
+  .then(function(fontBytes){
+   return new Promise(function(res,rej){
+    var fr=document.createElement('iframe');
+    fr.style.cssText='position:fixed;left:-99999px;top:0;width:820px;height:1300px;border:0';
+    fr.srcdoc=buildPrintHTML(f);
+    var tm=setTimeout(function(){try{fr.remove()}catch(e){};rej(new Error('矢量 PDF 渲染超时'))},90000);
+    fr.onload=function(){setTimeout(function(){
+     (async function(){
+      var PDFLib=window.PDFLib,fk=printFontkit();
+      var doc=await PDFLib.PDFDocument.create();doc.registerFontkit(fk);
+      var font=await doc.embedFont(fontBytes);                       /* 中文字体整份嵌入，约 2MB，避免子集化后阅读器乱码 */
+      var ascii=await doc.embedFont(PDFLib.StandardFonts.Helvetica);
+      var asciiBold=await doc.embedFont(PDFLib.StandardFonts.HelveticaBold);
+      var papers=fr.contentDocument.querySelectorAll('.paper');
+      if(!papers.length)throw new Error('没有可导出的打印页');
+      for(var i=0;i<papers.length;i++)await drawPrintPaperVector(doc,font,ascii,asciiBold,papers[i],fr.contentWindow);
+      var bytes=await doc.save();clearTimeout(tm);fr.remove();
+      res({blob:new Blob([bytes],{type:'application/pdf'}),pages:papers.length});
+     })().catch(function(e){clearTimeout(tm);try{fr.remove()}catch(x){};rej(e)});
+    },120)};
+    document.body.appendChild(fr);
+   });
+  });
+}
+async function drawPrintPaperVector(doc,font,ascii,asciiBold,paper,win){
+ var PDFLib=window.PDFLib,PW=595.28,PH=841.89,page=doc.addPage([PW,PH]);
+ var pr=paper.getBoundingClientRect(),sx=PW/pr.width,sy=PH/pr.height;
+ function pc(v){
+  v=String(v||'').trim();if(!v||v==='transparent')return null;
+  var m=v.match(/^rgba?\(([^)]+)\)$/i);
+  if(m){var a=m[1].split(/[,/]/).map(function(x){return parseFloat(x)});return {r:a[0]||0,g:a[1]||0,b:a[2]||0,a:a.length>3?a[3]:1}}
+  if(v.charAt(0)==='#'){var h=v.slice(1);if(h.length===3)h=h.split('').map(function(c){return c+c}).join('');return {r:parseInt(h.slice(0,2),16),g:parseInt(h.slice(2,4),16),b:parseInt(h.slice(4,6),16),a:1}}
+  return null;
+ }
+ function flat(c){if(!c)return null;var a=c.a==null?1:c.a;if(a<=0)return null;return {r:Math.round(c.r*a+255*(1-a)),g:Math.round(c.g*a+255*(1-a)),b:Math.round(c.b*a+255*(1-a)),a:1}}
+ function col(v){var c=flat(pc(v));return c?PDFLib.rgb(c.r/255,c.g/255,c.b/255):null}
+ function R(r){return {x:(r.left-pr.left)*sx,y:PH-(r.top-pr.top+r.height)*sy,w:r.width*sx,h:r.height*sy}}
+ function bw(cs,s){var w=parseFloat(cs['border'+s+'Width']);return (!w||cs['border'+s+'Style']==='none')?0:w}
+ function drawBox(el,cs,r){
+  if(el===paper)return;
+  var rr={left:Math.max(r.left,pr.left),top:Math.max(r.top,pr.top),right:Math.min(r.right,pr.right),bottom:Math.min(r.bottom,pr.bottom)};
+  if(rr.right<=rr.left||rr.bottom<=rr.top)return;
+  var q=R({left:rr.left,top:rr.top,width:rr.right-rr.left,height:rr.bottom-rr.top}),bg=col(cs.backgroundColor);
+  if(bg)page.drawRectangle({x:q.x,y:q.y,width:q.w,height:q.h,color:bg});
+  ['Left','Right','Top','Bottom'].forEach(function(s){
+   var w=bw(cs,s);if(!w)return;
+   var c=col(cs['border'+s+'Color'])||PDFLib.rgb(.8,.8,.8),t=Math.min(w*(s==='Top'||s==='Bottom'?sy:sx),s==='Top'||s==='Bottom'?q.h:q.w);
+   if(s==='Left')page.drawRectangle({x:q.x,y:q.y,width:t,height:q.h,color:c});
+   else if(s==='Right')page.drawRectangle({x:q.x+q.w-t,y:q.y,width:t,height:q.h,color:c});
+   else if(s==='Top')page.drawRectangle({x:q.x,y:q.y+q.h-t,width:q.w,height:t,color:c});
+   else page.drawRectangle({x:q.x,y:q.y,width:q.w,height:t,color:c});
+  });
+ }
+ function clipOf(el){
+  var c={left:pr.left,top:pr.top,right:pr.right,bottom:pr.bottom};
+  for(var p=el;p&&p!==paper.parentElement;p=p.parentElement){
+   var st=win.getComputedStyle(p);
+   if(/hidden|clip/.test(st.overflowX)||/hidden|clip/.test(st.overflowY)){
+    var q=p.getBoundingClientRect();
+    c.left=Math.max(c.left,q.left);c.top=Math.max(c.top,q.top);c.right=Math.min(c.right,q.right);c.bottom=Math.min(c.bottom,q.bottom);
+   }
+  }
+  return c;
+ }
+ function runFont(ch,bold){return ch.charCodeAt(0)>255?font:(bold?asciiBold:ascii)}
+ function trimWith(f,s,maxW,size){
+  s=String(s||'');
+  if(f.widthOfTextAtSize(s,size)<=maxW)return s;
+  while(s.length>1&&f.widthOfTextAtSize(s,size)>maxW)s=s.slice(0,-1);
+  return f.widthOfTextAtSize(s,size)<=maxW?s:'';
+ }
+ function drawTextNode(node,el,cs){
+  var text=String(node.nodeValue||'');if(!text||!/[^\s]/.test(text))return;
+  var c=col(cs.color)||PDFLib.rgb(.2,.2,.2),fs=parseFloat(cs.fontSize)||11,size=fs*sy;
+  var bold=parseInt(cs.fontWeight,10)>=600||cs.fontWeight==='bold',clip=clipOf(el);
+  var rg=win.document.createRange(),line='',left=0,top=null;
+  function flush(){
+   if(!line)return;
+   var xPx=Math.max(left,clip.left),base=top+fs*.80;
+   if(xPx<clip.right&&base>=clip.top&&top<=clip.bottom+1){
+    var s=String(line).replace(/\s+/g,' ').replace(/[–—−]/g,'-'),y=PH-(base-pr.top)*sy,i=0;
+    while(i<s.length&&xPx<clip.right){
+     var f=runFont(s.charAt(i),bold),j=i+1;
+     while(j<s.length&&runFont(s.charAt(j),bold)===f)j++;
+     var run=trimWith(f,s.slice(i,j),(clip.right-xPx)*sy,size);
+     if(!run)break;
+     page.drawText(run,{x:(xPx-pr.left)*sx,y:y,size:size,font:f,color:c});
+     xPx+=f.widthOfTextAtSize(run,size)/sx;i=j;
+    }
+   }
+   line='';top=null;
+  }
+  for(var i=0;i<text.length;i++){
+   rg.setStart(node,i);rg.setEnd(node,i+1);
+   var q=rg.getBoundingClientRect();
+   if(!q.width&&!q.height){line+=text[i];continue}
+   if(top===null||Math.abs(q.top-top)>1.2){flush();line=text[i];left=q.left;top=q.top}
+   else line+=text[i];
+  }
+  flush();
+ }
+ function drawSvg(svg){
+  Array.prototype.forEach.call(svg.querySelectorAll('circle'),function(c){
+   var q=c.getBoundingClientRect(),fc=col(c.getAttribute('fill')||win.getComputedStyle(c).fill);
+   if(fc&&q.width)page.drawCircle({x:(q.left+q.width/2-pr.left)*sx,y:PH-(q.top+q.height/2-pr.top)*sy,size:Math.max(q.width,q.height)/2*sx,color:fc});
+  });
+ }
+ function walk(el){
+  if(el.nodeName==='svg'){drawSvg(el);return}
+  if(el.nodeName==='SCRIPT'||el.nodeName==='STYLE')return;
+  var cs=win.getComputedStyle(el),q=el.getBoundingClientRect();
+  /* 跨零点固定时段可能在 DOM 里算出超高白底，画出来会盖住页眉；这类只保留文字不画底 */
+  var hugeFx=String(el.className||'').indexOf('fx')>=0&&q.height>pr.width/210*40;
+  if(q.width>0&&q.height>0&&!hugeFx)drawBox(el,cs,q);
+  Array.prototype.forEach.call(el.childNodes,function(n){
+   if(n.nodeType===3)drawTextNode(n,el,cs);
+   else if(n.nodeType===1)walk(n);
+  });
+ }
+ /* 淡格线：矢量画，不出噪点 */
+ var grid=col('#EDF1EA'),step=7/25.4*72;
+ for(var gx=0;gx<=PW+.1;gx+=step)page.drawLine({start:{x:gx,y:0},end:{x:gx,y:PH},thickness:.35,color:grid});
+ for(var gy=0;gy<=PH+.1;gy+=step)page.drawLine({start:{x:0,y:gy},end:{x:PW,y:gy},thickness:.35,color:grid});
+ Array.prototype.forEach.call(paper.childNodes,function(n){if(n.nodeType===1)walk(n)});
+}
 function exportPrintPDF(){
  readPrintForm();var f=UI.printForm||defaultPrintForm();
- toast('正在生成 PDF，多页时稍候…');
- renderPrintPDF(f).then(function(pdf){pdf.save(printPDFName(f));toast('PDF 已导出 '+printDays(f).length+' 页')})
-  .catch(function(e){toast('PDF 导出失败：'+(e&&e.message||e))});
+ toast('正在生成清晰版 PDF，多页时稍候…');
+ renderPrintPDFVector(f).then(function(r){
+  var url=URL.createObjectURL(r.blob),a=document.createElement('a');
+  a.href=url;a.download=printPDFName(f);a.click();
+  setTimeout(function(){URL.revokeObjectURL(url)},60000);
+  toast('PDF 已导出 '+r.pages+' 页 · 文字版');
+ }).catch(function(e){
+  toast('清晰版失败，改用兼容模式：'+(e&&e.message||e));
+  renderPrintPDF(f).then(function(pdf){pdf.save(printPDFName(f));toast('兼容模式 PDF 已导出 '+printDays(f).length+' 页')})
+   .catch(function(err){toast('PDF 导出失败：'+(err&&err.message||err))});
+ });
 }
 
 /* ============ v172 拍照认勾：手勾打印页 → 拍照 → 写回 App（只补勾，不撤销已有打卡） ============ */
