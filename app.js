@@ -4969,10 +4969,52 @@ function printFixedOf(d){
   return {s:s,e:e,label:s+'–'+e+' '+lb,cls:cls,check:!!f.study};
  });
 }
+/* v166：打印卡片文案用「AI 原文 + 讲次日期」，不再显示看不懂的「第 N 讲」。
+   原始 text 里本就写着讲册/专题/篇号/题目（如「超大杯刷题12（第70–75篇）」「挑战图推700题（三）」），
+   但 App 展示时经 taskText() 改写成「网课 · 超大杯刷题营 第 31 讲」把这些弄丢了。
+   这里从 ST.tasks 取回原文，清洗掉执行细节和「第 N 讲」编号，再从课程表补讲次日期。 */
+function printLabel(task){
+ var key=String((task&&task.key)||''),raw='',ref=null;
+ if(key.indexOf('t')===0){
+  var src=(ST.tasks||[]).find(function(x){return 't'+x.id===key});
+  if(src){raw=String(src.text||'');ref=src.ref||null}
+ }
+ if(!raw)raw=String((task&&task.label)||'');
+ var s=raw;
+ /* 去阶段前缀：资料 · 预习 / 网课 / 复盘，只留具体内容 */
+ s=s.replace(/^(资料\s*·\s*预习|网课|复盘)\s*[·：:]\s*/,'');
+ /* 括号处理：纯执行细节（倍速/对答案/限时/分钟写/分段）整段丢；
+    含篇号/题号/序号的定位括号则整段保留（如「第70–75篇」「（三）」），前面补空格分隔。 */
+ function cleanParen(m,inner){
+  /* 先抠定位信息：第70–75篇 / 第3题 / 第2套 / （三） 这类保留 */
+  var loc=inner.match(/第\s*[\d零一二三四五六七八九十百]+\s*(?:[–\-~至到]\s*[\d零一二三四五六七八九十百]+\s*)?(?:篇|题|套|页|道)/);
+  if(loc)return ' '+loc[0];
+  if(/^[（(][一二三四五六七八九十百\d]+[)）]$/.test(m))return ' '+m;  /* 纯序号（三）/（2） */
+  if(/倍速|对答案|限时|分钟写|\d+\/\d+/.test(inner))return '';         /* 纯执行细节丢 */
+  return ' '+m;
+ }
+ s=s.replace(/（([^）]*)）/g,cleanParen).replace(/\(([^)]*)\)/g,cleanParen);
+ /* 去「第 N 讲」编号（用户看不出是哪讲），保留紧跟其后的讲册/专题 */
+ s=s.replace(/第\s*[0-9零一二三四五六七八九十百]+\s*讲[\s·:：、]*/g,'');
+ /* 分段尾巴（1/2）（2/2） */
+ s=s.replace(/（\s*\d+\s*\/\s*\d+\s*）/g,'').replace(/\(\s*\d+\s*\/\s*\d+\s*\)/g,'');
+ /* 讲次日期：从课程表该讲的 date 补（如 9月26日），去重 */
+ var dt='';
+ if(ref&&ref.type==='course'&&ref.lesson){
+  var c=(ST.courses||[]).find(function(y){return y.id===ref.id});
+  if(c){var ls=(c.lessons||[]).find(function(y){return num(y.no)===num(ref.lesson)});
+   if(ls&&ls.date)dt=String(ls.date).trim();
+   if(!s)c&&(s=String(c.name||''));
+  }
+ }
+ s=s.replace(/\s{2,}/g,' ').replace(/^[·：:\s]+|[·：:\s]+$/g,'').trim();
+ if(dt&&s.indexOf(dt)<0)s=(s?dt+' · '+s:dt);
+ return s||String((task&&task.label)||'专项练习');
+}
 function printTasksOf(d){
  var plan=buildPlan(d);
  return (plan.assigned||[]).map(function(a,i){
-  var t=a.task,lab=String(t.label||cleanTaskText(t.text||'')||'');
+  var t=a.task,lab=printLabel(t);
   var est=num(t.dispEst)!=null?num(t.dispEst):(num(t.est)||Math.max(1,Math.round((a.end-a.start))));
   return {code:'A'+pad(i+1),start:fmtMin(a.start),end:fmtMin(a.end),est:est,
    label:lab,short:lab.length>16?lab.slice(0,16)+'…':lab,text:lab,cls:printClsOf(t)};
@@ -4981,9 +5023,16 @@ function printTasksOf(d){
 function printListOf(d){
  var out=[],seen={};
  function add(x){x=String(x||'').trim();if(x&&!seen[x]){seen[x]=1;out.push(x)}}
- collectTasks(d).forEach(function(x){add(x.label)});
- (ST.tasks||[]).filter(function(x){return x.date===d}).forEach(function(x){add(taskText(x))});
- (ST.courses||[]).forEach(function(c){(c.reviews||[]).forEach(function(rv){if(!rv.done)add('回看 · '+c.name+' 第'+num(rv.lesson)+'讲')})});
+ /* v166：清单条目也用原文清洗，不显示「第N讲」——与左栏规划口径一致 */
+ collectTasks(d).forEach(function(x){add(printLabel(x))});
+ (ST.tasks||[]).filter(function(x){return x.date===d}).forEach(function(x){add(printLabel({key:'t'+x.id}))});
+ /* 回看条目：用课表里的讲次标题代替「第N讲」，看得出要回看什么 */
+ (ST.courses||[]).forEach(function(c){(c.reviews||[]).forEach(function(rv){
+  if(rv.done)return;
+  var ls=(c.lessons||[]).find(function(y){return num(y.no)===num(rv.lesson)});
+  var nm=ls&&String(ls.name||'').replace(/^第\s*[0-9零一二三四五六七八九十百]+\s*讲[\s·:：、—-]*/,'').trim();
+  add('回看 · '+c.name+(nm?' · '+nm:''));
+ })});
  (ST.materials||[]).forEach(function(m){(m.topics||[]).forEach(function(tp){(tp.reviews||[]).forEach(function(rv){if(!rv.done)add('回看 · '+m.name+' '+tp.name)})})});
  return out.slice(0,24);
 }
@@ -4995,7 +5044,29 @@ function printEsc(x){return String(x==null?'':x).replace(/[&<>"]/g,function(c){r
 function printPageHTML(d){
  var FIXED=printFixedOf(d),TASKS=printTasksOf(d),LISTS=printListOf(d),HABITS=printHabitsOf(d);
  var dateV=d.replace(/-/g,' / '),weekV='周'+['日','一','二','三','四','五','六'][new Date(d+'T00:00:00').getDay()];
- var core=TASKS.slice(0,3).map(function(t){return String(t.label).split(' · ').slice(-1)[0]}).join(' · ');
+ /* v166：今日核心只写模块，不写具体篇号/数量。
+    模块取课程/资料的 module 字段（资料分析、判断推理…），没有就按阶段映射成 网课 / 资料 / 复盘。 */
+ var coreSeen={},coreMods=[];
+ (buildPlan(d).assigned||[]).forEach(function(a){
+  var tk=a.task,key=String((tk&&tk.key)||''),m='';
+  if(key.indexOf('t')===0){
+   var src=(ST.tasks||[]).find(function(x){return 't'+x.id===key});
+   if(src){
+    var rf=src.ref||{},co=rf.type==='course'&&(ST.courses||[]).find(function(y){return y.id===rf.id});
+    var mt=rf.type==='material'&&(ST.materials||[]).find(function(y){return y.id===rf.id});
+    m=(co&&co.module)||(mt&&mt.module)||'';
+    if(!m)m=rf.phase==='preview'?'资料':rf.phase==='review'?'复盘':rf.phase==='learn'?'网课':'';
+   }
+  }
+  if(!m&&tk&&tk.phase)m=tk.phase==='preview'?'资料':tk.phase==='review'?'复盘':tk.phase==='learn'?'网课':'';
+  /* 兜底：手动清单 / 无 ref 的任务，按文案关键词归模块，保证核心区不空 */
+  if(!m){
+   var lb=String((tk&&tk.label)||'');
+   m=/背诵|闪卡|知识点/.test(lb)?'背诵':/复盘|错题/.test(lb)?'复盘':/资料|预习/.test(lb)?'资料':/网课|第\s*\d+\s*讲/.test(lb)?'网课':/模考|套卷|真题/.test(lb)?'套卷':(tk&&tk.type==='memory'?'背诵':'');
+  }
+  m=String(m).trim();if(m&&!coreSeen[m]){coreSeen[m]=1;coreMods.push(m)}
+ });
+ var core=coreMods.slice(0,4).join(' · ');
  /* 左栏时间轴 */
  var UNIT=14,body='';
  body+='<div class="hd"><span class="hd-l"><span class="chip p">今日核心</span><span class="core"><span class="txt hand">'+printEsc(core)+'</span></span></span>'
@@ -5005,24 +5076,35 @@ function printPageHTML(d){
  function pos(t){return (pmin(t)-360)/60*UNIT}
  function hgt(s,e){return (pmin(e)-pmin(s))/60*UNIT}
  for(var hh=6;hh<=24;hh++)body+='<div class="hr" style="top:'+((hh-6)*UNIT)+'mm">'+hh+'</div>';
- var NARROW=3.2,fidx=0;
- FIXED.forEach(function(f,i){
-  var top=pos(f.s),h=hgt(f.s,f.e),xs=h<NARROW?' xs':'';
-  var tag=f.check?'<span class="fcb"></span><span class="fno">F'+(++fidx)+'</span>':'';
-  body+='<div class="fx '+f.cls+(f.check?' chk':'')+xs+'" style="top:'+top+'mm;height:'+h+'mm" title="'+printEsc(f.label)+'">'+tag+'<span>'+printEsc(f.label)+'</span></div>';
+ /* v166：固定时段与任务卡统一按「视觉高度」排布。
+    旧逻辑用时间高度做 style.height，但 xs/mini 卡被内容撑开后远高于时间高度（overflow:visible），
+    于是 A01/A02 两个 0 分钟卡互压、F9 压住 A04 顶边。这里把所有条目合成一列按期望时间排序，
+    逐个顺延到前一个的可见盒之外，保证任意两个盒子不重叠；卡片仍可超出原时间格（用户允许）。 */
+ var NARROW=4.5,MIN_FX=4.6,MIN_TK=4.8,MINI_AT=8.5,GAP=0.4,fidx=0;
+ var items=[];
+ FIXED.forEach(function(f){
+  var h=hgt(f.s,f.e),xs=h<NARROW;
+  items.push({k:'f',d:f,top:pos(f.s),h:xs?Math.max(h,MIN_FX):h,xs:xs});
  });
- function tinyDy(i){
-  var t=TASKS[i];if(hgt(t.start,t.end)>=3.2)return 0;
-  var pv=TASKS[i-1],nx=TASKS[i+1];
-  var wp=pv&&hgt(pv.start,pv.end)<3.2&&pv.end===t.start,wn=nx&&hgt(nx.start,nx.end)<3.2&&t.end===nx.start;
-  if(wp&&wn)return 0;if(wn)return -0.7;if(wp)return 1.1;return 0;
- }
- TASKS.forEach(function(t,i){
-  var top=pos(t.start)+tinyDy(i),h=hgt(t.start,t.end),mini=h<7.5,lb=mini?(t.short||t.label||t.text):(t.label||t.text);
-  body+='<div class="tcard '+t.cls+(mini?' mini':'')+'" style="top:'+top+'mm;height:'+h+'mm" data-id="'+t.code+'" title="'+printEsc(t.text)+'">'
-   +(mini?'<span class="cb"></span><span class="code">'+t.code+'</span><span class="tm">'+t.start+'–'+t.end+'</span><span class="tc-nm">'+printEsc(lb)+'</span>'
-        :'<div class="tc-top"><span class="cb"></span><span class="code">'+t.code+'</span><span class="tm">'+t.start+'–'+t.end+'</span><span class="du">'+t.est+'min</span></div><div class="tc-nm">'+printEsc(lb)+'</div>')
-   +'</div>';
+ TASKS.forEach(function(t){
+  var h=hgt(t.start,t.end),mini=h<MINI_AT;
+  items.push({k:'t',d:t,top:pos(t.start),h:mini?Math.max(h,MIN_TK):h,mini:mini});
+ });
+ items.sort(function(a,b){return a.top-b.top||(a.k==='f'?-1:1)});
+ var cursor=-99;
+ items.forEach(function(it){
+  if(it.top<cursor+GAP)it.top=cursor+GAP;
+  cursor=it.top+it.h;
+  if(it.k==='f'){
+   var f=it.d,tag=f.check?'<span class="fcb"></span><span class="fno">F'+(++fidx)+'</span>':'';
+   body+='<div class="fx '+f.cls+(f.check?' chk':'')+(it.xs?' xs':'')+'" style="top:'+it.top+'mm;height:'+it.h+'mm" title="'+printEsc(f.label)+'">'+tag+'<span>'+printEsc(f.label)+'</span></div>';
+  }else{
+   var t=it.d,lb=it.mini?(t.short||t.label||t.text):(t.label||t.text);
+   body+='<div class="tcard '+t.cls+(it.mini?' mini':'')+'" style="top:'+it.top+'mm;height:'+it.h+'mm" data-id="'+t.code+'" title="'+printEsc(t.text)+'">'
+    +(it.mini?'<span class="cb"></span><span class="code">'+t.code+'</span><span class="tm">'+t.start+'–'+t.end+'</span><span class="tc-nm">'+printEsc(lb)+'</span>'
+         :'<div class="tc-top"><span class="cb"></span><span class="code">'+t.code+'</span><span class="tm">'+t.start+'–'+t.end+'</span><span class="du">'+t.est+'min</span></div><div class="tc-nm">'+printEsc(lb)+'</div>')
+    +'</div>';
+  }
  });
  body+='</div></div><div class="sd"><div class="head side-head"><span>任务清单</span><span class="en">list · 实际min</span></div><div class="sd-body"><div class="lists">';
  for(var li=0;li<24;li++){var x=LISTS[li];
