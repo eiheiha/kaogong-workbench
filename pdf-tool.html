@@ -474,11 +474,11 @@ function tplMgrHTML(){
   return '<div class="card tight tplcard" data-kind="'+esc(t.id)+'"><div class="row" style="gap:6px;align-items:center"><input class="tpl-name" value="'+esc(t.name)+'" placeholder="按钮名称" style="flex:1;min-width:0"><span class="tiny muted">我的模板</span></div><div class="ans-editor tpl-editor tpl-text ta" data-markup="'+esc(t.text||'')+'" contenteditable="true" data-ph="点按钮时插入的内容（可直接 Ctrl+V 粘贴图片）"></div><div class="row" style="gap:5px;flex-wrap:wrap"><button class="btn sm" data-tpl-act="image">🖼 插图</button><button class="btn sm" data-tpl-act="save">保存</button><button class="btn sm danger" data-tpl-act="del">删除</button></div></div>';
  }).join('');
  return '<h2>管理常用模板</h2><div class="tiny muted" style="margin:-6px 0 10px">这里改的是答案编辑区上面那排按钮。名称随便起，内容就是点按钮后插到光标处的内容（多行也可以）。编辑区里可以直接 Ctrl+V 粘贴截图 / 拖入图片 / 点「🖼 插图」，图片会跟着模板一起插入解析。改完点「保存」或最下面的「完成」，改动保存在这台电脑上。</div>'
+  +'<div class="small" style="font-weight:600;margin:6px 0">＋ 添加新模板</div><div class="card tight"><input id="tpl-new-name" placeholder="按钮名称，如：数量·容斥" style="margin-bottom:6px"><div class="ans-editor tpl-editor tpl-text" id="tpl-new-text" contenteditable="true" data-ph="插入的内容，可直接 Ctrl+V 粘贴图片"></div><div class="row" style="gap:5px;margin-top:6px"><button class="btn sm" id="tpl-new-image">🖼 插图</button><button class="btn primary" id="tpl-new-add" style="flex:1">添加模板</button></div></div><div class="divider" style="margin:12px 0"></div>'
   +'<div class="row" style="gap:6px;margin:0 0 6px"><input id="tpl-search" placeholder="🔍 搜索模板名称或内容" style="flex:1;min-width:0"><span class="tiny muted" id="tpl-filter-count"></span></div>'
   +'<div class="row" style="gap:6px;flex-wrap:wrap;margin:0 0 4px"><button class="btn sm" id="tpl-export" style="flex:1">📤 导出模板包</button><button class="btn sm" id="tpl-import" style="flex:1">📥 导入模板包</button></div><div class="tiny muted" style="margin:0 0 10px;line-height:1.5">跨设备同步：导出 JSON 发到另一台导入；自定义模板、改名、隐藏设置和图片都会跟着走。</div>'
   +'<div class="small" style="font-weight:600;margin:6px 0">内置模板（可改名、改内容、隐藏）</div>'+built
   +'<div class="divider"></div><div class="small" style="font-weight:600;margin:6px 0">我添加的模板</div>'+(mine||'<div class="tiny muted" style="margin:6px 0">还没有自己的模板，在下面加一个。</div>')
-  +'<div class="divider"></div><div class="small" style="font-weight:600;margin:6px 0">＋ 添加新模板</div><div class="card tight"><input id="tpl-new-name" placeholder="按钮名称，如：数量·容斥" style="margin-bottom:6px"><div class="ans-editor tpl-editor tpl-text" id="tpl-new-text" contenteditable="true" data-ph="插入的内容，可直接 Ctrl+V 粘贴图片"></div><div class="row" style="gap:5px;margin-top:6px"><button class="btn sm" id="tpl-new-image">🖼 插图</button><button class="btn primary" id="tpl-new-add" style="flex:1">添加模板</button></div></div>'
   +'<button class="btn wide" id="tpl-close" style="margin-top:12px">完成</button>';
 }
 function syncTplMgr(){
@@ -656,7 +656,7 @@ if(window.pdfjsLib)pdfjsLib.GlobalWorkerOptions.workerSrc='vendor/pdf.worker.min
 var S={qDoc:null,aDoc:null,qPage:1,aPage:1,qBoxes:{},aBoxes:{},items:[],qCanvas:null,aCanvas:null,qCrops:{},aCrops:{},quality:2,append:null,activeItem:0,lastSourceName:'',renderTimer:null,sources:[],notes:[],papers:[],materials:[],practiceLogs:[],noteOpen:{},noteEdit:{},defaultSubModule:'',stemMode:false,stemBoxes:{},stemCrops:{},stemImg:'',stemLabel:'',reasonHints:[],autoLog:'',pageInfo:{q:{},a:{}},printPages:{q:{},a:{}}};
 /* ===== v143 自动裁题 ===== */
 var AUTO_KEY='kg-tool-auto-settings';
-var AUTO_DEF={engine:'auto',localUrl:'http://127.0.0.1:8099',apiUrl:'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions',apiKey:'',apiModel:'qwen3-vl-flash',ocrLang:'chi_sim',pageFrom:'',pageTo:'',aFrom:'',aTo:'',boxWidth:'page'};
+var AUTO_DEF={engine:'auto',localUrl:'http://127.0.0.1:8099',apiUrl:'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions',apiKey:'',apiModel:'qwen3-vl-flash',ocrLang:'chi_sim',pageFrom:'',pageTo:'',aFrom:'',aTo:'',noFilter:'',boxWidth:'page'};
 var AUTO=Object.assign({},AUTO_DEF);
 try{var _a=JSON.parse(localStorage.getItem(AUTO_KEY)||'null');if(_a)AUTO=Object.assign({},AUTO_DEF,_a)}catch(err){}
 function saveAuto(){try{localStorage.setItem(AUTO_KEY,JSON.stringify(AUTO))}catch(err){}renderEngineBadge()}
@@ -1286,7 +1286,23 @@ function mapLimit(arr,limit,fn){
   launch();
  });
 }
+/* v162-6：题号白名单过滤。AUTO.noFilter 支持 "4,5,7"、"4-9"、"4,7-9"；留空=全要。
+   只影响最终生成哪些条目，识别/配对照常（答对的跳过、只录指定错题）。 */
+function parseNoFilter(s){
+ s=String(s||'').trim();if(!s)return null;
+ var set={};
+ s.replace(/[，、]/g,',').split(',').forEach(function(part){
+  part=part.trim();if(!part)return;
+  var mm=part.match(/^(\d+)\s*[-~－]\s*(\d+)$/);
+  if(mm){var a=parseInt(mm[1],10),b=parseInt(mm[2],10);if(a>b){var t=a;a=b;b=t}for(var i=a;i<=b&&i<=a+500;i++)set[i]=1}
+  else{var n=parseInt(part,10);if(n>=1)set[n]=1}
+ });
+ return Object.keys(set).length?set:null;
+}
+function noInFilter(set,no){return !set||!!set[String(no)];}
 function layoutBoxes(qbs,abs){
+  var nf=parseNoFilter(AUTO.noFilter);
+  if(nf){qbs=(qbs||[]).filter(function(b){return noInFilter(nf,b.no)});abs=(abs||[]).filter(function(b){return noInFilter(nf,b.no)})}
   // 清掉上一轮自动框，保留手动框（无 auto 标记的）
   ['q','a'].forEach(function(w){
    var bs=S[w+'Boxes'];
@@ -1511,7 +1527,7 @@ function openAutoCropSheet(){
  var est=(AUTO.engine==='local'||AUTO.engine==='auto')?('扫描件走本地 RapidOCR，每页约 3–5 秒；若 PDF 有文字层则自动走文字层（瞬时）'):(AUTO.engine==='tesseract'?('备用 OCR 每页约 1–3 分钟，'+pgTxt+' 较慢'):'');
  var engName=AUTO.engine==='auto'?'自动分流（有文字层→文字层，扫描件→本地 RapidOCR）':(AUTO.engine==='text'?'文字层（零依赖、最快）':AUTO.engine==='local'?'本地 RapidOCR（需先启动本地服务）':AUTO.engine==='tesseract'?'备用 OCR（tesseract.js，慢）':'云端视觉 API（需 Key）');
  var h='<h2>🪄 自动裁题</h2><div class="note blue" style="margin-bottom:10px">扫描 PDF、按题号切框、答案按题号配对。识别后每道题的框都能拖动/缩放/删除，错因给候选（参考手机导出的历史错因），最后你人工筛一遍。</div>'
-  +'<div class="as-stat">题目 PDF：<b>'+qn+'</b> 页'+(an?' · 答案 PDF：<b>'+an+'</b> 页':' · 未上传答案 PDF')+'<br>识别引擎：<b>'+engName+'</b><br>本次识别：题目 <b>'+pgTxt+'</b> · 答案 <b>'+aTxt+'</b>'+(est?'<br><span class="muted">'+est+'</span>':'')+'<br>历史错因样本：<b>'+S.reasonHints.length+'</b> 条'+(S.reasonHints.length?'（识别后自动给候选）':'（先在手机「导出套卷+知识点给电脑」导入，才给错因候选）')+'</div>'
+  +'<div class="as-stat">题目 PDF：<b>'+qn+'</b> 页'+(an?' · 答案 PDF：<b>'+an+'</b> 页':' · 未上传答案 PDF')+'<br>识别引擎：<b>'+engName+'</b><br>本次识别：题目 <b>'+pgTxt+'</b> · 答案 <b>'+aTxt+'</b>'+(AUTO.noFilter?'<br>只录题号：<b>'+esc(AUTO.noFilter)+'</b>（其余识别到也不建条目）':'')+(est?'<br><span class="muted">'+est+'</span>':'')+'<br>历史错因样本：<b>'+S.reasonHints.length+'</b> 条'+(S.reasonHints.length?'（识别后自动给候选）':'（先在手机「导出套卷+知识点给电脑」导入，才给错因候选）')+'</div>'
   +'<div class="as-sec"><b>引擎建议</b><div id="engineAdvice" class="tiny muted" style="line-height:1.7">正在探测两份 PDF 有没有文字层…</div></div>'
   +'<div class="as-row" style="margin-top:12px"><button class="primary" onclick="closeSubSheet();autoCropAll()">开始识别</button><button onclick="openAISettings()">⚙ 换引擎</button><button onclick="closeSubSheet()">取消</button></div>';
  var s=openSubSheet(h);s.className+=' autosheet';
@@ -1534,7 +1550,8 @@ function openAISettings(){
   +'<div class="as-sec"><b>题目 PDF 页码范围</b><div class="tiny muted" style="margin-bottom:6px;line-height:1.6">本地 RapidOCR 每页约 3–5 秒。先填小范围（如 5–5）试准确率。留空=整份。</div>'
   +'<div class="grid2"><div class="field"><label>题目从第几页</label><input id="ai-from" type="number" min="1" value="'+esc(AUTO.pageFrom||'')+'" placeholder="如 5"></div><div class="field"><label>题目到第几页</label><input id="ai-to" type="number" min="1" value="'+esc(AUTO.pageTo||'')+'" placeholder="如 10"></div></div>'
   +'<div class="tiny muted" style="margin:8px 0 6px;line-height:1.6"><b>答案 PDF 页码范围</b>（答案页码通常和题目不同，如题目第5页=答案第1页；留空=扫描整份答案，保证按题号都能配对上）</div>'
-  +'<div class="grid2"><div class="field"><label>答案从第几页</label><input id="ai-afrom" type="number" min="1" value="'+esc(AUTO.aFrom||'')+'" placeholder="留空=整份"></div><div class="field"><label>答案到第几页</label><input id="ai-ato" type="number" min="1" value="'+esc(AUTO.aTo||'')+'" placeholder="留空=整份"></div></div></div>'
+  +'<div class="grid2"><div class="field"><label>答案从第几页</label><input id="ai-afrom" type="number" min="1" value="'+esc(AUTO.aFrom||'')+'" placeholder="留空=整份"></div><div class="field"><label>答案到第几页</label><input id="ai-ato" type="number" min="1" value="'+esc(AUTO.aTo||'')+'" placeholder="留空=整份"></div></div>'
+  +'<div class="field" style="margin-top:10px"><label>只录这些题号（可选）</label><input id="ai-nofilter" value="'+esc(AUTO.noFilter||'')+'" placeholder="如 4,5,7-9；答对的题不填就不录"><div class="tiny muted" style="margin-top:4px;line-height:1.6">页码范围内识别到的题，只有这里列的才生成错题条目；留空=全部都录。支持逗号和区间（4-9、4,7-9）。识别仍照常跑，只是跳过答对的题不建条目。</div></div></div>'
   +'<div class="as-sec"><b>本地 RapidOCR 服务</b>'
   +'<div class="field"><label>服务地址</label><input id="ai-localurl" value="'+esc(AUTO.localUrl||AUTO_DEF.localUrl)+'" placeholder="http://127.0.0.1:8099"></div>'
   +'<div class="tiny muted" style="line-height:1.6;margin-top:5px">首次使用：双击项目里的 <b>ocr-service/start_ocr.bat</b>，保持黑窗口开着；浏览器选「本地 RapidOCR」即可。中文约 3–5 秒/页，全程本机。<button id="ai-localtest" style="font-size:11px;padding:3px 9px;margin-left:4px;border-radius:7px;border:1px solid #D8CCEE;background:#fff;color:#6A4FA0;cursor:pointer">测试连接</button></div>'
@@ -1590,8 +1607,8 @@ function openAISettings(){
   AUTO.apiModel=s.querySelector('#ai-model').value.trim()||AUTO_DEF.apiModel;
   AUTO.pageFrom=s.querySelector('#ai-from').value.trim();
   AUTO.pageTo=s.querySelector('#ai-to').value.trim();
-  var af=s.querySelector('#ai-afrom'),at=s.querySelector('#ai-ato');
-  AUTO.aFrom=af?af.value.trim():'';AUTO.aTo=at?at.value.trim():'';
+  var af=s.querySelector('#ai-afrom'),at=s.querySelector('#ai-ato'),nf=s.querySelector('#ai-nofilter');
+  AUTO.aFrom=af?af.value.trim():'';AUTO.aTo=at?at.value.trim():'';AUTO.noFilter=nf?nf.value.trim():'';
   saveAuto();pdfToast('设置已保存（只存本机）');closeSubSheet();openAutoCropSheet();
  };
 }

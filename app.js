@@ -396,6 +396,21 @@ var SOURCES=['国考','广东省考','陕西省考','模拟卷','其他'];
 var DEFAULT_SRC_TYPES=['套卷','习题册','APP 刷题','自由来'];
 var SRC_LEGACY={'教材 / 习题册':'习题册','习题册':'习题册','APP 刷题':'APP 刷题','网课讲义':'自由来','自由来源':'自由来','自由来':'自由来','套卷':'套卷','PDF 导入':'套卷'};
 function srcTypes(){var a=(typeof ST!=='undefined'&&ST&&ST.srcTypes)||DEFAULT_SRC_TYPES;return Array.isArray(a)&&a.length?a:DEFAULT_SRC_TYPES}
+/* 来源类型下拉/筛选项：四类 + 资料库书名（电脑端导回标成「资料库」）+ 错题里实际用到的类型，去重。
+   只用于显示与筛选，不写回 ST.srcTypes，避免污染可编辑的四类。 */
+function allSourceTypes(){
+ var out=srcTypes().slice();
+ if((ST.materials||[]).length&&out.indexOf('资料库')<0)out.push('资料库');
+ (ST.mistakes||[]).forEach(function(m){var t=m&&m.sourceType;if(t&&out.indexOf(t)<0)out.push(t)});
+ return out;
+}
+/* 来源名称候选：资料库书名 + 套卷名 + 已有错题来源名，供 input 的 datalist 用 */
+function sourceNameCandidates(){var out=[];
+ (ST.materials||[]).forEach(function(m){if(m&&m.name&&out.indexOf(m.name)<0)out.push(m.name)});
+ (ST.papers||[]).forEach(function(p){if(p&&p.name&&out.indexOf(p.name)<0)out.push(p.name)});
+ (ST.mistakes||[]).forEach(function(m){if(m&&m.sourceName&&out.indexOf(m.sourceName)<0)out.push(m.sourceName)});
+ return out;
+}
 var SRC_TYPES=DEFAULT_SRC_TYPES.slice();
 var ROUND_GAP=[1,3,7,15,30],ROUND_NAME=['第一轮','第二轮','第三轮','第四轮','第五轮'];
 var TIER_DEF={
@@ -1857,6 +1872,22 @@ function togglePreviewTopic(key,matId,topicId){
  save();previewTopicsSheet(key);renderWork();
  toast(tp.status==='已搞定'?'这篇已搞定':'这篇已取消搞定');
 }
+/* v162-13：网课「下次从第 N 讲」跟着打卡走——covered 非空时算第一个未看的讲次；
+   全清空时回到用户设定的起点 startLesson（没设就 1）。用户手动保存起点时同时写 startLesson。 */
+function recalcMainNext(c){
+ if(!c)return;
+ var total=Math.max(1,num(c.totalLessons)||1),cv=(c.covered||[]).slice().sort(function(a,b){return a-b});
+ if(!cv.length){c.mainNext=Math.max(1,Math.min(total,num(c.startLesson)||1));return}
+ var next=1;for(var i=1;i<=total;i++){if(cv.indexOf(i)<0){next=i;break}next=i+1}
+ c.mainNext=Math.max(1,Math.min(total,next));
+}
+/* v162-13：资料「最近学到哪」自动位置。专题搞定→记该专题名；取消→回退到剩余已搞定的最后一个专题，
+   都没有就清空（展示时自动回落到用户手填的 lastNote）。 */
+function setAutoMaterialNote(m){
+ if(!m)return;
+ var tp=(m.topics||[]).filter(function(x){return x.status==='已搞定'});
+ m.autoNote=tp.length?('已搞定：'+tp[tp.length-1].name):'';
+}
 /* 把一条资料专题按 on/off 联动打勾，返回提示文字；只还原本任务记录下的改动，不碰用户原有进度。
    记录写在 x.autoRefs 数组（支持一任务多篇），同时兼容旧的单 x.autoRef。 */
 function syncMaterialTopic(x,matId,topicId,text,on){
@@ -1871,10 +1902,10 @@ function syncMaterialTopic(x,matId,topicId,text,on){
   if(rec)rec.prev=tp.status||'未开始';
   else{rec={type:'material',matId:m.id,topicId:tp.id,prev:tp.status||'未开始'};x.autoRefs.push(rec)}
   x.autoRef={type:'material',topicId:tp.id,prev:rec.prev};   /* 旧字段兼容 */
-  tp.status='已搞定';return '资料「'+tp.name+'」已同步打卡';
+  tp.status='已搞定';setAutoMaterialNote(m);return '资料「'+tp.name+'」已同步打卡';
  }
  if(!on&&tp.status==='已搞定'&&rec){
-  tp.status=rec.prev||'未开始';x.autoRefs=x.autoRefs.filter(function(z){return z!==rec});
+  tp.status=rec.prev||'未开始';setAutoMaterialNote(m);x.autoRefs=x.autoRefs.filter(function(z){return z!==rec});
   if(x.autoRef&&x.autoRef.topicId===tp.id)delete x.autoRef;
   return '资料「'+tp.name+'」已取消打卡';
  }
@@ -1963,11 +1994,11 @@ function syncRefDone(k,on){
   var lesson=Math.max(1,num(r.lesson)||1);c.covered=c.covered||[];
   var had=c.covered.indexOf(lesson)>=0;
   if(allDone&&!had){
-   c.covered.push(lesson);c.covered.sort(function(a,b){return a-b});
+   c.covered.push(lesson);c.covered.sort(function(a,b){return a-b});recalcMainNext(c);
    x.autoRef={type:'course',lesson:lesson};msg='网课第 '+lesson+' 讲已同步打卡';
   }else if(!allDone&&had){
    var ch=refAutoHolder(x,'course',lesson);
-   if(ch){c.covered=c.covered.filter(function(n){return n!==lesson});delete ch.autoRef;msg='网课第 '+lesson+' 讲已取消打卡'}
+   if(ch){c.covered=c.covered.filter(function(n){return n!==lesson});recalcMainNext(c);delete ch.autoRef;msg='网课第 '+lesson+' 讲已取消打卡'}
   }
  }else if(r.type==='material'){
   if(allDone)msg=syncMaterialTopic(x,r.id,r.topicId,x.text,true);
@@ -3771,7 +3802,8 @@ function renderWorkInner(){
   if(!ST.materials.length)parts.materials+='<div class="empty" style="padding:12px">按专题记进度，可以跳着学，不用一条线走完</div>';
   parts.materials+=groupedListHTML(ST.materials,'份资料',function(r){
    var tp=r.topics||[],done=tp.filter(function(x){return x.status==='已搞定'}).length,pr=tp.length?Math.round(done/tp.length*100):0;
-   return '<div style="margin-bottom:10px"><div class="mod-line"><button class="toggle" data-act="manage-material" data-id="'+r.id+'" style="font-size:12px;font-weight:600;">'+esc(r.name)+'</button><span style="font-weight:600">'+done+'/'+tp.length+' · '+pr+'%</span></div><div class="bar"><i style="width:'+pr+'%;background:'+(pr>=70?'#1D9E75':pr>=40?'#BA7517':'#B4B2A9')+'"></i></div><div class="tiny muted">'+(r.lastNote?'最近：'+esc(r.lastNote):'还没记最近位置')+' · <button class="toggle" data-act="del-material" data-id="'+r.id+'">删除</button></div></div>';
+   var note=r.autoNote||r.lastNote;
+   return '<div style="margin-bottom:10px"><div class="mod-line"><button class="toggle" data-act="manage-material" data-id="'+r.id+'" style="font-size:12px;font-weight:600;">'+esc(r.name)+'</button><span style="font-weight:600">'+done+'/'+tp.length+' · '+pr+'%</span></div><div class="bar"><i style="width:'+pr+'%;background:'+(pr>=70?'#1D9E75':pr>=40?'#BA7517':'#B4B2A9')+'"></i></div><div class="tiny muted">'+(note?'最近：'+esc(note)+(r.autoNote?' <span style="color:#1D9E75">· 打卡同步</span>':''):'还没记最近位置')+' · <button class="toggle" data-act="del-material" data-id="'+r.id+'">删除</button></div></div>';
   },'materials',cardView('materials'));
  }
  parts.materials+='</div>';
@@ -4166,6 +4198,95 @@ function compareRun(){
  h+='</tbody></table></div><button class="btn wide" data-act="sheet-close" style="margin-top:10px">关闭</button>';
  showSheet(h);
 }
+/* ===== v162 错因排查（方案 B）：只统计已录入错题，不造错误率 ===== */
+/* 看一组错因下的具体题目（排行点题数 / 热力图点格子共用） */
+function weakGroupSheet(code,mod){
+ var list=weakMistakes().filter(function(m){
+  if(code&&allReasonCodes(m).indexOf(code)<0)return false;
+  if(mod&&(m.module||'未分模块')!==mod)return false;
+  return true;
+ });
+ var h='<h2>'+esc(mod?mod+' · ':'')+esc(code||'这组')+'</h2><div class="tiny muted" style="margin-bottom:10px">共 '+list.length+' 题 · 以下是已录入的错题，点开看详情</div>';
+ if(!list.length)h+='<div class="empty" style="padding:14px">没有匹配的错题</div>';
+ list.forEach(function(m){h+='<button class="qa" data-act="view-mistake" data-id="'+m.id+'"><span class="grow">'+esc(m.module||'')+(m.subModule?' · '+esc(m.subModule):'')+(m.qNo?' 第'+m.qNo+'题':'')+'<span class="tiny muted" style="display:block">'+esc((m.content||m.answer||'').slice(0,40))+'</span></span></button>'});
+ h+='<button class="btn wide" data-act="weak-recite" data-code="'+esc(code||'')+'" style="margin-top:8px">去背这组</button>';
+ showSheet(h);
+}
+/* 把一组错因的错题送进背诵复习：直接把这些题设为今天到期、进入待背池（复用 SRS 的 due） */
+function weakRecite(code){
+ var ids={};weakGroups().forEach(function(o){if(o.code===code)o.ids.forEach(function(id){ids[id]=1})});
+ var list=(ST.mistakes||[]).filter(function(m){return ids[m.id]});
+ if(!list.length){toast('这组没有错题');return}
+ var n=0;list.forEach(function(m){m.srs=m.srs||{due:today(),interval:0,reps:0,lapses:0};m.srs.due=today();m.due=today();n++});
+ save();hideSheet();toast('已把 '+n+' 道题设为今天到期，去背诵板块即可背到');go('recite');
+}
+function weakMistakes(){
+ var src=UI.weakSrc||'全部';
+ return (ST.mistakes||[]).filter(function(m){return src==='全部'||(m.sourceType||'自由来')===src});
+}
+/* 错因聚合：按细分 reasonCode 归组，一题多因分别计；返回排行所需字段 */
+function weakGroups(){
+ var list=weakMistakes(),g={};
+ list.forEach(function(m){
+  var rs=reasonsOf(m),codes=allReasonCodes(m);
+  codes.forEach(function(code){
+   var r=rs.find(function(x){return (x.reasonCode||'未分类')===code})||{};
+   var cat=r.category||'',src=m.sourceType||'自由来',date=m.baseDate||m.due||'',mod=m.module||'未分模块';
+   if(!g[code])g[code]={code:code,cat:cat,n:0,ids:{},srcs:{},mods:{},last:'',hasCat:cat};
+   var o=g[code];o.n++;o.ids[m.id]=1;o.srcs[src]=1;o.mods[mod]=1;if(date>o.last)o.last=date;
+   if(!o.hasCat&&cat)o.hasCat=cat;
+  });
+ });
+ return Object.keys(g).map(function(k){
+  var o=g[k];o.qty=Object.keys(o.ids).length;o.srcN=Object.keys(o.srcs).length;
+  o.ids=Object.keys(o.ids);o.srcList=Object.keys(o.srcs);
+  return o;
+ });
+}
+/* 优先级因子：复现次数(题数) + 还在复习队列未完成 + 最近 7 天又出现 */
+function weakPriority(o){
+ var inQueue=o.ids.filter(function(id){var m=getMistake(id);return m&&isNewItem(m)}).length;
+ var recent=o.last?(dayDiff(o.last,today())<=7?1:0):0;
+ return o.qty*2+inQueue*3+recent*4;
+}
+function weaknessCard(){
+ var list=weakMistakes();
+ if(!list.length)return '<div class="card"><h2 style="margin-bottom:6px">错因排查</h2><div class="tiny muted">还没有录入错题。记几道错题后，这里会告诉你错因聚集在哪、先补哪个。</div></div>';
+ var groups=weakGroups().sort(function(a,b){return b.qty-a.qty||(b.last||'').localeCompare(a.last||'')});
+ var srcSet={};list.forEach(function(m){srcSet[m.sourceType||'自由来']=1});
+ var h='<div class="card"><div class="head" style="flex-wrap:wrap;gap:6px;margin-bottom:8px"><h2>错因排查</h2><span class="tiny muted">基于 '+list.length+' 道已录错题 · 不代表错误率</span></div>';
+ h+='<div class="chips" style="margin-bottom:6px"><button class="chip '+((UI.weakSrc||'全部')==='全部'?'on':'')+'" data-act="weak-src" data-v="全部">全部来源</button>'+Object.keys(srcSet).map(function(s){return '<button class="chip '+((UI.weakSrc||'全部')===s?'on':'')+'" data-act="weak-src" data-v="'+esc(s)+'">'+esc(s)+'</button>'}).join('')+'</div>';
+ var tab=UI.weakTab||'rank';
+ h+='<div class="seg" style="margin-bottom:8px"><button class="'+(tab==='rank'?'on':'')+'" data-act="weak-tab" data-v="rank">错因排行</button><button class="'+(tab==='heat'?'on':'')+'" data-act="weak-tab" data-v="heat">错因 × 模块</button><button class="'+(tab==='todo'?'on':'')+'" data-act="weak-tab" data-v="todo">待攻克</button></div>';
+ if(tab==='rank'){
+  h+='<div class="tiny muted" style="margin-bottom:6px">按复现度排序：题数多、跨来源多、最近又出现的排前面。点一行看这组题。</div>';
+  groups.slice(0,12).forEach(function(o,i){
+   h+='<div class="row" style="padding:6px 0;border-top:.5px solid var(--line)"><span class="tiny muted" style="width:18px;flex:none;">'+(i+1)+'</span><span class="grow tiny"><b>'+esc(o.code)+'</b>'+(o.hasCat?' · '+esc(o.hasCat.split('、')[0]):'')+'<span class="tiny muted" style="display:block">'+o.srcN+' 个来源'+(o.last?' · 最近 '+cnDate(o.last):'')+'</span></span><button class="btn sm" data-act="weak-group" data-code="'+esc(o.code)+'">'+o.qty+' 题</button></div>';
+  });
+  h+='<div class="tiny muted" style="margin-top:8px">来源覆盖：'+Object.keys(srcSet).map(function(s){var n=list.filter(function(m){return (m.sourceType||'自由来')===s}).length;return esc(s)+' '+n}).join(' · ')+'。录入多的来源会被放大，看数时留意。</div>';
+ }else if(tab==='heat'){
+  var mods=[],codes={};
+  groups.slice(0,5).forEach(function(o){codes[o.code]=1});
+  list.forEach(function(m){var md=m.module||'未分模块';if(mods.indexOf(md)<0)mods.push(md)});
+  mods.sort(function(a,b){return list.filter(function(m){return (m.module||'未分模块')===b}).length-list.filter(function(m){return (m.module||'未分模块')===a}).length});
+  var cs=Object.keys(codes),cells={};
+  list.forEach(function(m){var md=m.module||'未分模块';allReasonCodes(m).forEach(function(c){if(codes[c])cells[md+'|'+c]=(cells[md+'|'+c]||0)+1})});
+  h+='<div class="tiny muted" style="margin-bottom:6px">格内是已录错题数，颜色深浅=聚集程度，不是错误率。点格子看题。</div><div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:11px"><thead><tr><th style="text-align:left;padding:4px;color:var(--muted)">模块</th>'+cs.map(function(c){return '<th style="padding:4px;color:var(--muted)">'+esc(c)+'</th>'}).join('')+'</tr></thead><tbody>';
+  mods.slice(0,8).forEach(function(md){
+   h+='<tr><td style="padding:4px;border-top:.5px solid var(--line);word-break:break-all">'+esc(md)+'</td>'+cs.map(function(c){var n=cells[md+'|'+c]||0,bg=n>=4?'#AACDB6':n>=3?'#C6DFCD':n===2?'#DCEBE0':n===1?'#EDF4EE':'#F7F7F3';return '<td style="padding:4px;border-top:.5px solid var(--line);text-align:center;background:'+bg+'"><button class="toggle" data-act="weak-cell" data-s="'+esc(md)+'" data-c="'+esc(c)+'">'+(n||'·')+'</button></td>'}).join('')+'</tr>';
+  });
+  h+='</tbody></table></div><div class="tiny muted" style="margin-top:6px">一题多因会分别计入各格，格数之和可能大于题数。</div>';
+ }else{
+  var todo=groups.map(function(o){return{o:o,p:weakPriority(o)}}).sort(function(a,b){return b.p-a.p}).slice(0,6);
+  h+='<div class="tiny muted" style="margin-bottom:6px">优先级 = 题数 + 还在复习队列 + 最近 7 天又出现。点「去背这组」把这一组错题送进背诵复习。</div>';
+  todo.forEach(function(t,i){
+   var o=t.o,inQ=o.ids.filter(function(id){var m=getMistake(id);return m&&isNewItem(m)}).length,recent=o.last&&dayDiff(o.last,today())<=7;
+   h+='<div style="border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-bottom:8px"><div class="row" style="justify-content:space-between"><b class="small">'+esc(o.code)+'</b><span class="tiny" style="color:var(--clay,#B97965)">优先 '+(i+1)+'</span></div><div class="tiny muted" style="margin:3px 0 7px">'+o.qty+' 题 · '+inQ+' 道待背'+(recent?' · 最近又错':'')+(o.last?' · '+cnDate(o.last):'')+'</div><div class="row" style="gap:6px"><button class="btn sm" data-act="weak-recite" data-code="'+esc(o.code)+'">去背这组</button><button class="btn sm plain" data-act="weak-task-add" data-code="'+esc(o.code)+'">加入今日</button></div></div>';
+  });
+  h+='<div class="tiny muted">口径说明：这里统计的是已录错题里的错因堆积，不代表做题错误率；录入多的错因会被放大。</div>';
+ }
+ h+='</div>';return h;
+}
 function matrixCard(){
  var subs=[],reasons=[],cells={};
  ST.mistakes.forEach(function(m){var sb=m.subModule||m.module||'未分模块';if(subs.indexOf(sb)<0)subs.push(sb);allReasonCodes(m).forEach(function(rc){if(reasons.indexOf(rc)<0)reasons.push(rc);cells[sb+'|'+rc]=(cells[sb+'|'+rc]||0)+1})});
@@ -4221,7 +4342,7 @@ function renderAnalysis(){
  h+='<div class="seg" style="margin-bottom:10px"><button class="on" data-act="ana-mode" data-v="paper">📄 套卷</button><button data-act="ana-mode" data-v="practice">📘 练习册</button></div>';
  h+='<div class="seg" style="margin-bottom:10px"><button class="'+(UI.anaType==='xingce'?'on':'')+'" data-act="ana-type" data-v="xingce">行测</button><button class="'+(UI.anaType==='shenlun'?'on':'')+'" data-act="ana-type" data-v="shenlun">申论</button></div>';
  h+='<div class="chips"><button class="chip '+(UI.source==='全部'?'on':'')+'" data-act="ana-src" data-v="全部">全部</button>'+SOURCES.map(function(s){return '<button class="chip '+(UI.source===s?'on':'')+'" data-act="ana-src" data-v="'+s+'">'+s+'</button>'}).join('')+'</div>';
- h+=matrixCard();
+ h+=weaknessCard();
  h+=weakTaskCard();
  if(!list.length){document.getElementById('page-analysis').innerHTML=h+'<div class="card"><div class="empty">这个筛选下还没有套卷</div></div>';return}
  h+='<div class="card"><label>选择套卷</label><select id="sel-paper">'+list.map(function(x){return '<option value="'+x.id+'" '+(p&&x.id===p.id?'selected':'')+'>'+esc(x.name)+' · '+cnDate(x.date)+'</option>'}).join('')+'</select></div>';
@@ -4472,6 +4593,14 @@ function batchSourceSave(){
  toast('已把 '+n+' '+(scope==='mistake'?'道错题':'条知识点')+'移到「'+name+'」');
  (scope==='mistake'?renderMistakes:renderNotes)();
 }
+/* v162-12：多选批量复盘——把勾选的错题一起设为今天到期，送进背诵复习 */
+function batchRecite(){
+ var list=batchSelectedList('mistake');
+ if(!list.length){toast('请先勾选要复盘的错题');return}
+ var n=0;list.forEach(function(m){m.srs=m.srs||{due:today(),interval:0,reps:0,lapses:0};m.srs.due=today();m.due=today();n++});
+ UI.batchSel.mistake={};UI.batchMode=false;save();hideSheet();
+ toast('已把 '+n+' 道错题设为今天到期，去背诵板块即可一次复盘');go('recite');
+}
 function batchBarHTML(scope){
  var list=batchSelectedList(scope),n=list.length,isM=scope==='mistake';
  return '<div class="batchbar"><div class="row" style="align-items:center;gap:6px;flex-wrap:wrap">'
@@ -4480,6 +4609,7 @@ function batchBarHTML(scope){
   +'<span class="small muted">已选 <b style="color:var(--teal)">'+n+'</b> '+(isM?'道':'条')+'</span>'
   +'<span style="flex:1"></span>'
   +'<button class="btn sm primary" data-act="batch-move" data-scope="'+scope+'"'+(n?'':' disabled')+'>移到来源</button>'
+  +(isM?'<button class="btn sm" data-act="batch-recite" data-scope="mistake"'+(n?'':' disabled')+'>批量复盘</button>':'')
   +'<button class="btn sm" data-act="batch-mode" data-scope="'+scope+'">退出</button>'
   +'</div></div>';
 }
@@ -4496,7 +4626,7 @@ function srcTypesSheet(){
 }
 function renderMistakes(){
  var h='<div class="head"><h1>错题本</h1><div><button class="btn sm" data-act="batch-mode" data-scope="mistake">'+(UI.batchMode==='mistake'?'退出多选':'批量移动来源')+'</button> <button class="btn sm" data-act="export-sheet">导出</button> <button class="btn sm" data-act="ms-new" data-type="mistake">里程碑</button> <button class="btn sm" data-act="pack-import">导入框选包</button> <button class="btn sm" data-act="pdf-import-sheet">PDF 框选</button> <button class="btn primary sm" data-act="new-mistake">+ 记一道</button></div></div>';
- h+='<div class="chips"><button class="chip '+(UI.mistakeFilter==='全部'?'on':'')+'" data-act="mistake-filter" data-v="全部">全部来源</button>'+srcTypes().map(function(s){return '<button class="chip '+(UI.mistakeFilter===s?'on':'')+'" data-act="mistake-filter" data-v="'+esc(s)+'">'+esc(s)+'</button>'}).join('')+'<button class="chip" data-act="src-types-sheet">＋ 管理来源</button></div>';
+ h+='<div class="chips"><button class="chip '+(UI.mistakeFilter==='全部'?'on':'')+'" data-act="mistake-filter" data-v="全部">全部来源</button>'+allSourceTypes().map(function(s){return '<button class="chip '+(UI.mistakeFilter===s?'on':'')+'" data-act="mistake-filter" data-v="'+esc(s)+'">'+esc(s)+'</button>'}).join('')+'<button class="chip" data-act="src-types-sheet">＋ 管理来源</button></div>';
  h+=searchBoxHTML('mistake',UI.searchMistake,0);
  var list=ST.mistakes.filter(function(x){return UI.mistakeFilter==='全部'||x.sourceType===UI.mistakeFilter});
  if(UI.searchMistake){var q=UI.searchMistake;list=list.filter(function(x){return fuzzyHit([x.module,x.subModule,x.sourceType,x.sourceName,x.sourceDetail,x.category,x.reasonCode,x.fixMethod,x.content,x.question,x.ocrText,x.ocrAnswer,x.answer].join(' '),q)||reasonsOf(x).some(function(r){return fuzzyHit([r.category,r.reasonCode,r.reasonDetail,r.fixMethod,r.concrete].join(' '),q)})})}
@@ -4964,8 +5094,8 @@ function renderNoteLinks(){
 }
 function mistakeForm(m){
  var exam=m?(m.examType||'xingce'):'xingce',mods=moduleNames(exam==='xingce');
- var h='<h2>'+(m?'编辑错题':'记一道错题')+'</h2><div class="field"><label>考试类型</label><select id="m-exam"><option value="xingce" '+(exam==='xingce'?'selected':'')+'>行测</option><option value="shenlun" '+(exam==='shenlun'?'selected':'')+'>申论</option></select></div><div class="field"><label>来源类型</label><select id="m-type">'+srcTypes().map(function(s){return '<option '+(m&&m.sourceType===s?'selected':'')+'>'+esc(s)+'</option>'}).join('')+'</select><div class="tiny muted" style="margin-top:4px">四类固定来源可改名/增删，去错题本顶部「＋ 管理来源」。</div></div>';
- h+='<div class="grid2"><div class="field"><label>来源名称</label><input id="m-src" value="'+esc(m?m.sourceName:'')+'" placeholder="书名 / APP / 讲义"></div><div class="field"><label>位置</label><input id="m-pos" value="'+esc(m?m.sourceDetail:'')+'" placeholder="页码 / 题号 / 小节"></div></div>';
+ var h='<h2>'+(m?'编辑错题':'记一道错题')+'</h2><div class="field"><label>考试类型</label><select id="m-exam"><option value="xingce" '+(exam==='xingce'?'selected':'')+'>行测</option><option value="shenlun" '+(exam==='shenlun'?'selected':'')+'>申论</option></select></div><div class="field"><label>来源类型</label><select id="m-type">'+allSourceTypes().map(function(s){return '<option '+(m&&m.sourceType===s?'selected':'')+'>'+esc(s)+'</option>'}).join('')+'</select><div class="tiny muted" style="margin-top:4px">含资料库（电脑端框选导回的书自动归这类）；四类固定来源可改名/增删，去错题本顶部「＋ 管理来源」。</div></div>';
+ h+='<div class="grid2"><div class="field"><label>来源名称</label><input id="m-src" list="m-src-list" value="'+esc(m?m.sourceName:'')+'" placeholder="书名 / APP / 讲义"><datalist id="m-src-list">'+sourceNameCandidates().map(function(s){return '<option value="'+esc(s)+'">'}).join('')+'</datalist><div class="tiny muted" style="margin-top:3px">点框能选资料库里已有的书名，也可自己输。</div></div><div class="field"><label>位置</label><input id="m-pos" value="'+esc(m?m.sourceDetail:'')+'" placeholder="页码 / 题号 / 小节"></div></div>';
  h+='<div class="grid2"><div class="field"><label>模块</label><select id="m-module">'+mods.map(function(x){return '<option '+(m&&m.module===x?'selected':'')+'>'+x+'</option>'}).join('')+'</select></div><div class="field"><label>子模块</label><select id="m-sub"><option value="">无</option>'+subNames(exam==='xingce',m?m.module:mods[0]).map(function(x){return '<option '+(m&&m.subModule===x?'selected':'')+'>'+x+'</option>'}).join('')+'</select></div></div>';
  h+='<div class="grid2"><div class="field"><label>题号</label><input id="m-qno" value="'+esc(m?m.qNo:'')+'" placeholder="如 23"></div><div class="field"><label>录入日期</label><input type="date" id="m-date" value="'+(m?m.baseDate:today())+'"></div></div>';
  h+='<div class="field"><label>题目内容 / 关键词（闪卡正面）</label><textarea id="m-content" style="min-height:50px">'+esc(m?m.content:'')+'</textarea></div>';
@@ -5752,11 +5882,11 @@ function importMaterials(list,over){
   var mod=String(m.module||'').trim()||guessModule(name),tags=parseTags(m.tags!=null?m.tags:m.tag);
   if(MODULES.indexOf(mod)<0)mod='其他';
   if(exist[name]){
-   if(over){var old=exist[name];old.topics=mkTopics();if(m.lastNote)old.lastNote=String(m.lastNote);old.module=mod;old.tags=tags}
+   if(over){var old=exist[name];old.topics=mkTopics();if(m.lastNote)old.lastNote=String(m.lastNote);old.module=mod;old.tags=tags;setAutoMaterialNote(old)}
    else skip.push('「'+name+'」已存在');
    added++;return;
   }
-  var nm={id:uid(),name:name,topics:mkTopics(),lastNote:String(m.lastNote||''),module:mod,tags:tags,createdAt:Date.now()};
+  var nm={id:uid(),name:name,topics:mkTopics(),lastNote:String(m.lastNote||''),module:mod,tags:tags,createdAt:Date.now()};setAutoMaterialNote(nm);
   ST.materials.push(nm);exist[name]=nm;added++;
  });
  save();return {added:added,skip:skip};
@@ -5811,11 +5941,11 @@ function importCourses(list,over){
   var mod=String(c.module||'').trim()||guessModule(name),tags=parseTags(c.tags!=null?c.tags:c.tag);
   if(MODULES.indexOf(mod)<0)mod='其他';
   if(exist[name]){
-   if(over){var old=exist[name];old.totalLessons=total;old.covered=covered.slice();old.mainNext=Math.min(total,next);old.teacher=String(c.teacher||'');old.minPerLesson=num(c.minPerLesson)||45;if(lessons.length)old.lessons=lessons;old.module=mod;old.tags=tags}
+   if(over){var old=exist[name];old.totalLessons=total;old.covered=covered.slice();old.mainNext=Math.min(total,next);old.startLesson=Math.min(total,next);old.teacher=String(c.teacher||'');old.minPerLesson=num(c.minPerLesson)||45;if(lessons.length)old.lessons=lessons;old.module=mod;old.tags=tags}
    else skip.push('「'+name+'」已存在');
    added++;return;
   }
-  ST.courses.push({id:uid(),name:name,teacher:String(c.teacher||''),minPerLesson:num(c.minPerLesson)||45,totalLessons:total,mainNext:Math.min(total,next),covered:covered.slice(),lessons:lessons,module:mod,tags:tags,reviews:[],createdAt:Date.now()});
+  ST.courses.push({id:uid(),name:name,teacher:String(c.teacher||''),minPerLesson:num(c.minPerLesson)||45,totalLessons:total,mainNext:Math.min(total,next),startLesson:Math.min(total,next),covered:covered.slice(),lessons:lessons,module:mod,tags:tags,reviews:[],createdAt:Date.now()});
   exist[name]=1;added++;
  });
  save();return {added:added,skip:skip};
@@ -6077,6 +6207,8 @@ function focusCardHTML(){
  var hs=ST.focusHabits||[],on=ST.focusHabitLog[d]||[],hd=hs.filter(function(hb){return on.indexOf(hb.id)>=0}).length;
  var h='<div class="card"><div class="head" style="margin-bottom:8px"><h2>专注</h2><div><button class="toggle" data-act="focus-stats">日 · 周 · 月统计</button> · <button class="btn sm primary" data-act="focus-sheet">开始专注</button></div></div>';
  h+='<div class="tiny muted" style="margin-bottom:8px;">今日专注 <b style="color:var(--teal)">'+fmtClock(sec)+'</b> · '+logs.length+' 段。今日安排是计划，这里是实际执行与复盘。</div>';
+ var lapLogs=(ST.focusLog||[]).filter(function(x){return x.laps&&x.laps.length});
+ if(lapLogs.length)h+='<div class="row" style="margin:-2px 0 8px"><span class="tiny muted grow">已记录分段专注 '+lapLogs.length+' 次</span><button class="toggle" data-act="focus-lap-review">分段复盘</button></div>';
  h+='<div class="focus-habit-box"><div class="row" style="margin-bottom:5px;"><span class="tiny" style="font-weight:600;">今日习惯 · 点圆点打卡（'+hd+'/'+hs.length+'）</span><span><button class="toggle" data-act="focus-habit-add">+ 加习惯</button> · <button class="toggle" data-act="focus-habit-manage">管理</button></span></div>'+focusHabitRowHTML(d,true)+'<div class="tiny muted" style="margin-top:5px;">点圆点打卡或取消；「管理」里可改名、删除习惯。</div></div>';
  if(logs.length){
   h+='<div class="tiny muted" style="margin:9px 0 2px;">最近专注</div>';
@@ -6135,6 +6267,41 @@ function focusSheet(){
   Array.prototype.forEach.call(document.querySelectorAll('#sheet [data-act="focus-min"]'),function(b){b.classList.remove('on')});
  };
 }
+/* v162-14：分段计时——点一次小旗记一段（纯序号，不打字）。
+   单次 = 当前专注时长 - 上一段累计（focusSec 已排除休息），累计 = 当前专注时长。
+   正计时 / 倒计时都支持，记录的是「这一段用了多久」。 */
+function focusLap(){
+ var f=UI.focus;if(!f)return;
+ f.laps=f.laps||[];
+ var cum=focusSec(),prev=f.laps.length?f.laps[f.laps.length-1].cum:0;
+ var seg=Math.max(0,cum-prev);
+ f.laps.push({no:f.laps.length+1,cum:cum,sec:seg});
+ toast('已记第 '+f.laps.length+' 段 · '+fmtClock(seg));
+ if(document.getElementById('focushud')){var badge=document.getElementById('fh-laps');if(badge)badge.textContent='已记 '+f.laps.length+' 段'}
+ if(document.getElementById('fd-laps'))focusDetailRenderLaps();
+}
+/* 删某一段后重排序号、重算累计（单次 sec 不变），保证累计链连续 */
+function focusLapDel(no){
+ var f=UI.focus;if(!f||!f.laps)return;
+ var n=num(no);f.laps=f.laps.filter(function(l){return l.no!==n});
+ var cum=0;f.laps.forEach(function(l,i){l.no=i+1;cum+=l.sec;l.cum=cum});
+ toast('已删第 '+n+' 段');
+ var badge=document.getElementById('fh-laps');if(badge)badge.textContent=f.laps.length?('已记 '+f.laps.length+' 段'):'';
+ focusDetailRenderLaps();
+}
+/* 详情面板分段列表：显示序号 / 单次 / 累计，可删最后一段 */
+function focusLapsHTML(laps,allowDel){
+ laps=laps||[];if(!laps.length)return '<div class="tiny muted">还没记段。做题时点「记一次」或浮窗的「记次」，每完成一篇/一个模块点一下，自动记这一段用时。</div>';
+ var h='<div class="tiny muted" style="margin-bottom:4px">段号 · 单次 / 累计（休息不计入）</div>';
+ laps.forEach(function(l){
+  h+='<div class="row" style="padding:4px 0;border-top:.5px solid var(--line)"><span class="pill blue" style="margin:0 8px 0 0;">'+l.no+'</span><span class="grow tiny">第 '+l.no+' 段</span><span class="tiny">'+fmtClock(l.sec)+' / '+fmtClock(l.cum)+'</span>'+(allowDel?'<button class="toggle" data-act="focus-lap-del" data-no="'+l.no+'" style="margin-left:6px;font-size:11px;">删</button>':'')+'</div>';
+ });
+ return h;
+}
+function focusDetailRenderLaps(){
+ var box=document.getElementById('fd-laps');if(!box||!UI.focus)return;
+ box.innerHTML=focusLapsHTML(UI.focus.laps,true);
+}
 function focusGo(){
  var d=UI.focusDraft||{mode:'up',min:25};
  var sel=document.getElementById('f-task');
@@ -6154,7 +6321,7 @@ function focusGo(){
   }
   if(!(num(d.min)>=1&&num(d.min)<=600))d.min=25; // 兜底：预设被清空且没填自定义时用 25
  }
- UI.focus={mode:d.mode,target:d.mode==='down'?d.min*60:0,minutes:d.min,key:key,label:label||'自由专注',module:module,acc:0,pausedAt:Date.now(),paused:false,tick:null,warned:false,restStart:0,restSec:0};
+ UI.focus={mode:d.mode,target:d.mode==='down'?d.min*60:0,minutes:d.min,key:key,label:label||'自由专注',module:module,acc:0,pausedAt:Date.now(),paused:false,tick:null,warned:false,restStart:0,restSec:0,laps:[]};
  UI.focusDraft=null;   /* 下一次从专注板块进来不继承这条任务的预置 */
  hideSheet();
  focusHUDCreate();
@@ -6169,7 +6336,8 @@ function focusHUDCreate(){
   +'<div class="fh-name">'+esc(UI.focus.label)+'</div>'
   +'<div id="fh-clock" data-act="focus-detail" title="点开详情">'+(UI.focus.mode==='down'?fmtClock(UI.focus.target):'00:00')+'</div>'
   +'<div class="fh-mode" id="fh-mode"></div>'
-  +'<div class="fh-acts"><button data-act="focus-pause" id="fh-pause">暂停</button><button data-act="focus-detail">详情</button></div>';
+  +'<div class="tiny muted" id="fh-laps" style="margin-top:3px;min-height:12px;font-size:10px;">'+(UI.focus.laps&&UI.focus.laps.length?'已记 '+UI.focus.laps.length+' 段':'')+'</div>'
+  +'<div class="fh-acts"><button data-act="focus-lap" title="记一段（点一下小旗）">⚑ 记次</button><button data-act="focus-pause" id="fh-pause">暂停</button><button data-act="focus-detail">详情</button></div>';
  document.body.appendChild(hud);
  if(UI.fhPos){hud.style.left=UI.fhPos.x+'px';hud.style.top=UI.fhPos.y+'px';hud.style.right='auto'}
  focusHUDPaint();focusHUDDrag();
@@ -6213,6 +6381,7 @@ function focusDetailSheet(){
  h+='<div class="fh-detail-clock'+(f.paused?' rest':'')+'" id="fd-clock">'+fmtClock(f.paused?rest:left)+'</div>';
  h+='<div class="fh-detail-sub" id="fd-sub">'+(f.paused?'☕ 休息中 · 已休息 '+fmtClock(rest)+' · 暂停时间不计入专注':(down?'距离结束 · 到点会响铃提醒':'已用时长 · 做完点结束'))+'</div>';
  h+='<div class="grid2" style="margin-bottom:8px"><button class="btn" data-act="focus-pause" id="fd-pause">'+(f.paused?'继续专注':'暂停休息')+'</button><button class="btn primary" data-act="focus-finish">结束并记录</button></div>';
+ h+='<div style="border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:8px 0;"><div class="row" style="justify-content:space-between;align-items:center;margin-bottom:4px;"><span class="tiny" style="font-weight:600;">分段计时</span><button class="btn sm" data-act="focus-lap">⚑ 记一次</button></div><div id="fd-laps">'+focusLapsHTML(f.laps,true)+'</div></div>';
  h+='<div class="tiny muted" style="text-align:center;margin:8px 0 10px;">已专注 '+fmtClock(s)+' · 已休息 '+fmtClock(rest)+' · 悬浮窗可拖动、可缩小，点时间回到这里。</div>';
  h+='<button class="btn wide" data-act="sheet-close">返回</button>';
  showSheet(h);
@@ -6263,20 +6432,46 @@ function focusFinish(){
  var s=Math.max(60,f.acc);if(f.tick)clearInterval(f.tick);
  if(UI.fdTick){clearInterval(UI.fdTick);UI.fdTick=null}
  var over=f.mode==='down'&&s>=f.target,hit=f.mode==='down'&&!over;
- UI.focusPending={sec:s,key:f.key,label:f.label,module:f.module,mode:f.mode,minutes:f.minutes,target:f.target,over:over,restSec:f.restSec+(f.paused?Math.floor((Date.now()-f.restStart)/1000):0)};
+ /* 结束时若当前还有一段没记（距上次记点有实质时长），自动补记最后一段，避免漏掉最后一篇 */
+ var autoLap=false;
+ if(f.laps&&f.laps.length){
+  var lastCum=f.laps[f.laps.length-1].cum;
+  if(s-lastCum>=60){f.laps.push({no:f.laps.length+1,cum:s,sec:s-lastCum});autoLap=true}
+ }
+ UI.focusPending={sec:s,key:f.key,label:f.label,module:f.module,mode:f.mode,minutes:f.minutes,target:f.target,over:over,restSec:f.restSec+(f.paused?Math.floor((Date.now()-f.restStart)/1000):0),laps:(f.laps||[]).slice(),autoLap:autoLap};
  var hud=document.getElementById('focushud');if(hud)hud.remove();UI.focus=null;
  var fb=over?'<div class="note" style="background:var(--amberbg);color:var(--amber);margin-bottom:10px;">⏰ 目标 '+fmtClock(f.target)+' 已到，实际专注 '+fmtClock(s)+'（超出 '+(f.warned?'已响铃提醒':'')+'）。</div>'
   :(hit?'<div class="note teal" style="margin-bottom:10px;">提前完成目标 '+fmtClock(f.target)+'，实际专注 '+fmtClock(s)+'。</div>':'');
- showSheet('<h2>专注结束</h2>'+fb+'<div class="note" style="margin-bottom:12px;">本次专注 <b>'+fmtClock(s)+'</b>'+(f.mode==='down'?' · ⏳ 倒计时 '+f.minutes+' 分钟':' · ⏱ 正计时')+(f.key?' · '+esc(f.label):'')+'。'+((UI.focusPending.restSec||0)>0?'其中休息 '+fmtClock(UI.focusPending.restSec)+'（不计入）。':'')+'这件事做完了吗？只有选「完成了」才会给关联任务打勾。</div><button class="btn primary wide" data-act="focus-commit" data-v="1" style="margin-bottom:8px">完成了，记耗时并打勾</button><button class="btn wide" data-act="focus-commit" data-v="0">没完成，只记耗时</button><button class="btn wide" data-act="sheet-close" style="margin-top:8px">先不记</button>');
+ var lapNote=(UI.focusPending.laps&&UI.focusPending.laps.length)?'<div class="note blue" style="margin-bottom:10px">已记 <b>'+UI.focusPending.laps.length+'</b> 段：'+UI.focusPending.laps.map(function(l){return l.no+'.'+fmtClock(l.sec)}).join('　')+(autoLap?'（末段自动补记）':'')+'</div>':'';
+ showSheet('<h2>专注结束</h2>'+fb+'<div class="note" style="margin-bottom:12px;">本次专注 <b>'+fmtClock(s)+'</b>'+(f.mode==='down'?' · ⏳ 倒计时 '+f.minutes+' 分钟':' · ⏱ 正计时')+(f.key?' · '+esc(f.label):'')+'。'+((UI.focusPending.restSec||0)>0?'其中休息 '+fmtClock(UI.focusPending.restSec)+'（不计入）。':'')+'这件事做完了吗？只有选「完成了」才会给关联任务打勾。</div>'+lapNote+'<button class="btn primary wide" data-act="focus-commit" data-v="1" style="margin-bottom:8px">完成了，记耗时并打勾</button><button class="btn wide" data-act="focus-commit" data-v="0">没完成，只记耗时</button><button class="btn wide" data-act="sheet-close" style="margin-top:8px">先不记</button>');
 }
 function focusCommit(v){
  var p=UI.focusPending;if(!p)return;
  var done=v==='1',d=today(),dp=ST.dayPlan[d]=ST.dayPlan[d]||{},actual=dp.actual=dp.actual||{};
  var k=p.key||('focus-'+uid());
  actual[k]=(num(actual[k])||0)+Math.round(p.sec/60);
- ST.focusLog.push({id:uid(),date:d,sec:p.sec,key:p.key,label:p.label,module:p.module,mode:p.mode,minutes:p.minutes,target:p.target,over:!!p.over,restSec:p.restSec||0,done:done,createdAt:Date.now()});
+ ST.focusLog.push({id:uid(),date:d,sec:p.sec,key:p.key,label:p.label,module:p.module,mode:p.mode,minutes:p.minutes,target:p.target,over:!!p.over,restSec:p.restSec||0,laps:(p.laps||[]).slice(),done:done,createdAt:Date.now()});
  if(done&&p.key&&/^t/.test(p.key))toggleDone(d,p.key);
  UI.focusPending=null;hideSheet();renderWork();toast('已记 '+fmtClock(p.sec)+(done&&p.key?'，任务已打勾':''));
+}
+/* v162-14 分段复盘：列出所有带分段的专注，每次各段用时 + 按任务汇总平均 */
+function focusLapReviewSheet(){
+ var logs=(ST.focusLog||[]).filter(function(x){return x.laps&&x.laps.length}).sort(function(a,b){return (b.createdAt||0)-(a.createdAt)});
+ var h='<h2>分段复盘</h2><div class="note blue" style="margin-bottom:10px;">每次做题点「记次」记下的分段：段号是做题顺序（你可对着试卷标第几篇/哪个模块），显示每段用时和累计。休息不计入。</div>';
+ if(!logs.length){h+='<div class="empty" style="padding:16px">还没有分段记录。开始专注后点浮窗的「⚑ 记次」，做完一段记一下。</div>';showSheet(h);return}
+ /* 按任务/模块汇总：同一件事的历次分段，看平均每段多久 */
+ var agg={};
+ logs.forEach(function(x){var k=x.label||x.module||'自由专注';if(!agg[k])agg[k]={n:0,sec:0,times:0};agg[k].times++;x.laps.forEach(function(l){agg[k].n++;agg[k].sec+=l.sec||0})});
+ h+='<div class="small" style="font-weight:600;margin:4px 0 6px;">按任务汇总（平均每段）</div>';
+ Object.keys(agg).sort(function(a,b){return agg[b].sec-agg[a].sec}).forEach(function(k){
+  var a=agg[k],avg=a.n?Math.round(a.sec/a.n):0;
+  h+='<div class="row" style="padding:5px 0;border-top:.5px solid var(--line)"><span class="grow tiny">'+esc(k)+'</span><span class="tiny muted">'+a.n+' 段 · 平均 '+fmtClock(avg)+'</span></div>';
+ });
+ h+='<div class="small" style="font-weight:600;margin:12px 0 6px;">历次记录</div>';
+ logs.slice(0,40).forEach(function(x){
+  h+='<div style="border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-bottom:8px;"><div class="row" style="justify-content:space-between"><b class="tiny">'+esc(x.label||x.module||'自由专注')+'</b><span class="tiny muted">'+cnDate(x.date)+' · 共 '+fmtClock(x.sec)+'</span></div><div class="row" style="flex-wrap:wrap;gap:5px;margin-top:5px;">'+x.laps.map(function(l){return '<span class="pill blue" style="margin:0">'+l.no+' · '+fmtClock(l.sec)+'</span>'}).join('')+'</div></div>';
+ });
+ showSheet(h);
 }
 function focusWeekStart(date){var w=new Date(date+'T00:00:00').getDay();return addDays(date,-((w+6)%7))}
 function focusStatsSheet(){
@@ -6557,6 +6752,9 @@ document.addEventListener('click',function(e){
  }
  else if(a==='focus-go'){focusGo();return}
  else if(a==='focus-pause'){focusPause();return}
+ else if(a==='focus-lap'){focusLap();return}
+ else if(a==='focus-lap-del'){focusLapDel(el.getAttribute('data-no'));return}
+ else if(a==='focus-lap-review'){focusLapReviewSheet();return}
  else if(a==='focus-detail'){if(UI.fhSuppressClick)return;focusDetailSheet();return}
  else if(a==='fh-fold'){
   UI.fhMini=!UI.fhMini;var hud=document.getElementById('focushud');
@@ -6736,14 +6934,14 @@ else if(a==='schemes-sheet'){schemesSheet()}
   confirmBox('删除专题「'+dtx.name+'」？打卡进度也会一起移除。',function(){var d=ST.materials.find(function(x){return x.id===id});if(d&&d.topics[dti])d.topics.splice(dti,1);save();manageMaterial(id);renderWork();toast('专题已删除')});
  }
  else if(a==='save-material-meta'){var mr2=ST.materials.find(function(x){return x.id===id});var me2=document.getElementById('ma-module-edit');if(me2)mr2.module=me2.value;mr2.tags=((UI.tagPick&&UI.tagPick['editMat_'+id])||[]).slice();save();manageMaterial(id);renderWork();toast('分类已保存')}
- else if(a==='save-material-note'){var mr3=ST.materials.find(function(x){return x.id===id});mr3.lastNote=document.getElementById('ma-note').value.trim();save();hideSheet();renderWork();toast('位置已保存')}
+ else if(a==='save-material-note'){var mr3=ST.materials.find(function(x){return x.id===id});mr3.lastNote=document.getElementById('ma-note').value.trim();mr3.autoNote='';save();hideSheet();renderWork();toast('位置已保存')}
  else if(a==='del-material'){confirmBox('删除这份资料？',function(){ST.materials=ST.materials.filter(function(x){return x.id!==id});save();hideSheet();renderWork()})}
  else if(a==='course-sheet'){courseSheet()}
  else if(a==='save-course'){var cn2=document.getElementById('co-name').value.trim();if(!cn2){toast('请填课程名称');return}var cmo=document.getElementById('co-module').value||guessModule(cn2),ctags=(UI.tagPick&&UI.tagPick.newCourse)||[];ST.courses.push({id:uid(),name:cn2,teacher:document.getElementById('co-teacher').value.trim(),minPerLesson:num(document.getElementById('co-min').value)||45,totalLessons:num(document.getElementById('co-total').value)||1,mainNext:num(document.getElementById('co-next').value)||1,covered:[],lessons:[],module:cmo,tags:ctags.slice(),reviews:[],createdAt:Date.now()});save();hideSheet();renderWork();toast('已添加')}
  else if(a==='manage-course'){manageCourse(id)}
  else if(a==='save-course-name'){var cnm=ST.courses.find(function(x){return x.id===id}),cni=document.getElementById('co-name-edit'),cnv=cni&&cni.value.trim();if(!cnm||!cnv){toast('请填课程名称');return}cnm.name=cnv;save();manageCourse(id);renderWork();toast('名称已保存')}
- else if(a==='save-course-main'){var c1=ST.courses.find(function(x){return x.id===id});c1.totalLessons=num(document.getElementById('co-total-edit').value)||1;c1.mainNext=num(document.getElementById('co-next-edit').value)||1;c1.teacher=document.getElementById('co-teacher-edit').value.trim();c1.minPerLesson=num(document.getElementById('co-min-edit').value)||45;var me=document.getElementById('co-module-edit');if(me)c1.module=me.value;c1.tags=((UI.tagPick&&UI.tagPick['editCourse_'+id])||[]).slice();save();manageCourse(id);renderWork();toast('课程信息已保存')}
- else if(a==='toggle-cover'){var c2=ST.courses.find(function(x){return x.id===id}),n2=parseInt(v,10),ix2=c2.covered.indexOf(n2);if(ix2>=0)c2.covered.splice(ix2,1);else c2.covered.push(n2);c2.covered.sort(function(a,b){return a-b});save();manageCourse(id);renderWork()}
+ else if(a==='save-course-main'){var c1=ST.courses.find(function(x){return x.id===id});c1.totalLessons=num(document.getElementById('co-total-edit').value)||1;c1.mainNext=num(document.getElementById('co-next-edit').value)||1;c1.startLesson=c1.mainNext;c1.teacher=document.getElementById('co-teacher-edit').value.trim();c1.minPerLesson=num(document.getElementById('co-min-edit').value)||45;var me=document.getElementById('co-module-edit');if(me)c1.module=me.value;c1.tags=((UI.tagPick&&UI.tagPick['editCourse_'+id])||[]).slice();save();manageCourse(id);renderWork();toast('课程信息已保存')}
+ else if(a==='toggle-cover'){var c2=ST.courses.find(function(x){return x.id===id}),n2=parseInt(v,10),ix2=c2.covered.indexOf(n2);if(ix2>=0)c2.covered.splice(ix2,1);else c2.covered.push(n2);c2.covered.sort(function(a,b){return a-b});recalcMainNext(c2);save();manageCourse(id);renderWork()}
  else if(a==='import-course-lessons'){
   var ci=ST.courses.find(function(x){return x.id===id}),lessons=parseLessonLines(document.getElementById('co-batch').value);
   if(!lessons.length){toast('没识别到讲次');return}
@@ -6855,6 +7053,12 @@ else if(a==='schemes-sheet'){schemesSheet()}
  else if(a==='prac-fold'){UI.pracFold=UI.pracFold||{};UI.pracFold[v]=!UI.pracFold[v];renderPracticeAnalysis()}
  else if(a==='ana-type'){UI.anaType=v;UI.anaPaper='';renderAnalysis()}
  else if(a==='matrix-cell'){matrixCellSheet(el.getAttribute('data-s'),el.getAttribute('data-r'))}
+ else if(a==='weak-src'){UI.weakSrc=v;renderAnalysis()}
+ else if(a==='weak-tab'){UI.weakTab=v;renderAnalysis()}
+ else if(a==='weak-group'){weakGroupSheet(el.getAttribute('data-code'),null)}
+ else if(a==='weak-cell'){weakGroupSheet(el.getAttribute('data-c'),el.getAttribute('data-s'))}
+ else if(a==='weak-recite'){weakRecite(el.getAttribute('data-code'))}
+ else if(a==='weak-task-add'){addTasks(['补强 · '+(el.getAttribute('data-code')||v)+'：专项 30 题 + 错题归因'])}
  else if(a==='ana-src'){UI.source=v;UI.anaPaper='';renderAnalysis()}
  else if(a==='toggle-sub-ana'){UI.subAna[v]=!UI.subAna[v];renderAnalysis()}
  else if(a==='weak-add'){addTasks(['补强 · '+v+'：专项 30 题 + 错题归因'])}
@@ -6971,6 +7175,7 @@ else if(a==='schemes-sheet'){schemesSheet()}
  else if(a==='batch-all'){batchSelectAll(el.getAttribute('data-scope'))}
  else if(a==='batch-clear'){batchClearSel(el.getAttribute('data-scope'))}
  else if(a==='batch-move'){batchMoveSheet(el.getAttribute('data-scope'))}
+ else if(a==='batch-recite'){batchRecite()}
  else if(a==='batch-source-save'){batchSourceSave()}
  else if(a==='pack-import'){packImportSheet()}
  else if(a==='pdf-import-sheet'){pdfImportSheet()}
