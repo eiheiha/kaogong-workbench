@@ -4943,7 +4943,8 @@ function printPlanSheet(){
  h+='<div class="grid2"><div class="field"><label>起始日</label><input id="pp-from" type="date" value="'+esc(f.from)+'" onchange="readPrintForm()"></div>'
   +'<div class="field"><label>结束日'+(f.mode?' · 自动':'')+'</label><input id="pp-to" type="date" value="'+esc(f.to)+'" '+(f.mode?'disabled':'')+' onchange="readPrintForm()"></div></div>';
  h+='<div id="pp-range" class="tiny muted" style="margin:8px 0 12px"></div>';
- h+='<div class="grid2"><button class="btn" data-act="print-preview">打印预览</button><button class="btn primary" data-act="print-go">生成打印页</button></div>';
+ h+='<div class="grid2"><button class="btn" data-act="print-preview">打印预览</button><button class="btn primary" data-act="print-go">生成打印页</button></div>'
+  +'<button class="btn wide" data-act="print-export-pdf" style="margin-top:6px">导出 PDF · 一天一页（手机用这个）</button>';
  h+='<button class="btn wide" data-act="sheet-close" style="margin-top:8px">关闭</button>';
  showSheet(h);refreshPrintRange();
 }
@@ -5226,6 +5227,49 @@ function openPrintDoc(auto){
   setTimeout(function(){clearInterval(t)},6000);
  }
  setTimeout(function(){URL.revokeObjectURL(url)},60000);
+}
+
+/* ============ v173 直出 PDF：打印页渲染成图片塞进 jsPDF，手机不用碰打印对话框 ============ */
+function printPDFName(f){
+ var ds=printDays(f);return '日计划-'+ds[0].replace(/-/g,'')+'-'+ds[ds.length-1].replace(/-/g,'')+'.pdf';
+}
+/* 用隐藏 iframe 跑同一份打印页 HTML，html2canvas 逐页截图，jsPDF 一天一页 A4。
+   和浏览器「打印→存 PDF」不同：手机上不依赖打印对话框的版面设置，点一下直接下载。 */
+function renderPrintPDF(f){
+ return loadVendor('html2canvas.min.js',function(){return !!window.html2canvas})
+  .then(function(){return loadVendor('jspdf.umd.min.js',function(){return !!(window.jspdf&&window.jspdf.jsPDF)})})
+  .then(function(){
+   var html=buildPrintHTML(f);
+   return new Promise(function(res,rej){
+    var fr=document.createElement('iframe');
+    fr.style.cssText='position:fixed;left:-99999px;top:0;width:820px;height:1300px;border:0';
+    fr.srcdoc=html;
+    var tm=setTimeout(function(){try{fr.remove()}catch(e){};rej(new Error('打印页渲染超时'))},20000);
+    fr.onload=function(){setTimeout(function(){
+     try{
+      var papers=fr.contentDocument.querySelectorAll('.paper');
+      if(!papers.length)throw new Error('没有可导出的打印页');
+      var jsPDF=window.jspdf.jsPDF,pdf=new jsPDF({unit:'mm',format:'a4',compress:true}),chain=Promise.resolve();
+      Array.prototype.forEach.call(papers,function(paper,i){
+       chain=chain.then(function(){
+        if(i)pdf.addPage();
+        return window.html2canvas(paper,{scale:2,backgroundColor:'#fff',logging:false,useCORS:true,windowWidth:820,windowHeight:1300}).then(function(cv){
+         pdf.addImage(cv.toDataURL('image/jpeg',0.92),'JPEG',0,0,210,297,undefined,'FAST');
+        });
+       });
+      });
+      chain.then(function(){clearTimeout(tm);fr.remove();res(pdf)}).catch(function(e){clearTimeout(tm);fr.remove();rej(e)});
+     }catch(e){clearTimeout(tm);try{fr.remove()}catch(x){};rej(e)}
+    },150)};
+    document.body.appendChild(fr);
+   });
+  });
+}
+function exportPrintPDF(){
+ readPrintForm();var f=UI.printForm||defaultPrintForm();
+ toast('正在生成 PDF，多页时稍候…');
+ renderPrintPDF(f).then(function(pdf){pdf.save(printPDFName(f));toast('PDF 已导出 '+printDays(f).length+' 页')})
+  .catch(function(e){toast('PDF 导出失败：'+(e&&e.message||e))});
 }
 
 /* ============ v172 拍照认勾：手勾打印页 → 拍照 → 写回 App（只补勾，不撤销已有打卡） ============ */
@@ -7895,6 +7939,7 @@ else if(a==='new-mistake'){UI.newImg='';UI.newAimg='';UI.newStem='';UI.rmImg=fal
  else if(a==='print-mode'){readPrintForm();UI.printForm.mode=parseInt(v,10)||0;if(UI.printForm.mode===2)UI.printForm.to=addDays(UI.printForm.from,1);else if(UI.printForm.mode===4)UI.printForm.to=addDays(UI.printForm.from,3);printPlanSheet()}
  else if(a==='print-preview'){readPrintForm();openPrintDoc(false)}
  else if(a==='print-go'){readPrintForm();openPrintDoc(true)}
+ else if(a==='print-export-pdf'){exportPrintPDF()}
  else if(a==='scan-check-sheet'){scanCheckSheet()}
  else if(a==='scan-pick'){scanPick()}
  else if(a==='scan-detect'){scanDetect()}
