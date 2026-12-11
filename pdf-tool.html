@@ -1310,16 +1310,31 @@ function layoutBoxes(qbs,abs){
   });
   var start=parseInt($('startNo').value,10)||1;
   var ids={};
+  /* v174：讲义/套卷里题号会在每一章重新从 1 开始。旧口径把所有同题号的框都当成同一题的续框，
+     70 页全量时一题挂到 10+ 块，拼图阶段重复解码几千张图 → 浏览器未响应 / Invalid string length。
+     这里按「题号序列段」切分：遇到 1 或号数回退就开新段，续框只在同段内合并。 */
+  function markSegments(arr){
+   var seg=0,prev=null;
+   arr.slice().sort(function(a,b){return (a.page||0)-(b.page||0)||((a.y||0)-(b.y||0))}).forEach(function(b){
+    var n=parseInt(b.no,10);
+    if(!isFinite(n))n=prev;
+    if(!b.cont&&prev!=null&&n!=null&&(n===1||n<prev))seg++;
+    b._seg=seg;if(n!=null)prev=n;
+   });
+  }
+  markSegments(qbs);markSegments(abs);
+  function segKey(w,b){return w+'-'+(b._seg||0)+'-'+b.no}
   function addBox(w,b){
    var id='auto-'+w+'-'+b.page+'-'+b.no+'-'+Math.round(b.y*10000)+(b.cont?'-c':'');
    var o={id:id,page:b.page,x:b.x,y:b.y,w:b.w,h:b.h,auto:true,no:b.no,cont:!!b.cont};
    if(!S[w+'Boxes'][b.page])S[w+'Boxes'][b.page]=[];
    S[w+'Boxes'][b.page].push(o);
-   /* 同一题号可能跨页有多块：主框（非续框）作为代表，按页另存一份供拼接 */
-   if(!b.cont||!ids[w+'-'+b.no])ids[w+'-'+b.no]=id;
-   ids[w+'-'+b.no+'-'+b.page]=id;
-   if(!ids[w+'-'+b.no+'-all'])ids[w+'-'+b.no+'-all']=[];
-   ids[w+'-'+b.no+'-all'].push(id);
+   /* 同一题号在「同一段」内跨页有多块才拼：主框（非续框）作为代表，按页另存一份供拼接 */
+   var k=segKey(w,b);
+   if(!b.cont||!ids[k])ids[k]=id;
+   ids[k+'-'+b.page]=id;
+   if(!ids[k+'-all'])ids[k+'-all']=[];
+   ids[k+'-all'].push(id);
    return o;
   }
   qbs.forEach(function(b){addBox('q',b)});
@@ -1345,13 +1360,19 @@ function layoutBoxes(qbs,abs){
   S.items=qbs.filter(function(qb){return !qb.cont}).map(function(qb,i){
    var no=parseInt(qb.no,10);
    if(!(no>=1))no=start+i;
-   var sameQ=qbs.filter(function(b){return parseInt(b.no,10)===no});
-   var sameA=abs.filter(function(b){return parseInt(b.no,10)===no});
+   var seg=qb._seg||0;
+   var sameQ=qbs.filter(function(b){return parseInt(b.no,10)===no&&(b._seg||0)===seg});
+   var sameA=abs.filter(function(b){return parseInt(b.no,10)===no&&(b._seg||0)===seg});
+   /* 答案 PDF 的分段可能和题目不同（如答案只有一套连续题号）：段内没配到就退回同题号全部，
+      保持旧口径可用，不会因分段把答案丢掉。 */
+   if(!sameA.length)sameA=abs.filter(function(b){return parseInt(b.no,10)===no});
    var ab=sameA[0]||null;
-   var boxOf=function(arr,no){var x=arr.find(function(b){return parseInt(b.no,10)===no&&!b.cont});return x||arr.find(function(b){return parseInt(b.no,10)===no})};
-   var qMain=boxOf(qbs,no),aMain=ab?boxOf(abs,no):null;
-   var idq=ids['q-'+no]||(qMain?ids['q-'+qMain.no]:''),ida=ab?(ids['a-'+no]||ids['a-'+ab.no]):'';
-   var qIds=(ids['q-'+no+'-all']||[idq]).slice(),aIds=ab?(ids['a-'+no+'-all']||[ida]).slice():[];
+   var boxOf=function(arr,no,sg){var hit=arr.filter(function(b){return parseInt(b.no,10)===no&&(b._seg||0)===sg});
+    var x=hit.find(function(b){return !b.cont});return x||hit[0]||arr.find(function(b){return parseInt(b.no,10)===no})};
+   var qMain=boxOf(qbs,no,seg),aMain=ab?boxOf(abs,no,ab._seg||0):null;
+   var kq='q-'+seg+'-'+no,ka='a-'+(ab?(ab._seg||0):seg)+'-'+no;
+   var idq=ids[kq]||(qMain?(ids[segKey('q',qMain)]||''):''),ida=ab?(ids[ka]||ids[segKey('a',ab)]||''):'';
+   var qIds=(ids[kq+'-all']||[idq]).slice(),aIds=ab?(ids[ka+'-all']||[ida]).slice():[];
    function sortIds(arr,w){return arr.slice().sort(function(x,y){var bx=findBox(w,x),by=findBox(w,y);return (bx?bx.page:0)-(by?by.page:0)||((bx&&bx.cont?1:0)-(by&&by.cont?1:0))||((bx?bx.y:0)-(by?by.y:0))})}
    qIds=sortIds(qIds,'q');aIds=sortIds(aIds,'a');
    var qText=fullText('q',no,sameQ),aText=fullText('a',no,sameA);
@@ -2018,6 +2039,8 @@ function detachBox(w,id){
 function loadImg(src){return new Promise(function(res,rej){var im=new Image();im.onload=function(){res(im)};im.onerror=function(){rej(new Error('图片解码失败'))};im.src=src})}
 function stitchImages(w,ids){
  if(!ids||!ids.length)return Promise.resolve('');
+ /* 单块图直接用已裁好的 dataURL，不重复解码成 Image 再取 src（全量时这一步曾放大上千倍） */
+ if(ids.length===1){var ck0=w==='q'?S.qCrops:S.aCrops,b0=findBox(w,ids[0]);return Promise.resolve(ck0[ids[0]]||(b0?cropBox(w,b0):''))}
  return mapLimit(ids,4,function(id){var ck=w==='q'?S.qCrops:S.aCrops;if(ck[id])return ck[id];var b=findBox(w,id);return b?cropBox(w,b):''}).then(function(ds){
   var list=ds.filter(Boolean);if(!list.length)return '';
   return mapLimit(list,4,loadImg).then(function(imgs){
@@ -2036,8 +2059,14 @@ function stitchImages(w,ids){
  })
 }
 function rebuildImages(w){
+ var done=0,total=S.items.length;
  return mapLimit(S.items,4,function(it){
-  return stitchImages(w,itemIds(w,it)).then(function(d){if(w==='q')it.img=d;else it.answerImg=d})
+  return stitchImages(w,itemIds(w,it)).then(function(d){
+   if(w==='q')it.img=d;else it.answerImg=d;
+   done++;
+   if(total>30&&(done%100===0||done===total))updateAutoProg(done,total,'拼接'+(w==='q'?'题目':'解析')+'图 · '+done+' / '+total);
+   return d;
+  })
  })
 }
 /* ===== 共用题干（资料分析 / 一拖五：一大题干 + 多道小题共享同一张题干图） ===== */
@@ -2207,7 +2236,7 @@ function applyRulesToItem(it,opts){
 function lockReason(i,ri){var r=ensureReasons(S.items[i])[ri];if(r){r.ruleLocked=true;r.autoRuleId=r.autoRuleId||'';refreshReasonDOM(i)}}
 function unlockReason(i,ri){var it=S.items[i];if(!it)return;var r=ensureReasons(it)[ri];if(!r)return;r.ruleLocked=false;applyRulesToItem(it);refreshReasonDOM(i)}
 function syncPrimary(it){if(!it)return;var r=ensureReasons(it)[0]||{};it.category=r.category||CATS[0];it.reasonCode=r.reasonCode||'';it.reasonDetail=r.reasonDetail||'';it.fixMethod=r.fixMethod||'';it.concrete=r.concrete||''}
-function makeItem(qb,ab,no){var cat=CATS[0],r=newReason(cat),mod=S.defaultModule||XC[0].name;var it={qNo:String(no),module:mod,subModule:subModuleName(mod,S.defaultSubModule),sourceType:'PDF 导入',sourceName:S.lastSourceName||'',sourceDetail:defaultDetail('q',[qb.id]),autoSourceDetail:true,content:'',answer:'',category:cat,reasonCode:r.reasonCode,reasonDetail:'',fixMethod:r.fixMethod,concrete:'',reasons:[r],noteTerms:[],qId:qb.id,qBoxes:[qb.id],answerId:ab?ab.id:'',aBoxes:ab?[ab.id]:[],img:S.qCrops[qb.id]||'',answerImg:ab?(S.aCrops[ab.id]||''):'',page:qb.page};applyRulesToItem(it);return it}
+function makeItem(qb,ab,no){var cat=CATS[0],r=newReason(cat),mod=S.defaultModule||XC[0].name;var it={qNo:String(no),module:mod,subModule:subModuleName(mod,S.defaultSubModule),sourceType:'PDF 导入',sourceName:S.lastSourceName||'',sourceDetail:defaultDetail('q',[qb.id]),autoSourceDetail:true,freq:'',difficulty:'',content:'',answer:'',category:cat,reasonCode:r.reasonCode,reasonDetail:'',fixMethod:r.fixMethod,concrete:'',reasons:[r],noteTerms:[],qId:qb.id,qBoxes:[qb.id],answerId:ab?ab.id:'',aBoxes:ab?[ab.id]:[],img:S.qCrops[qb.id]||'',answerImg:ab?(S.aCrops[ab.id]||''):'',page:qb.page};applyRulesToItem(it);return it}
 function generateItems(){var qs=allBoxes('q'),as=allBoxes('a');if(!qs.length){alert('请先在题目 PDF 上拖拽框选');return}$('genBtn').disabled=true;$('genBtn').textContent='生成中…';var old=S.items;var start=parseInt($('startNo').value,10)||1;var jobs=qs.map(function(qb){return cropBox('q',qb).then(function(d){S.qCrops[qb.id]=d})}).concat(as.map(function(ab){return cropBox('a',ab).then(function(d){S.aCrops[ab.id]=d})}));Promise.all(jobs).then(function(){
  S.items=qs.map(function(qb,i){
   var keep=old.find(function(it){return itemIds('q',it).indexOf(qb.id)>=0});
@@ -2237,7 +2266,15 @@ function dropBox(i,w,id){
  setupBoxes(w);updateCount(w);
  rebuildImages(w).then(function(){refreshItemDOM(i);if(w==='a')refreshAnswerSelects();else{var sel=document.querySelector('#items .item[data-idx="'+i+'"] select[data-f="answerId"]');if(sel)sel.value=it.answerId||''}});
 }
-function answerOptions(empty){return '<option value="">'+esc(empty)+'</option>'+allBoxes('a').map(function(ab,i){return '<option value="'+ab.id+'">答案第 '+ab.page+' 页 · 第 '+(i+1)+' 块</option>'}).join('')}
+/* v174：之前每道题都渲染两份「全部答案框」下拉，全量 700 题 × 700 框 = 上百万个 option，
+   浏览器直接未响应。改为全页共用一份 datalist，条目里只放轻量的 input。 */
+function syncAnswerDatalist(){
+ var id='answerBoxList',dl=document.getElementById(id);
+ if(!dl){dl=document.createElement('datalist');dl.id=id;document.body.appendChild(dl)}
+ dl.innerHTML=allBoxes('a').map(function(ab,i){return '<option value="'+esc(ab.id)+'" label="答案第 '+ab.page+' 页 · 第 '+(i+1)+' 块"></option>'}).join('');
+}
+function answerBoxLabel(id){var b=findBox('a',id);if(!b)return '';var all=allBoxes('a');var i=all.findIndex(function(x){return x.id===id});return '答案第 '+b.page+' 页 · 第 '+(i+1)+' 块'}
+function answerOptions(empty,i,val){return '<input list="answerBoxList" data-i="'+i+'" data-f="answerId" value="'+esc(val||'')+'" placeholder="'+esc(empty)+'" style="width:100%;padding:6px 8px;border:1px solid #D8CCEE;border-radius:8px">'}
 function addNoteTerm(i,t){
  t=normTerm(t);if(!t||!S.items[i])return;
  var hit=findNote(t);
@@ -2256,7 +2293,8 @@ function addNoteInput(i){var inp=$('know-in-'+i);if(!inp)return;addNoteTerm(i,in
 function dropNote(i,j){if(!S.items[i])return;var a=S.items[i].noteTerms||[];if(a[j]!=null){var gone=a.splice(j,1)[0];if(S.noteOpen[i]===gone)S.noteOpen[i]=null;refreshItemDOM(i)}}
 function toggleNoteDetail(i,j){var t=(S.items[i].noteTerms||[])[j];if(!t)return;S.noteEdit[i]=false;S.noteOpen[i]=(S.noteOpen[i]===t?null:t);refreshItemDOM(i)}
 function shotsHTML(it,i){
- var apick='<div class="grid2" style="margin:8px 0"><div class="field"><label>主解析框（换绑会清空已有解析续框）</label><select data-i="'+i+'" data-f="answerId">'+answerOptions('不配解析图')+'</select></div><div class="field"><label>追加解析框（可逐次添加多个）</label><select data-i="'+i+'" data-f="addAnswerId">'+answerOptions('选择要追加的解析框…')+'</select></div></div>';
+ var bound=it.answerId?answerBoxLabel(it.answerId):'';
+ var apick='<div class="grid2" style="margin:8px 0"><div class="field"><label>主解析框（换绑会清空已有解析续框）</label>'+answerOptions('不配解析图',i,it.answerId)+(bound?'<div class="small muted" style="margin-top:3px">当前：'+esc(bound)+'</div>':'')+'</div><div class="field"><label>追加解析框（可逐次添加多个）</label><input list="answerBoxList" data-i="'+i+'" data-f="addAnswerId" placeholder="选择要追加的解析框…" style="width:100%;padding:6px 8px;border:1px solid #D8CCEE;border-radius:8px"></div></div>';
  /* 图片 base64 不内联进 innerHTML：全量几百道题会把字符串撑到 V8 上限（Invalid string length）。
     这里只放占位，渲染后由 hydrateItemImages() 用 JS 逐个设 src。 */
  var aimg=it.answerImg?'<div class="shotlabel">解析图（已拼接）</div><img class="bigthumb" data-shot="a" alt="解析">':'<div class="shotlabel muted">未连接解析图</div>';
@@ -2311,7 +2349,7 @@ function bindItemFields(scope){
   }else it[f]=el.value;
   if(['module','subModule','sourceName','content'].indexOf(f)>=0&&applyRulesToItem(it))refreshReasonDOM(i);
  }});
- Array.prototype.forEach.call(scope.querySelectorAll('select[data-f="answerId"]'),function(el){var i=parseInt(el.getAttribute('data-i'),10);el.value=S.items[i]?(S.items[i].answerId||''):''});
+ Array.prototype.forEach.call(scope.querySelectorAll('[data-f="answerId"]'),function(el){var i=parseInt(el.getAttribute('data-i'),10);el.value=S.items[i]?(S.items[i].answerId||''):''});
 }
 function refreshItemDOM(i){
  var el=document.querySelectorAll('#items .item')[i];if(!el||!S.items[i])return;
@@ -2324,8 +2362,9 @@ function refreshItemDOM(i){
  box.scrollTop=st;
 }
 function refreshAnswerSelects(){
- Array.prototype.forEach.call(document.querySelectorAll('#items select[data-f="answerId"]'),function(el){var i=parseInt(el.getAttribute('data-i'),10);el.innerHTML=answerOptions('不配解析图');el.value=S.items[i]?(S.items[i].answerId||''):''});
- Array.prototype.forEach.call(document.querySelectorAll('#items select[data-f="addAnswerId"]'),function(el){el.innerHTML=answerOptions('选择要追加的解析框…');el.value=''});
+ syncAnswerDatalist();
+ Array.prototype.forEach.call(document.querySelectorAll('#items [data-f="answerId"]'),function(el){var i=parseInt(el.getAttribute('data-i'),10);el.value=S.items[i]?(S.items[i].answerId||''):''});
+ Array.prototype.forEach.call(document.querySelectorAll('#items [data-f="addAnswerId"]'),function(el){el.value=''});
 }
 function scheduleRender(){clearTimeout(S.renderTimer);S.renderTimer=setTimeout(renderItems,50)}
 function boxChips(w,it,i){
@@ -2379,6 +2418,7 @@ function renderItems(){
  if($('startPageInfo'))renderStartPageUI();
  $('itemCount').textContent=S.items.length+' 道';
  if(!S.items.length){box.innerHTML='<div class="muted small">在题目 PDF 上拖拽框选，拖一道就出一道错题。跨页的题用条目里的「＋续框」补充。</div>';return}
+ syncAnswerDatalist();
  box.innerHTML=S.items.map(function(it,i){
   var head='<div class="itemhead"><b>第 '+esc(it.qNo)+' 题 · <span class="pgedit" title="点一下直接改页码，填 auto 恢复自动推算" onclick="editPage('+i+');event.stopPropagation()">'+esc(itemPage(it))+' ✎</span>'+(S.activeItem===i?' <span class="small muted">· 当前</span>':'')+'</b><button class="danger sm" onclick="event.stopPropagation();removeItem('+i+')">删除该题</button></div>';
   var f='<div class="iform">'
