@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v178';
+var APP_VER='v179';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -1738,7 +1738,7 @@ function doneKey(t){return ST.taskDone[t]||(ST.taskDone[t]={})}
 function partOf(t,k){var v=doneKey(t)[k];if(!v)return 0;if(v===true)return 100;if(typeof v==='number')return Math.max(0,Math.min(100,v));if(v.p!=null)return Math.max(0,Math.min(100,v.p));return 100}
 function doneScore(t,k){return partOf(t,k)/100}
 function isDone(t,k){return partOf(t,k)>=100}
-function toggleDone(t,k){var d=doneKey(t);if(d[k])delete d[k];else d[k]=true;syncRefDone(k,!!d[k]);save()}
+function toggleDone(t,k){var d=doneKey(t);if(d[k])delete d[k];else d[k]=true;syncRefDone(k,!!d[k]);(ST.materials||[]).forEach(syncMaterialProgressFromTasks);save()}
 function setPart(t,k,p){var d=doneKey(t);if(p<=0)delete d[k];else if(p>=100)d[k]=true;else d[k]={p:Math.round(p)};syncRefDone(k,p>=100);save()}
 /* 今日任务 / 今日安排打勾 → 引用到的网课讲次、资料专题同步打卡；取消勾则还原本次自动改动。
    只动「这次由打卡自动改的」那一项：用户之前手动打过勾的进度不会被取消任务时抹掉。 */
@@ -1889,6 +1889,53 @@ function setAutoMaterialNote(m){
  if(!m)return;
  var tp=(m.topics||[]).filter(function(x){return x.status==='已搞定'});
  m.autoNote=tp.length?('已搞定：'+tp[tp.length-1].name):'';
+}
+/* v179：资料「最近学到哪」跟随打卡里的篇数进度。
+   任务文案如「超大杯刷题12（第70–75篇…）」→ 提取「第70–75篇」；资料名如「资料分析题库超大杯刷题营」。
+   两者名字不完全一致，用公共中文核心词（≥3字，如“超大杯刷题”）判定归属，避免误伤其他资料。 */
+function extractLessonProgress(text){
+ var s=String(text||'');
+ var re=/第\s*(\d{1,4})\s*[–—~-]\s*(\d{1,4})\s*[篇讲节章]/g,m,best=null,last=0;
+ while((m=re.exec(s))){var a=+m[1],z=+m[2];if(z>=a&&z>last){last=z;best={a:a,z:z,label:'第'+m[1]+'–'+m[2]+'篇'}}}
+ var re2=/第\s*(\d{1,4})\s*[篇讲节章]/g;
+ while((m=re2.exec(s))){var n=+m[1];if(n>last){last=n;best={a:n,z:n,label:'第'+m[1]+'篇'}}}
+ return best;
+}
+/* 取两个字符串里都出现的最长中文/数字核心词块（≥3字），用于资料名↔任务文案的宽松归属判定 */
+function sharedCoreTokens(a,b){
+ var sa=String(a||''),sb=String(b||'');
+ var re=/[\u4e00-\u9fa5A-Za-z0-9]{3,}/g,ta=sa.match(re)||[],out=[];
+ ta.forEach(function(t){
+  if(t.length>=3&&sb.indexOf(t)>=0)out.push(t);
+  /* 长词再切 3~5 字子串，兼容“超大杯刷题12”↔“超大杯刷题营” */
+  for(var L=5;L>=3;L--)for(var i=0;i+L<=t.length;i++){
+   var sub=t.slice(i,i+L);if(sub.length>=3&&sb.indexOf(sub)>=0&&out.indexOf(sub)<0)out.push(sub);
+  }
+ });
+ return out;
+}
+function materialMatchesText(m,text){
+ var name=m&&m.name||'';
+ if(!name)return false;
+ if(String(text||'').indexOf(name)>=0)return true;
+ return sharedCoreTokens(name,text).some(function(t){return t.length>=3});
+}
+/* 扫描已完成任务，取该资料相关的最新篇数写入 autoNote；无完成记录则退回专题口径 */
+function syncMaterialProgressFromTasks(m){
+ if(!m)return '';
+ var best=null;
+ (ST.tasks||[]).forEach(function(x){
+  if(!x||!isDone(x.date||today(),'t'+x.id))return;
+  if(!materialMatchesText(m,x.text))return;
+  var p=extractLessonProgress(x.text);
+  if(p&&(!best||p.z>best.z))best=p;
+ });
+ if(best){
+  m.autoNote=best.label+'（打卡同步）';
+  return m.autoNote;
+ }
+ setAutoMaterialNote(m);
+ return m.autoNote||'';
 }
 /* 把一条资料专题按 on/off 联动打勾，返回提示文字；只还原本任务记录下的改动，不碰用户原有进度。
    记录写在 x.autoRefs 数组（支持一任务多篇），同时兼容旧的单 x.autoRef。 */
@@ -3804,7 +3851,7 @@ function renderWorkInner(){
   if(!ST.materials.length)parts.materials+='<div class="empty" style="padding:12px">按专题记进度，可以跳着学，不用一条线走完</div>';
   parts.materials+=groupedListHTML(ST.materials,'份资料',function(r){
    var tp=r.topics||[],done=tp.filter(function(x){return x.status==='已搞定'}).length,pr=tp.length?Math.round(done/tp.length*100):0;
-   var note=r.autoNote||r.lastNote;
+   var note=syncMaterialProgressFromTasks(r)||r.lastNote;
    return '<div style="margin-bottom:10px"><div class="mod-line"><button class="toggle" data-act="manage-material" data-id="'+r.id+'" style="font-size:12px;font-weight:600;">'+esc(r.name)+'</button><span style="font-weight:600">'+done+'/'+tp.length+' · '+pr+'%</span></div><div class="bar"><i style="width:'+pr+'%;background:'+(pr>=70?'#1D9E75':pr>=40?'#BA7517':'#B4B2A9')+'"></i></div><div class="tiny muted">'+(note?'最近：'+esc(note)+(r.autoNote?' <span style="color:#1D9E75">· 打卡同步</span>':''):'还没记最近位置')+' · <button class="toggle" data-act="del-material" data-id="'+r.id+'">删除</button></div></div>';
   },'materials',cardView('materials'));
  }
@@ -4573,6 +4620,30 @@ function batchSelectAll(scope){
  (scope==='mistake'?renderMistakes:renderNotes)();
 }
 function batchClearSel(scope){UI.batchSel[scope]={};(scope==='mistake'?renderMistakes:renderNotes)()}
+/* v179：按书名整本勾选——不受当前来源筛选/搜索限制，按 sourceName 收集该书所有错题 */
+function bookNameList(){
+ var out=[];
+ (ST.mistakes||[]).forEach(function(m){var n=String((m&&m.sourceName)||'').trim();if(n&&out.indexOf(n)<0)out.push(n)});
+ return out.sort(function(a,b){return a.localeCompare(b,'zh')});
+}
+function batchBookSheet(scope){
+ var names=bookNameList();
+ if(!names.length){toast('还没有带书名的错题，先给错题填「来源名称」');return}
+ var h='<h2>全选一本书</h2><div class="note" style="margin-bottom:10px">选中某本书后，会把这本书名下的<b>全部错题</b>一次性勾上，不受当前筛选和搜索影响。可继续叠加勾选别的书。</div>';
+ names.forEach(function(n){
+  var cnt=(ST.mistakes||[]).filter(function(m){return String((m&&m.sourceName)||'').trim()===n}).length;
+  h+='<button class="btn wide" style="margin-bottom:6px;justify-content:space-between" data-act="batch-select-book" data-name="'+esc(n)+'"><span>'+esc(n)+'</span><span class="pill gray">'+cnt+' 道</span></button>';
+ });
+ h+='<button class="btn wide" data-act="sheet-close" style="margin-top:8px">取消</button>';
+ showSheet(h);
+}
+function batchSelectBook(name){
+ var n=String(name||'');if(!n)return;
+ var set=UI.batchSel.mistake||{},added=0;
+ (ST.mistakes||[]).forEach(function(m){if(String((m&&m.sourceName)||'').trim()===n&&!set[m.id]){set[m.id]=true;added++}});
+ UI.batchSel.mistake=set;hideSheet();renderMistakes();
+ toast('已选中「'+n+'」共 '+added+' 道'+(added?'（累加到已选）':''));
+}
 function batchSelectedList(scope){
  var set=UI.batchSel[scope]||{},ids=Object.keys(set).filter(function(k){return set[k]});
  var src=scope==='mistake'?ST.mistakes:ST.notes;
@@ -4614,6 +4685,7 @@ function batchBarHTML(scope){
  var list=batchSelectedList(scope),n=list.length,isM=scope==='mistake';
  return '<div class="batchbar"><div class="row" style="align-items:center;gap:6px;flex-wrap:wrap">'
   +'<button class="btn sm" data-act="batch-all" data-scope="'+scope+'">全选当前</button>'
+  +(isM?'<button class="btn sm" data-act="batch-book" data-scope="'+scope+'">全选本书</button>':'')
   +'<button class="btn sm" data-act="batch-clear" data-scope="'+scope+'">清空选择</button>'
   +'<span class="small muted">已选 <b style="color:var(--teal)">'+n+'</b> '+(isM?'道':'条')+'</span>'
   +'<span style="flex:1"></span>'
@@ -8007,6 +8079,8 @@ else if(a==='schemes-sheet'){schemesSheet()}
  else if(a==='batch-mode'){batchToggleMode(el.getAttribute('data-scope'))}
  else if(a==='batch-pick'){batchPick(el.getAttribute('data-scope'),id)}
  else if(a==='batch-all'){batchSelectAll(el.getAttribute('data-scope'))}
+ else if(a==='batch-book'){batchBookSheet(el.getAttribute('data-scope'))}
+ else if(a==='batch-select-book'){batchSelectBook(el.getAttribute('data-name'))}
  else if(a==='batch-clear'){batchClearSel(el.getAttribute('data-scope'))}
  else if(a==='batch-move'){batchMoveSheet(el.getAttribute('data-scope'))}
  else if(a==='batch-recite'){batchRecite()}
