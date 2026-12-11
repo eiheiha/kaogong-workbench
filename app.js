@@ -4876,10 +4876,10 @@ var PRINT_CSS=[
 ".tc-top{display:flex;align-items:center;gap:3px;font-size:11px;line-height:1.2;white-space:nowrap}",
 ".code{font-size:11px;color:var(--sub);background:#fff;border:1px solid var(--line);border-radius:4px;padding:0 3px;flex:0 0 auto}",
 ".tm{font-weight:800;color:var(--ink)}",".du{color:var(--sub)}",".rec{margin-left:auto;color:var(--mut);font-size:11px}",
-".tc-nm{font-size:11px;line-height:1.2;color:var(--ink);margin-top:2px;overflow:visible;word-break:break-all;white-space:nowrap}",
+".tc-nm{font-size:11px;line-height:1.25;color:var(--ink);margin-top:2px;overflow:visible;word-break:break-all;white-space:normal}",
 ".tcard.mini{display:flex;align-items:center;gap:3px;padding:0 4px;font-size:11px;line-height:1;overflow:visible}",
 ".tcard.mini .cb{width:12px;height:12px;border-radius:2px;flex:0 0 auto}",
-".tcard.mini .tc-nm{margin:0;font-size:11px;white-space:nowrap;overflow:visible;flex:1;min-width:0}",
+".tcard.mini .tc-nm{margin:0;font-size:11px;line-height:1.25;white-space:normal;word-break:break-all;overflow:visible;flex:1;min-width:0}",
 ".lists{flex:1;display:flex;flex-direction:column;min-height:0}",
 ".li{flex:0 0 7mm;height:7mm;position:relative}",
 ".li .cb{position:absolute;left:1mm;top:50%;transform:translateY(-50%);width:4.4mm;height:4.4mm;border:1.6px solid #A9B1A7;border-radius:2px;background:#fff}",
@@ -5081,6 +5081,17 @@ function printPageHTML(d){
     于是 A01/A02 两个 0 分钟卡互压、F9 压住 A04 顶边。这里把所有条目合成一列按期望时间排序，
     逐个顺延到前一个的可见盒之外，保证任意两个盒子不重叠；卡片仍可超出原时间格（用户允许）。 */
  var NARROW=4.5,MIN_FX=4.6,MIN_TK=4.8,MINI_AT=8.5,GAP=0.4,fidx=0;
+ /* v166b：按文案字数估算卡片需要的真实高度，避免长专题名横向溢出压到 time 列。
+    11px 字、卡片可用宽约 62mm≈21 中文字；mini 卡左侧勾框+编号+时间占掉一截，约 12 字/行。
+    文字换行后竖向撑高卡片，顺延逻辑据此把后续卡片往下推。 */
+ function printTextLines(s,maxCh){s=String(s||'');var w=0,ln=1;
+  for(var i=0;i<s.length;i++){var c=s.charCodeAt(i),cw=c>255?1:0.55;if(w+cw>maxCh){ln++;w=cw}else w+=cw}return ln}
+ function printCardH(t,timeH,mini){
+  var lb=String((mini?(t.label||t.text):(t.label||t.text))||'');
+  var lines=printTextLines(lb,mini?12:21);
+  var need=mini?(MIN_TK+(lines-1)*3.8):(4.5+lines*3.8);
+  return Math.max(timeH,mini?MIN_TK:0,need);
+ }
  var items=[];
  FIXED.forEach(function(f){
   var h=hgt(f.s,f.e),xs=h<NARROW;
@@ -5088,7 +5099,7 @@ function printPageHTML(d){
  });
  TASKS.forEach(function(t){
   var h=hgt(t.start,t.end),mini=h<MINI_AT;
-  items.push({k:'t',d:t,top:pos(t.start),h:mini?Math.max(h,MIN_TK):h,mini:mini});
+  items.push({k:'t',d:t,top:pos(t.start),h:printCardH(t,h,mini),mini:mini});
  });
  items.sort(function(a,b){return a.top-b.top||(a.k==='f'?-1:1)});
  var cursor=-99;
@@ -5099,7 +5110,7 @@ function printPageHTML(d){
    var f=it.d,tag=f.check?'<span class="fcb"></span><span class="fno">F'+(++fidx)+'</span>':'';
    body+='<div class="fx '+f.cls+(f.check?' chk':'')+(it.xs?' xs':'')+'" style="top:'+it.top+'mm;height:'+it.h+'mm" title="'+printEsc(f.label)+'">'+tag+'<span>'+printEsc(f.label)+'</span></div>';
   }else{
-   var t=it.d,lb=it.mini?(t.short||t.label||t.text):(t.label||t.text);
+   var t=it.d,lb=t.label||t.text;  /* v166b：用完整文案，允许换行，不再截断成 short */
    body+='<div class="tcard '+t.cls+(it.mini?' mini':'')+'" style="top:'+it.top+'mm;height:'+it.h+'mm" data-id="'+t.code+'" title="'+printEsc(t.text)+'">'
     +(it.mini?'<span class="cb"></span><span class="code">'+t.code+'</span><span class="tm">'+t.start+'–'+t.end+'</span><span class="tc-nm">'+printEsc(lb)+'</span>'
          :'<div class="tc-top"><span class="cb"></span><span class="code">'+t.code+'</span><span class="tm">'+t.start+'–'+t.end+'</span><span class="du">'+t.est+'min</span></div><div class="tc-nm">'+printEsc(lb)+'</div>')
