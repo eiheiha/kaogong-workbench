@@ -5047,9 +5047,13 @@ function printPageHTML(d){
  body+='<div class="foot"><span class="tip">手勾完成 → 拍照 → 自动识别打卡（A=学习 F=固定时段 L=清单 H=习惯）</span><span>考公工作台 · 日计划打印</span></div>';
  return '<div class="paper">'+body+'</div>';
 }
+/* v165：手机上 blob 打印页是固定 210mm（约 794px）宽。若用 width=device-width，
+   窄屏会把「规划」左栏裁到屏幕外（用户截图里只看到卡片尾巴）。改成固定 viewport 宽 800px，
+   让手机浏览器把整张 A4 等比缩放到可见宽度（像看一张图片）；桌面/打印不受影响，
+   @media print 里 paper 仍是 100% A4 原尺寸出纸。 */
 function buildPrintHTML(f){
  var ds=printDays(f);
- return '<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>日计划打印打卡</title><style>'+PRINT_CSS+'</style></head><body>'
+ return '<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=800, initial-scale=1"><title>日计划打印打卡</title><style>'+PRINT_CSS+'</style></head><body>'
   +ds.map(printPageHTML).join('')+'</body></html>';
 }
 function openPrintDoc(auto){
