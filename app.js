@@ -5317,6 +5317,12 @@ async function drawPrintPaperVector(doc,font,ascii,asciiBold,paper,win){
  }
  function flat(c){if(!c)return null;var a=c.a==null?1:c.a;if(a<=0)return null;return {r:Math.round(c.r*a+255*(1-a)),g:Math.round(c.g*a+255*(1-a)),b:Math.round(c.b*a+255*(1-a)),a:1}}
  function col(v){var c=flat(pc(v));return c?PDFLib.rgb(c.r/255,c.g/255,c.b/255):null}
+ /* v176：打印加深——屏幕上的浅灰字/浅边框在纸上发虚，只压文字与边框的亮度，背景和网格不动 */
+ function ink(v,k){
+  var c=flat(pc(v));if(!c)return null;
+  k=k==null?.72:k;
+  return PDFLib.rgb(Math.round(c.r*k)/255,Math.round(c.g*k)/255,Math.round(c.b*k)/255);
+ }
  function R(r){return {x:(r.left-pr.left)*sx,y:PH-(r.top-pr.top+r.height)*sy,w:r.width*sx,h:r.height*sy}}
  function bw(cs,s){var w=parseFloat(cs['border'+s+'Width']);return (!w||cs['border'+s+'Style']==='none')?0:w}
  function drawBox(el,cs,r){
@@ -5327,7 +5333,7 @@ async function drawPrintPaperVector(doc,font,ascii,asciiBold,paper,win){
   if(bg)page.drawRectangle({x:q.x,y:q.y,width:q.w,height:q.h,color:bg});
   ['Left','Right','Top','Bottom'].forEach(function(s){
    var w=bw(cs,s);if(!w)return;
-   var c=col(cs['border'+s+'Color'])||PDFLib.rgb(.8,.8,.8),t=Math.min(w*(s==='Top'||s==='Bottom'?sy:sx),s==='Top'||s==='Bottom'?q.h:q.w);
+   var c=ink(cs['border'+s+'Color'],.68)||PDFLib.rgb(.55,.55,.55),t=Math.min(w*(s==='Top'||s==='Bottom'?sy:sx),s==='Top'||s==='Bottom'?q.h:q.w);
    if(s==='Left')page.drawRectangle({x:q.x,y:q.y,width:t,height:q.h,color:c});
    else if(s==='Right')page.drawRectangle({x:q.x+q.w-t,y:q.y,width:t,height:q.h,color:c});
    else if(s==='Top')page.drawRectangle({x:q.x,y:q.y+q.h-t,width:q.w,height:t,color:c});
@@ -5354,7 +5360,7 @@ async function drawPrintPaperVector(doc,font,ascii,asciiBold,paper,win){
  }
  function drawTextNode(node,el,cs){
   var text=String(node.nodeValue||'');if(!text||!/[^\s]/.test(text))return;
-  var c=col(cs.color)||PDFLib.rgb(.2,.2,.2),fs=parseFloat(cs.fontSize)||11,size=fs*sy;
+  var c=ink(cs.color,.66)||PDFLib.rgb(.18,.18,.18),fs=parseFloat(cs.fontSize)||11,size=fs*sy;
   var bold=parseInt(cs.fontWeight,10)>=600||cs.fontWeight==='bold',clip=clipOf(el);
   var rg=win.document.createRange(),line='',left=0,top=null;
   function flush(){
