@@ -1,4 +1,6 @@
 'use strict';
+/* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
+var APP_VER='v178';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -4712,7 +4714,7 @@ h+='<div class="card"><h2 style="margin-bottom:8px;">电脑端 PDF 框选工具<
 
  h+='<div class="card"><h2 style="margin-bottom:8px;">让 AI 帮我做词表 / 时政考点</h2><div class="note" style="margin-bottom:10px">这里存着两段提示词，复制给任意 AI 就能按统一格式生成词表或考点，回来一键导入。不用再翻文档、也不怕忘。</div><button class="btn primary wide" data-act="word-import-sheet">导入词表</button><button class="btn wide" data-act="affair-import-sheet" style="margin-top:8px;">导入时政 / 内置考点（8 条）</button><button class="btn wide" data-act="prompt-sheet" style="margin-top:8px;">打开提示词（可一键复制）</button></div>';
 
- h+='<div class="small muted" style="text-align:center;padding:8px 0 20px">考公工作台 · 本地离线版 v12</div>';
+ h+='<div class="small muted" style="text-align:center;padding:8px 0 20px">考公工作台 · 本地离线版 '+APP_VER+'</div>';
  document.getElementById('page-me').innerHTML=h;
 }
 
