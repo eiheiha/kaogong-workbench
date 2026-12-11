@@ -3607,7 +3607,7 @@ function renderWorkInner(){
  var h='<div class="head"><div><h1>工作台</h1><div class="small muted">'+(d.getMonth()+1)+'月'+d.getDate()+'日 周'+wk+(ro?' · 日期回看':'')+'</div></div><span class="pill teal">连续 '+streak()+' 天</span></div>';
  if(pendingN&&!ro)h+='<div class="note" style="margin-bottom:10px">今天还有 <b>'+pendingN+'</b> 项背诵没完成 · <button class="toggle" data-act="go-recite">去背错题和知识点</button></div>';
  if(!ro)h+=backupReminderHTML();
- parts.arrange='<div class="card"><div class="head" style="margin-bottom:8px;"><h2>'+(ro?'那天安排':'今日安排')+'</h2><div>'+(ro?'<span class="pill amber">只可打卡</span>':'<button class="toggle" data-act="print-plan-sheet">打印</button> · <button class="toggle" data-act="ai-import-sheet">导入 AI</button> · <button class="toggle" data-act="schedule-sheet">固定时间</button> · <button class="toggle" data-act="reroll-plan">重排</button>')+'</div></div>';
+ parts.arrange='<div class="card"><div class="head" style="margin-bottom:8px;"><h2>'+(ro?'那天安排':'今日安排')+'</h2><div>'+(ro?'<span class="pill amber">只可打卡</span>':'<button class="toggle" data-act="print-plan-sheet">打印</button> · <button class="toggle" data-act="scan-check-sheet">认勾</button> · <button class="toggle" data-act="ai-import-sheet">导入 AI</button> · <button class="toggle" data-act="schedule-sheet">固定时间</button> · <button class="toggle" data-act="reroll-plan">重排</button>')+'</div></div>';
  parts.arrange+=viewDateNavHTML();
  parts.arrange+='<div class="tiny muted" style="margin:-2px 0 8px;">'+(ro?'正在回看 '+cnDate(t)+' 的计划：点方框可以给那天补打卡，进度、专注和统计仍按今天；要改计划请先回今天。':'AI 备考计划里的任务和固定时段按时间排在这里；可打卡的学习段点左边方框记录。日历里没有的任务不会自动塞进来，要加就导入计划或手动添加。')+'</div>';
  if(!ro){
@@ -4997,7 +4997,7 @@ function printFixedOf(d){
   if(minOf(e)<=minOf(s))e='24:00';                 /* 跨午夜（睡觉 23:00–06:30）当天只画到 24:00 */
   var lb=String(f.label||'固定事项');
   var cls=f.study?'study':(/背诵|晨读/.test(lb)?'recite':'');
-  return {s:s,e:e,label:s+'–'+e+' '+lb,cls:cls,check:!!f.study};
+  return {s:s,e:e,label:s+'–'+e+' '+lb,cls:cls,check:!!f.study,id:f.id||''};
  });
 }
 /* v166：打印卡片文案用「AI 原文 + 讲次日期」，不再显示看不懂的「第 N 讲」。
@@ -5047,7 +5047,7 @@ function printTasksOf(d){
  return (plan.assigned||[]).map(function(a,i){
   var t=a.task,lab=printLabel(t);
   var est=num(t.dispEst)!=null?num(t.dispEst):(num(t.est)||Math.max(1,Math.round((a.end-a.start))));
-  return {code:'A'+pad(i+1),start:fmtMin(a.start),end:fmtMin(a.end),est:est,
+  return {code:'A'+pad(i+1),key:String((t&&t.key)||''),start:fmtMin(a.start),end:fmtMin(a.end),est:est,
    label:lab,short:lab.length>16?lab.slice(0,16)+'…':lab,text:lab,cls:printClsOf(t),phase:printPhaseOf(t)};
  });
 }
@@ -5226,6 +5226,214 @@ function openPrintDoc(auto){
   setTimeout(function(){clearInterval(t)},6000);
  }
  setTimeout(function(){URL.revokeObjectURL(url)},60000);
+}
+
+/* ============ v172 拍照认勾：手勾打印页 → 拍照 → 写回 App（只补勾，不撤销已有打卡） ============ */
+var SCAN={d:null,img:null,pts:[],boxes:[],results:[],scale:2,cv:null,dispW:0,dispH:0};
+/* 四点求透视矩阵：std 坐标 → 照片坐标。反向采样时用 std 像素反算照片像素。 */
+function scanHomography(std,photo){
+ var A=[],b=[],r,c;
+ for(var i=0;i<4;i++){
+  var x=std[i].x,y=std[i].y,u=photo[i].x,v=photo[i].y;
+  A.push([x,y,1,0,0,0,-u*x,-u*y]);b.push(u);
+  A.push([0,0,0,x,y,1,-v*x,-v*y]);b.push(v);
+ }
+ for(c=0;c<8;c++){
+  var piv=c;for(r=c+1;r<8;r++)if(Math.abs(A[r][c])>Math.abs(A[piv][c]))piv=r;
+  if(piv!==c){var tp=A[piv];A[piv]=A[c];A[c]=tp;var tb=b[piv];b[piv]=b[c];b[c]=tb}
+  var dg=A[c][c];if(Math.abs(dg)<1e-9)return null;
+  for(r=c+1;r<8;r++){var f=A[r][c]/dg;for(var k=c;k<8;k++)A[r][k]-=f*A[c][k];b[r]-=f*b[c]}
+ }
+ var h=new Array(8);
+ for(r=7;r>=0;r--){var s=b[r];for(c=r+1;c<8;c++)s-=A[r][c]*h[c];h[r]=s/A[r][r]}
+ return [h[0],h[1],h[2],h[3],h[4],h[5],h[6],h[7],1];
+}
+/* 把照片按四角拉正成标准 A4 图，返回 canvas（坐标与打印页 CSS 像素同尺度） */
+function scanWarp(img,pts,W,H){
+ var s=SCAN.scale||2,out=document.createElement('canvas');
+ out.width=Math.round(W*s);out.height=Math.round(H*s);
+ var Hm=scanHomography([{x:0,y:0},{x:W,y:0},{x:W,y:H},{x:0,y:H}],pts);
+ if(!Hm)throw new Error('四角点无法校正，请重拍一张更平整的照片');
+ var sc=document.createElement('canvas');sc.width=img.naturalWidth;sc.height=img.naturalHeight;
+ var sctx=sc.getContext('2d');sctx.drawImage(img,0,0);
+ var src=sctx.getImageData(0,0,sc.width,sc.height).data,sw=sc.width,sh=sc.height;
+ var octx=out.getContext('2d'),dst=octx.createImageData(out.width,out.height),D=dst.data;
+ for(var y=0;y<out.height;y++){
+  var sy=y/s;
+  for(var x=0;x<out.width;x++){
+   var sx=x/s,den=Hm[6]*sx+Hm[7]*sy+1;
+   var u=(Hm[0]*sx+Hm[1]*sy+Hm[2])/den,v=(Hm[3]*sx+Hm[4]*sy+Hm[5])/den;
+   if(u<0||v<0||u>=sw-1||v>=sh-1)continue;
+   var u0=Math.floor(u),v0=Math.floor(v),fu=u-u0,fv=v-v0;
+   var i0=(v0*sw+u0)*4,i1=i0+4,i2=i0+sw*4,i3=i2+4,oi=(y*out.width+x)*4;
+   for(var k=0;k<3;k++)D[oi+k]=src[i0+k]*(1-fu)*(1-fv)+src[i1+k]*fu*(1-fv)+src[i2+k]*(1-fu)*fv+src[i3+k]*fu*fv;
+   D[oi+3]=255;
+  }
+ }
+ octx.putImageData(dst,0,0);return out;
+}
+/* 用同一份打印代码在隐藏 iframe 里量出每个勾选框的中心坐标——卡片位置随任务时间变，不能硬编码 */
+function scanMeasure(d){
+ return new Promise(function(res,rej){
+  var fr=document.createElement('iframe');
+  fr.style.cssText='position:fixed;left:-99999px;top:0;width:900px;height:1300px;border:0';
+  fr.srcdoc=buildPrintHTML({mode:0,from:d,to:d});
+  var done=false,tm=setTimeout(function(){if(!done){done=true;try{fr.remove()}catch(e){};rej(new Error('模板渲染超时'))}},8000);
+  fr.onload=function(){setTimeout(function(){
+   if(done)return;done=true;clearTimeout(tm);
+   try{
+    var doc=fr.contentDocument,paper=doc&&doc.querySelector('.paper');
+    if(!paper)throw new Error('打印页没渲染出来');
+    var pr=paper.getBoundingClientRect(),W=pr.width,H=pr.height,boxes=[];
+    function add(e,kind,code,label,extra){
+     var r=e.getBoundingClientRect(),o={kind:kind,code:code||'',label:label||'',
+      cx:r.left+r.width/2-pr.left,cy:r.top+r.height/2-pr.top,w:r.width,h:r.height};
+     if(extra)for(var kk in extra)o[kk]=extra[kk];
+     boxes.push(o);
+    }
+    Array.prototype.forEach.call(doc.querySelectorAll('.tcard .cb'),function(e,i){
+     var card=e.closest('.tcard');add(e,'A','A'+pad(i+1),card.getAttribute('title')||'',{idx:i});
+    });
+    Array.prototype.forEach.call(doc.querySelectorAll('.fx .fcb'),function(e,i){
+     var fx=e.closest('.fx'),no=fx.querySelector('.fno');add(e,'F',no?no.textContent:'F'+(i+1),fx.getAttribute('title')||'',{idx:i});
+    });
+    Array.prototype.forEach.call(doc.querySelectorAll('.li > .cb'),function(e,i){
+     var li=e.closest('.li'),code=li.querySelector('.code'),nm=li.querySelector('.nm');
+     add(e,'L',code?code.textContent:'L'+(i+1),nm?nm.textContent:'',{idx:i});
+    });
+    Array.prototype.forEach.call(doc.querySelectorAll('.hbitem .cb'),function(e,i){
+     var hb=e.closest('.hbitem'),hc=hb.querySelector('.hc');
+     add(e,'H',hc?hc.textContent:'H'+(i+1),hb.textContent.replace(hc?hc.textContent:'' ,''),{idx:i,id:hb.getAttribute('data-hid')||''});
+    });
+    fr.remove();res({w:W,h:H,boxes:boxes});
+   }catch(e){try{fr.remove()}catch(x){};rej(e)}
+  },60)};
+  document.body.appendChild(fr);
+ });
+}
+/* 框内取样：黑笔/蓝笔/红笔都算勾；灰边框不算。6% 覆盖率起步。 */
+function scanDetectBoxes(canvas,boxes){
+ var ctx=canvas.getContext('2d'),D=ctx.getImageData(0,0,canvas.width,canvas.height).data,s=SCAN.scale||2;
+ boxes.forEach(function(b){
+  var cx=Math.round(b.cx*s),cy=Math.round(b.cy*s),rw=Math.max(6,Math.round(b.w*s)),rh=Math.max(6,Math.round(b.h*s));
+  var x0=cx-Math.floor(rw/2)+2,y0=cy-Math.floor(rh/2)+2,dark=0,tot=0;
+  for(var y=y0;y<y0+rh-4;y++)for(var x=x0;x<x0+rw-4;x++){
+   if(x<0||y<0||x>=canvas.width||y>=canvas.height)continue;
+   var i=(y*canvas.width+x)*4,r=D[i],g=D[i+1],bl=D[i+2],mx=Math.max(r,g,bl),mn=Math.min(r,g,bl);
+   if(mx<150||(mx-mn>38&&bl>r+18)||(r>g+38&&r>bl+18))dark++;
+   tot++;
+  }
+  b.ratio=tot?dark/tot:0;b.on=tot>0&&b.ratio>=0.06;
+ });
+}
+function scanCheckSheet(){
+ var d=viewDay();
+ showSheet('<h2>拍照认勾</h2><div class="note" style="margin-bottom:10px">打印页手勾后拍张照片，在这里点纸的四个角，就能把勾写回 App。<b>只补勾，不取消</b> App 里已有的打卡。</div>'
+  +'<div class="field"><label>写回哪一天</label><input id="sc-date" type="date" value="'+esc(d)+'"></div>'
+  +'<div class="small muted" style="margin:8px 0 12px">打印后别再改那天的任务或固定时段，不然对不上。</div>'
+  +'<button class="btn primary wide" data-act="scan-pick">选一张照片</button><button class="btn wide" data-act="sheet-close" style="margin-top:8px">取消</button>');
+}
+function scanPick(){
+ var dt=document.getElementById('sc-date'),d=dt&&dt.value?dt.value:viewDay();
+ var inp=document.createElement('input');inp.type='file';inp.accept='image/*';inp.style.display='none';document.body.appendChild(inp);
+ inp.onchange=function(){
+  var f=inp.files[0];if(!f)return;
+  var r=new FileReader();r.onload=function(){
+   var im=new Image();im.onload=function(){
+    SCAN.d=d;SCAN.img=im;SCAN.pts=[];SCAN.boxes=[];SCAN.results=[];SCAN.warp=null;scanCornerSheet();
+   };im.src=r.result;
+  };r.readAsDataURL(f);setTimeout(function(){inp.remove()},0)
+ };
+ inp.click();
+}
+function scanCornerSheet(){
+ var im=SCAN.img,w=Math.min(520,im.naturalWidth),h=Math.round(im.naturalHeight*w/im.naturalWidth);
+ showSheet('<h2>点纸的四个角</h2><div class="note" style="margin-bottom:8px">依次点：左上 → 右上 → 右下 → 左下。歪一点没关系，尽量对准纸角。</div>'
+  +'<canvas id="sc-cv" style="width:'+w+'px;height:'+h+'px;max-width:100%;border-radius:10px;display:block"></canvas>'
+  +'<div id="sc-tip" class="small muted" style="margin:8px 0">已点 0 / 4</div>'
+  +'<button class="btn primary wide" id="sc-go" data-act="scan-detect" disabled>识别勾选</button>'
+  +'<button class="btn wide" data-act="scan-check-sheet" style="margin-top:8px">重选照片</button>',true);
+ var cv=document.getElementById('sc-cv');cv.width=w;cv.height=h;cv.getContext('2d').drawImage(im,0,0,w,h);
+ SCAN.cv=cv;SCAN.dispW=w;SCAN.dispH=h;
+ cv.onclick=function(e){
+  if(SCAN.pts.length>=4)return;
+  var rc=cv.getBoundingClientRect();
+  SCAN.pts.push({x:(e.clientX-rc.left)/rc.width*im.naturalWidth,y:(e.clientY-rc.top)/rc.height*im.naturalHeight});
+  scanDrawCorners();
+  var tip=document.getElementById('sc-tip'),go=document.getElementById('sc-go');
+  if(SCAN.pts.length===4){if(tip)tip.textContent='四角已定，点「识别勾选」';if(go)go.disabled=false}
+  else if(tip)tip.textContent='已点 '+SCAN.pts.length+' / 4';
+ };
+}
+function scanDrawCorners(){
+ var cv=SCAN.cv;if(!cv)return;
+ var ctx=cv.getContext('2d');ctx.drawImage(SCAN.img,0,0,cv.width,cv.height);
+ var fx=cv.width/SCAN.img.naturalWidth,fy=cv.height/SCAN.img.naturalHeight;
+ SCAN.pts.forEach(function(p,i){
+  var x=p.x*fx,y=p.y*fy;ctx.beginPath();ctx.arc(x,y,9,0,Math.PI*2);ctx.fillStyle='#5A54A5';ctx.fill();
+  ctx.fillStyle='#fff';ctx.font='bold 10px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(String(i+1),x,y);
+ });
+ if(SCAN.pts.length===4){
+  ctx.beginPath();SCAN.pts.forEach(function(p,i){var x=p.x*fx,y=p.y*fy;i?ctx.lineTo(x,y):ctx.moveTo(x,y)});
+  ctx.closePath();ctx.strokeStyle='rgba(90,84,165,.75)';ctx.lineWidth=2;ctx.stroke();
+ }
+}
+function scanDetect(){
+ if(SCAN.pts.length<4){toast('先把四个角点满');return}
+ var go=document.getElementById('sc-go');if(go){go.disabled=true;go.textContent='正在识别…'}
+ setTimeout(function(){
+  scanMeasure(SCAN.d).then(function(tpl){
+   var cv=scanWarp(SCAN.img,SCAN.pts,tpl.w,tpl.h);
+   scanDetectBoxes(cv,tpl.boxes);
+   SCAN.boxes=tpl.boxes;SCAN.warp=cv;
+   SCAN.results=tpl.boxes.map(function(b,i){return {i:i,kind:b.kind,code:b.code,label:b.label,on:!!b.on,ratio:b.ratio}});
+   scanResultSheet();
+  }).catch(function(e){toast('识别失败：'+(e&&e.message||e));if(go){go.disabled=false;go.textContent='重新识别'}});
+ },30);
+}
+function scanResultSheet(){
+ if(!document.getElementById('sc-styles')){
+  var st=document.createElement('style');st.id='sc-styles';
+  st.textContent='.scan-rows{display:flex;flex-direction:column;gap:4px}.scan-row{display:flex;align-items:center;gap:8px;width:100%;text-align:left;border:1px solid var(--line);background:#fff;border-radius:9px;padding:7px 9px;font-size:12px;color:var(--ink)}.scan-row.on{background:var(--tealbg);border-color:#BFDCCE}.scbox{width:16px;height:16px;border:1.5px solid #8E968D;border-radius:3px;display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto}.scan-row.on .scbox{background:var(--teal);color:#fff;border-color:var(--teal)}.sccode{font-weight:700;color:var(--sub);flex:0 0 30px}.sclabel{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}';
+  document.head.appendChild(st);
+ }
+ var groups=[['A','学习任务'],['F','固定时段'],['L','任务清单'],['H','习惯打卡']],h='<h2>认勾结果</h2>'
+  +'<div class="note" style="margin-bottom:8px">识别出的勾已标好，点条目可改。确认后只补勾，不取消 App 里已有的打卡。</div>';
+ groups.forEach(function(g){
+  var rs=SCAN.results.filter(function(r){return r.kind===g[0]});if(!rs.length)return;
+  h+='<div class="small" style="margin:9px 0 4px;color:var(--sub);font-weight:700">'+g[1]+'</div><div class="scan-rows">';
+  h+=rs.map(function(r){return '<button class="scan-row '+(r.on?'on':'')+'" data-act="scan-toggle" data-i="'+r.i+'"><span class="scbox">'+(r.on?'✓':'')+'</span><span class="sccode">'+esc(r.code)+'</span><span class="sclabel">'+esc(String(r.label||''))+'</span></button>'}).join('');
+  h+='</div>';
+ });
+ h+='<button class="btn primary wide" data-act="scan-apply" style="margin-top:12px">写回 App</button><button class="btn wide" data-act="scan-check-sheet" style="margin-top:8px">重来</button>';
+ showSheet(h,true);
+}
+function scanToggle(i){var r=SCAN.results[i];if(!r)return;r.on=!r.on;scanResultSheet()}
+function scanApply(){
+ var d=SCAN.d,res=SCAN.results||[],boxes=SCAN.boxes||[];
+ var tasks=printTasksOf(d),fixed=printFixedOf(d).filter(function(f){return f.check}),list=printListOf(d),habits=printHabitsOf(d);
+ var nA=0,nF=0,nL=0,nH=0,skip=0;
+ res.forEach(function(r){
+  if(!r.on)return;
+  var b=boxes[r.i];if(!b)return;
+  var idx=b.idx,tk,src;
+  if(b.kind==='A'){
+   tk=String((tasks[idx]&&tasks[idx].key)||'');
+   if(tk&&!isDone(d,tk)){toggleDone(d,tk);nA++}else skip++;
+  }else if(b.kind==='F'){
+   var fd=fixed[idx];if(fd&&fd.id){var fm=fixedDoneMap(d);if(!fm[fd.id]){fm[fd.id]=true;nF++}else skip++}else skip++;
+  }else if(b.kind==='L'){
+   var lab=String((list[idx]&&list[idx].label)||'');
+   src=(ST.tasks||[]).find(function(x){return String(x.text||'')===lab||printLabel({key:'t'+x.id})===lab});
+   tk=src?'t'+src.id:'';
+   if(tk&&!isDone(d,tk)){toggleDone(d,tk);nL++}else skip++;
+  }else if(b.kind==='H'){
+   var hb=habits[idx],hid=b.id||(hb&&hb.id)||'';
+   if(hid){var arr=ST.focusHabitLog[d]=ST.focusHabitLog[d]||[];if(arr.indexOf(hid)<0){arr.push(hid);nH++}else skip++}else skip++;
+  }
+ });
+ save();renderWork();
+ showSheet('<h2>认勾完成</h2><div class="note">已写回 '+cnDate(d)+'：学习任务 '+nA+' 项、固定时段 '+nF+' 段、清单 '+nL+' 项、习惯 '+nH+' 个。'+(skip?'跳过 '+skip+' 项（App 里已打过卡或找不到对应项）。':'')+'</div><button class="btn primary wide" data-act="sheet-close">知道了</button>');
 }
 
 /* ============ 错题导出（Excel 分 Sheet + PDF 刷题/复盘版） ============ */
@@ -7687,6 +7895,11 @@ else if(a==='new-mistake'){UI.newImg='';UI.newAimg='';UI.newStem='';UI.rmImg=fal
  else if(a==='print-mode'){readPrintForm();UI.printForm.mode=parseInt(v,10)||0;if(UI.printForm.mode===2)UI.printForm.to=addDays(UI.printForm.from,1);else if(UI.printForm.mode===4)UI.printForm.to=addDays(UI.printForm.from,3);printPlanSheet()}
  else if(a==='print-preview'){readPrintForm();openPrintDoc(false)}
  else if(a==='print-go'){readPrintForm();openPrintDoc(true)}
+ else if(a==='scan-check-sheet'){scanCheckSheet()}
+ else if(a==='scan-pick'){scanPick()}
+ else if(a==='scan-detect'){scanDetect()}
+ else if(a==='scan-toggle'){scanToggle(parseInt(el.getAttribute('data-i'),10)||0)}
+ else if(a==='scan-apply'){scanApply()}
  else if(a==='word-import-sheet'){aiNeedsSheet('words')}
  else if(a==='word-import-builtin'){importBuiltinWords()}
  else if(a==='word-import-paste'){var wt=document.getElementById('word-import-text'),wo=document.getElementById('word-overwrite');applyWordImport(wt?wt.value:'',!!(wo&&wo.checked))}
