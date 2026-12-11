@@ -5069,29 +5069,28 @@ function printPageHTML(d){
   m=String(m).trim();if(m&&!coreSeen[m]){coreSeen[m]=1;coreMods.push(m)}
  });
  var core=coreMods.slice(0,4).join(' · ');
- /* 左栏时间轴 */
- var UNIT=14,body='';
+ /* 左栏时间轴。v169：刻度 6–23（17 小时铺满 tt-body≈261mm），每小时 UNIT 更宽，
+    卡片有更多垂直空间；超出 23:00 的部分（睡觉段）裁到 23:00。 */
+ var UNIT=15.2,body='';
  body+='<div class="hd"><span class="hd-l"><span class="chip p">今日核心</span><span class="core"><span class="txt hand">'+printEsc(core)+'</span></span></span>'
   +'<span class="hd-r"><span class="chip g">日期</span><span class="date-v hand">'+dateV+'</span><span class="week hand">'+weekV+'</span></span></div>';
  body+='<div class="main"><div class="tt"><div class="head"><span>规划</span><span class="en">time</span><span>实际</span></div><div class="tt-body"><div class="actual"></div><div class="vline a"></div><div class="vline b"></div>';
- function pmin(t){var a=t.split(':');return (+a[0])*60+(+a[1])}
+ function pmin(t){var a=t.split(':');return Math.min((+a[0])*60+(+a[1]),1380)}  /* 23:00 封顶 */
  function pos(t){return (pmin(t)-360)/60*UNIT}
- function hgt(s,e){return (pmin(e)-pmin(s))/60*UNIT}
- for(var hh=6;hh<=24;hh++)body+='<div class="hr" style="top:'+((hh-6)*UNIT)+'mm">'+hh+'</div>';
+ function hgt(s,e){return Math.max(0,(pmin(e)-pmin(s))/60*UNIT)}
+ for(var hh=6;hh<=23;hh++)body+='<div class="hr" style="top:'+((hh-6)*UNIT)+'mm">'+hh+'</div>';
  /* v166：固定时段与任务卡统一按「视觉高度」排布。
     旧逻辑用时间高度做 style.height，但 xs/mini 卡被内容撑开后远高于时间高度（overflow:visible），
     于是 A01/A02 两个 0 分钟卡互压、F9 压住 A04 顶边。这里把所有条目合成一列按期望时间排序，
     逐个顺延到前一个的可见盒之外，保证任意两个盒子不重叠；卡片仍可超出原时间格（用户允许）。 */
- var NARROW=4.5,MIN_FX=3.2,MINI_AT=8.5,MAX_EXTRA=2.8,fidx=0;
- /* v168：卡片顶部严格锚定自己标注的时间刻度——不再「文字撑高 + 逐张顺延」，
-    那样相接的卡会把 GAP 一路累积，越靠后越对不上刻度，最后整张跑出框。
-    高度以任务时长为准（长任务长卡、短任务短卡，这就是长度变化）；
-    文字多时只在「到下一张之间有余量」时才向下多占一点，否则压回时间格内截断，
-    绝不去顶后面的卡片。 */
+ var NARROW=4.5,MIN_FX=3.6,MINI_AT=8.5,MAXB=258,fidx=0;
+ /* v169：刻度放大到 6–23，卡片「空隙自适应」——
+    - 后面到下一张有余量 → 撑高、显示完整专题名（该宽就宽）；
+    - 密集短卡（后方没空隙）→ 精简成一行窄卡（该窄就窄）；
+    - 顶部锚定自己的时间刻度，只在真正挤到一起时小幅下移，遇到空隙立刻归位，
+      误差不跨空隙累积；完整文案仍在 title 与右侧清单。 */
  function printTextLines(s,maxCh){s=String(s||'');var w=0,ln=1;
   for(var i=0;i<s.length;i++){var c=s.charCodeAt(i),cw=c>255?1:0.55;if(w+cw>maxCh){ln++;w=cw}else w+=cw}return ln}
- /* 极短卡（10分钟=2.33mm，放不下一行 11px 字）用精简标签：留讲册/专题，去日期和"＋方法卡"等尾巴。
-    完整文案仍在卡片 title 悬浮提示与右侧任务清单里。 */
  function printTightLabel(s){
   s=String(s||'');
   s=s.replace(/^\d{1,2}月\d{1,2}日\s*[·:：]\s*/,'');
@@ -5099,25 +5098,38 @@ function printPageHTML(d){
   if(s.length>10)s=s.slice(0,9)+'…';
   return s||'任务';
  }
- function printCardH(t,timeH,mini){
-  var lb=String((t.label||t.text)||''),lines=printTextLines(lb,mini?13:21);
-  var need=mini?(2.0+lines*2.7):(2.4+Math.min(lines,2)*2.7);
-  return Math.max(timeH,mini?2.3:0,need);
- }
  var items=[];
  FIXED.forEach(function(f){
   var h=hgt(f.s,f.e),xs=h<NARROW;
-  items.push({k:'f',d:f,top:pos(f.s),h:xs?Math.max(h,MIN_FX):h,xs:xs});
+  items.push({k:'f',d:f,anchor:pos(f.s),h:xs?Math.max(h,MIN_FX):h,xs:xs});
  });
  TASKS.forEach(function(t){
   var h=hgt(t.start,t.end),mini=h<MINI_AT;
-  items.push({k:'t',d:t,top:pos(t.start),h:printCardH(t,h,mini),mini:mini});
+  items.push({k:'t',d:t,anchor:pos(t.start),h:h,mini:mini});
  });
- items.sort(function(a,b){return a.top-b.top||(a.k==='f'?-1:1)});
- /* 每张卡允许向上取到的高度 = 到下一张卡开始的距离（有余量才能撑高文字） */
+ items.sort(function(a,b){return a.anchor-b.anchor||(a.k==='f'?-1:1)});
+ /* 按「到下一张的空隙」决定高度：有余量→完整文字撑高；没余量→精简一行 */
  items.forEach(function(it,i){
-  var next=items[i+1],room=next?(next.top-it.top):(252-it.top);
-  if(it.h>room)it.h=Math.max(Math.min(room,MINI_AT),Math.min(it.h,room));
+  var next=items[i+1],room=next?(next.anchor-it.anchor):(MAXB-it.anchor);
+  it.room=room;
+  if(it.k==='f'){
+   if(it.xs)it.h=Math.min(Math.max(it.h,MIN_FX),Math.max(MIN_FX,room-0.25));
+   return;
+  }
+  var t=it.d,lb=String(t.label||t.text||''),lines=printTextLines(lb,it.mini?14:21);
+  var fullH,oneH;
+  if(it.mini){oneH=4.2;fullH=Math.max(4.2,2.2+Math.min(lines,2)*2.9)}
+  else{fullH=Math.max(it.h,3.4+Math.min(lines,2)*3.2);oneH=Math.max(it.h,5.2)}
+  if(room>=fullH+0.3){it.h=Math.min(fullH,MAXB-it.anchor);it.full=true}
+  else{it.h=Math.min(oneH,Math.max(4.2,room-0.2),MAXB-it.anchor);it.full=false}
+  if(it.h<2.2)it.h=2.2;
+ });
+ /* 顶部锚定 + 局部小幅避让：只在真正重叠时下移，遇到空隙自动归位，不跨空隙累积 */
+ var cursor=-99;
+ items.forEach(function(it){
+  it.top=Math.max(it.anchor,cursor+0.25);
+  if(it.top+it.h>MAXB)it.h=Math.max(2.2,MAXB-it.top);
+  cursor=it.top+it.h;
  });
  items.forEach(function(it){
   var top=it.top,h=it.h;
@@ -5125,9 +5137,10 @@ function printPageHTML(d){
    var f=it.d,tag=f.check?'<span class="fcb"></span><span class="fno">F'+(++fidx)+'</span>':'';
    body+='<div class="fx '+f.cls+(f.check?' chk':'')+(it.xs?' xs':'')+'" style="top:'+top+'mm;height:'+h+'mm" title="'+printEsc(f.label)+'">'+tag+'<span>'+printEsc(f.label)+'</span></div>';
   }else{
-   var t=it.d,lb=t.label||t.text,two=it.mini&&h>=4.2?' two':'',tight=it.mini&&h<3.2;
-   if(tight)lb=printTightLabel(lb);
-   body+='<div class="tcard '+t.cls+(it.mini?' mini':'')+(tight?' tight':'')+two+'" style="top:'+top+'mm;height:'+h+'mm" data-id="'+t.code+'" title="'+printEsc(t.text)+'">'
+   var t=it.d,lb=t.label||t.text;
+   if(it.mini&&!it.full)lb=printTightLabel(lb);           /* 密集短卡精简标签 */
+   var two=it.mini&&it.full&&h>=5.5?' two':'';           /* 有余量的短卡显示两行 */
+   body+='<div class="tcard '+t.cls+(it.mini?' mini':'')+two+'" style="top:'+top+'mm;height:'+h+'mm" data-id="'+t.code+'" title="'+printEsc(t.text)+'">'
     +(it.mini?'<span class="cb"></span><span class="code">'+t.code+'</span><span class="tm">'+t.start+'–'+t.end+'</span><span class="tc-nm">'+printEsc(lb)+'</span>'
          :'<div class="tc-top"><span class="cb"></span><span class="code">'+t.code+'</span><span class="tm">'+t.start+'–'+t.end+'</span><span class="du">'+t.est+'min</span></div><div class="tc-nm">'+printEsc(lb)+'</div>')
     +'</div>';
