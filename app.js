@@ -4872,6 +4872,13 @@ var PRINT_CSS=[
 ".tcard{position:absolute;left:1.5mm;width:67mm;border-radius:7px;padding:2.5px 5px 2.5px 4px;border:1px solid rgba(0,0,0,.03);border-left:3px solid;overflow:hidden;box-shadow:0 1px 2px rgba(50,60,50,.04)}",
 ".tcard.teal{background:var(--tealbg);border-left-color:var(--teal)}",".tcard.amber{background:var(--amberbg);border-left-color:var(--amber)}",
 ".tcard.purple{background:var(--purplebg);border-left-color:var(--purple)}",".tcard.blue{background:var(--bluebg);border-left-color:var(--blue)}",
+/* v171：阶段单字徽章——预=预习资料，课=网课，复=复盘，背=背诵 */
+".ph{display:inline-flex;align-items:center;justify-content:center;width:12px;height:12px;flex:0 0 auto;border-radius:3px;font-size:9px;font-weight:700;line-height:1;letter-spacing:0}",
+".ph.pre{background:var(--tealbg);color:var(--teal);border:1px solid #BFDCCE}",
+".ph.learn{background:var(--amberbg);color:var(--amber);border:1px solid #E8D2AA}",
+".ph.rev{background:var(--purplebg);color:var(--purple);border:1px solid #D2CFEA}",
+".ph.mem{background:var(--bluebg);color:var(--blue);border:1px solid #C7DCEA}",
+".tcard.mini .ph,.li .ph{width:11px;height:11px;font-size:8px}",
 ".tcard .cb{width:12px;height:12px;border:1.5px solid #8E968D;border-radius:2px;background:#fff;flex:0 0 auto}",
 ".tc-top{display:flex;align-items:center;gap:3px;font-size:11px;line-height:1.2;white-space:nowrap}",
 ".code{font-size:11px;color:var(--sub);background:#fff;border:1px solid var(--line);border-radius:4px;padding:0 3px;flex:0 0 auto}",
@@ -4955,13 +4962,34 @@ function refreshPrintRange(){
  box.innerHTML='共 '+ds.length+' 天：'+cnDate(ds[0])+' – '+cnDate(ds[ds.length-1])+'（'+ds[0]+' 至 '+ds[ds.length-1]+'）';
 }
 function fmtMin(m){m=Math.round(m);return pad(Math.floor(m/60))+':'+pad(m%60)}
-function printClsOf(t){
- var ph=t.phase||'',ty=t.type||'',lb=String(t.label||'');
- if(ph==='preview'||/^资料\s*·\s*预习|^预习/.test(lb))return 'teal';
- if(ph==='review'||/^复盘/.test(lb))return 'purple';
- if(ph==='learn'||ty==='course'||/^网课/.test(lb))return 'amber';
- if(ty==='memory'||/背诵/.test(lb))return 'blue';
- return 'teal';
+/* v171：阶段只用单字区分，规划和清单都挂同一枚徽章。
+   预=资料预习，课=网课，复=复盘，背=背诵；拿不到阶段就不硬猜，留空不误导。 */
+function printPhaseFromText(s){
+ s=String(s||'');
+ if(/^(资料\s*·\s*)?预习/.test(s))return {c:'预',cls:'pre',bg:'teal'};
+ if(/^复盘/.test(s))return {c:'复',cls:'rev',bg:'purple'};
+ if(/^网课/.test(s))return {c:'课',cls:'learn',bg:'amber'};
+ if(/背诵|闪卡|知识点/.test(s))return {c:'背',cls:'mem',bg:'blue'};
+ return null;
+}
+function printPhaseOf(task){
+ var key=String((task&&task.key)||''),src=null;
+ if(key.indexOf('t')===0)src=(ST.tasks||[]).find(function(x){return 't'+x.id===key});
+ var rf=(src&&src.ref)||(task&&task.ref)||{};
+ var ph=rf.phase||(src&&src.phase)||(task&&task.phase)||'';
+ var ty=rf.type||(task&&task.type)||'';
+ var tx=(src&&src.text)||(task&&task.label)||'';
+ if(ph==='preview')return {c:'预',cls:'pre',bg:'teal'};
+ if(ph==='review')return {c:'复',cls:'rev',bg:'purple'};
+ if(ph==='learn'||ty==='course')return {c:'课',cls:'learn',bg:'amber'};
+ if(ty==='memory')return {c:'背',cls:'mem',bg:'blue'};
+ return printPhaseFromText(tx);
+}
+function printClsOf(t){var p=printPhaseOf(t);return p?p.bg:'teal'}
+function printPhaseTag(p){
+ if(!p)return '';
+ var name={pre:'预习',learn:'网课',rev:'复盘',mem:'背诵'}[p.cls]||'';
+ return '<span class="ph '+p.cls+'" title="'+name+'">'+p.c+'</span>';
 }
 function printFixedOf(d){
  return currentFixed(d).map(function(f){
@@ -5020,23 +5048,23 @@ function printTasksOf(d){
   var t=a.task,lab=printLabel(t);
   var est=num(t.dispEst)!=null?num(t.dispEst):(num(t.est)||Math.max(1,Math.round((a.end-a.start))));
   return {code:'A'+pad(i+1),start:fmtMin(a.start),end:fmtMin(a.end),est:est,
-   label:lab,short:lab.length>16?lab.slice(0,16)+'…':lab,text:lab,cls:printClsOf(t)};
+   label:lab,short:lab.length>16?lab.slice(0,16)+'…':lab,text:lab,cls:printClsOf(t),phase:printPhaseOf(t)};
  });
 }
 function printListOf(d){
- var out=[],seen={};
- function add(x){x=String(x||'').trim();if(x&&!seen[x]){seen[x]=1;out.push(x)}}
+ var out=[],seen={},REV={c:'复',cls:'rev',bg:'purple'};
+ function add(x,p){x=String(x||'').trim();if(x&&!seen[x]){seen[x]=1;out.push({label:x,phase:p||printPhaseFromText(x)})}}
  /* v166：清单条目也用原文清洗，不显示「第N讲」——与左栏规划口径一致 */
- collectTasks(d).forEach(function(x){add(printLabel(x))});
- (ST.tasks||[]).filter(function(x){return x.date===d}).forEach(function(x){add(printLabel({key:'t'+x.id}))});
+ collectTasks(d).forEach(function(x){add(printLabel(x),printPhaseOf(x))});
+ (ST.tasks||[]).filter(function(x){return x.date===d}).forEach(function(x){var k='t'+x.id;add(printLabel({key:k}),printPhaseOf({key:k}))});
  /* 回看条目：用课表里的讲次标题代替「第N讲」，看得出要回看什么 */
  (ST.courses||[]).forEach(function(c){(c.reviews||[]).forEach(function(rv){
   if(rv.done)return;
   var ls=(c.lessons||[]).find(function(y){return num(y.no)===num(rv.lesson)});
   var nm=ls&&String(ls.name||'').replace(/^第\s*[0-9零一二三四五六七八九十百]+\s*讲[\s·:：、—-]*/,'').trim();
-  add('回看 · '+c.name+(nm?' · '+nm:''));
+  add('回看 · '+c.name+(nm?' · '+nm:''),REV);
  })});
- (ST.materials||[]).forEach(function(m){(m.topics||[]).forEach(function(tp){(tp.reviews||[]).forEach(function(rv){if(!rv.done)add('回看 · '+m.name+' '+tp.name)})})});
+ (ST.materials||[]).forEach(function(m){(m.topics||[]).forEach(function(tp){(tp.reviews||[]).forEach(function(rv){if(!rv.done)add('回看 · '+m.name+' '+tp.name,REV)})})});
  return out.slice(0,24);
 }
 function printHabitsOf(d){
@@ -5145,9 +5173,10 @@ function printPageHTML(d){
    var t=it.d,lb=t.label||t.text;
    if(it.mini&&!it.full)lb=printTightLabel(lb);           /* 密集短卡精简标签（不截断、无省略号） */
    var two=it.mini&&it.full&&h>=5.5?' two':'';           /* 有余量的短卡显示两行 */
+   var ph=printPhaseTag(t.phase);
    body+='<div class="tcard '+t.cls+(it.mini?' mini':'')+two+'" style="top:'+top+'mm;height:'+h+'mm" data-id="'+t.code+'" title="'+printEsc(t.text)+'">'
-    +(it.mini?'<span class="cb"></span><span class="code">'+t.code+'</span><span class="tm">'+t.start+'–'+t.end+'</span><span class="tc-nm">'+printEsc(lb)+'</span>'
-         :'<div class="tc-top"><span class="cb"></span><span class="code">'+t.code+'</span><span class="tm">'+t.start+'–'+t.end+'</span><span class="du">'+t.est+'min</span></div><div class="tc-nm">'+printEsc(lb)+'</div>')
+    +(it.mini?'<span class="cb"></span>'+ph+'<span class="code">'+t.code+'</span><span class="tm">'+t.start+'–'+t.end+'</span><span class="tc-nm">'+printEsc(lb)+'</span>'
+         :'<div class="tc-top"><span class="cb"></span>'+ph+'<span class="code">'+t.code+'</span><span class="tm">'+t.start+'–'+t.end+'</span><span class="du">'+t.est+'min</span></div><div class="tc-nm">'+printEsc(lb)+'</div>')
     +'</div>';
   }
  });
@@ -5156,8 +5185,8 @@ function printPageHTML(d){
   body+='<div class="fx '+f.cls+(f.check?' chk':'')+'" style="top:'+MAXB+'mm;height:3mm" title="'+printEsc(f.label)+'"><span>'+printEsc(f.label)+'</span></div>';
  });
  body+='</div></div><div class="sd"><div class="head side-head"><span>任务清单</span><span class="en">list · 实际min</span></div><div class="sd-body"><div class="lists">';
- for(var li=0;li<24;li++){var x=LISTS[li];
-  body+='<div class="li"><span class="cb"></span><div class="in"><span class="code">L'+(li+1)+'</span><span class="nm">'+printEsc(x||'')+'</span><span class="min"></span></div></div>';
+ for(var li=0;li<24;li++){var x=LISTS[li]||{};
+  body+='<div class="li"><span class="cb"></span><div class="in">'+printPhaseTag(x.phase)+'<span class="code">L'+(li+1)+'</span><span class="nm">'+printEsc(x.label||'')+'</span><span class="min"></span></div></div>';
  }
  var faceSvg=[
   '<svg viewBox="0 0 16 16" width="16" height="16"><circle cx="8" cy="8" r="7" fill="#FBE7C6"/><path d="M5 6.3q1.2-.9 2.4 0M8.6 6.3q1.2-.9 2.4 0" stroke="#A8824A" stroke-width=".8" fill="none" stroke-linecap="round"/><path d="M5.3 9.6q2.7 2.6 5.4 0" stroke="#A8824A" stroke-width=".9" fill="none" stroke-linecap="round"/></svg>',
