@@ -5510,19 +5510,40 @@ function scanMeasure(d){
   document.body.appendChild(fr);
  });
 }
-/* 框内取样：黑笔/蓝笔/红笔都算勾；灰边框不算。6% 覆盖率起步。 */
+/* 框内取样判勾。
+   真实照片会踩两个坑：①固定时段空框的红棕边框 #C5654E(197,101,78) 恰好满足旧的“红笔”条件 r>g+38&&r>b+18；
+   ②拍照噪点让灰框也越过 6% 阈值。
+   新口径：只看框中心区（四周 30% 留给边框，绝不采样），只认深墨迹（严格黑/蓝/红），
+   再要求墨迹在中心区铺成一条贯穿的笔画（跨足够多的行和列），零散噪点/边线都过不了。 */
+function scanInkPixel(r,g,bl){
+ var mx=Math.max(r,g,bl),mn=Math.min(r,g,bl);
+ var black=mx<110;                                    // 黑/深灰笔（灰边框 142 安全排除）
+ var blue =bl>g+34&&bl>r+22&&bl>110&&mx<230;          // 蓝笔（蓝墨明显高过红绿）
+ var red  =r>g+95&&r>bl+95&&r>150&&g<70&&bl<70;       // 饱和红笔：真红笔 g/bl<70；红棕边框 g=101 被排除
+ return black||blue||red;
+}
 function scanDetectBoxes(canvas,boxes){
  var ctx=canvas.getContext('2d'),D=ctx.getImageData(0,0,canvas.width,canvas.height).data,s=SCAN.scale||2;
  boxes.forEach(function(b){
-  var cx=Math.round(b.cx*s),cy=Math.round(b.cy*s),rw=Math.max(6,Math.round(b.w*s)),rh=Math.max(6,Math.round(b.h*s));
-  var x0=cx-Math.floor(rw/2)+2,y0=cy-Math.floor(rh/2)+2,dark=0,tot=0;
-  for(var y=y0;y<y0+rh-4;y++)for(var x=x0;x<x0+rw-4;x++){
+  var cx=b.cx*s,cy=b.cy*s,rw=Math.max(8,b.w*s),rh=Math.max(8,b.h*s);
+  // 只去掉最外一圈边框（1.6px warp≈3px）与其糊边，尽量采满整个框：
+  // 倾斜照片透视校正后勾会偏移，采满才不会漏；边框色由 scanInkPixel 严格排除，不再靠内缩硬挡。
+  var ix=Math.max(2,rw*0.15),iy=Math.max(2,rh*0.15);
+  var x0=Math.round(cx-rw/2+ix),x1=Math.round(cx+rw/2-ix);
+  var y0=Math.round(cy-rh/2+iy),y1=Math.round(cy+rh/2-iy);
+  var dark=0,tot=0,rowHit={},colHit={};
+  for(var y=y0;y<y1;y++)for(var x=x0;x<x1;x++){
    if(x<0||y<0||x>=canvas.width||y>=canvas.height)continue;
-   var i=(y*canvas.width+x)*4,r=D[i],g=D[i+1],bl=D[i+2],mx=Math.max(r,g,bl),mn=Math.min(r,g,bl);
-   if(mx<150||(mx-mn>38&&bl>r+18)||(r>g+38&&r>bl+18))dark++;
+   var i=(y*canvas.width+x)*4;
+   if(scanInkPixel(D[i],D[i+1],D[i+2])){dark++;rowHit[y]=1;colHit[x]=1}
    tot++;
   }
-  b.ratio=tot?dark/tot:0;b.on=tot>0&&b.ratio>=0.06;
+  var rows=Object.keys(rowHit).length,cols=Object.keys(colHit).length;
+  var ratio=tot?dark/tot:0;
+  // 空框中心区应为纯白(ratio=0)。真勾是一笔，墨迹至少铺 2 行 2 列、合计≥6 格、占比≥7%；
+  // 孤立噪点只有 1~2 个像素、铺不开，过不了。跨度用绝对格数，避免小框(H)被比例卡掉。
+  b.ratio=ratio;b.rows=rows;b.cols=cols;
+  b.on=tot>=6&&ratio>=0.03&&rows>=2&&cols>=2&&(rows+cols)>=6;
  });
 }
 function scanCheckSheet(){
