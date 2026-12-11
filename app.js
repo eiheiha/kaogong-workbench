@@ -4877,17 +4877,18 @@ var PRINT_CSS=[
 ".code{font-size:11px;color:var(--sub);background:#fff;border:1px solid var(--line);border-radius:4px;padding:0 3px;flex:0 0 auto}",
 ".tm{font-weight:800;color:var(--ink)}",".du{color:var(--sub)}",".rec{margin-left:auto;color:var(--mut);font-size:11px}",
 ".tc-nm{font-size:11px;line-height:1.25;color:var(--ink);margin-top:2px;overflow:hidden;word-break:break-all;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}",
-".tcard.mini{display:flex;align-items:center;gap:3px;padding:0 4px;font-size:11px;line-height:1.15;overflow:hidden}",
-".tcard.mini .cb{width:12px;height:12px;border-radius:2px;flex:0 0 auto}",
-".tcard.mini .tc-nm{margin:0;font-size:11px;line-height:1.25;word-break:break-all;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:1;flex:1;min-width:0}",
-".tcard.mini.two .tc-nm{-webkit-line-clamp:2}",
-".tcard.mini.tight{padding:0 3px;gap:2px}",".tcard.mini.tight .cb{width:9px;height:9px}",".tcard.mini.tight .code{font-size:9px;padding:0 2px}",".tcard.mini.tight .tm{font-size:9px}",".tcard.mini.tight .tc-nm{font-size:9px;line-height:1.1}",
+".tcard.mini{display:flex;align-items:center;gap:3px;padding:0 4px;font-size:10px;line-height:1.1;overflow:hidden;white-space:nowrap}",
+".tcard.mini .cb{width:10px;height:10px;border-radius:2px;flex:0 0 auto}",
+".tcard.mini .tc-nm{margin:0;font-size:10px;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:clip;flex:1;min-width:0}",
+".tcard.mini.two{white-space:normal;align-items:flex-start;padding:2px 4px}",
+".tcard.mini.two .tc-nm{white-space:normal;line-height:1.2;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}",
+".tcard.mini .code{font-size:10px;padding:0 2px}",".tcard.mini .tm{font-size:10px}",
 ".lists{flex:1;display:flex;flex-direction:column;min-height:0}",
 ".li{flex:0 0 7mm;height:7mm;position:relative}",
 ".li .cb{position:absolute;left:1mm;top:50%;transform:translateY(-50%);width:4.4mm;height:4.4mm;border:1.6px solid #A9B1A7;border-radius:2px;background:#fff}",
 '.li .in{position:absolute;left:7mm;right:0;top:0;height:7mm;display:flex;align-items:center;gap:4px;font-family:"Kaiti SC","STKaiti","KaiTi","楷体",serif;font-size:12px;color:#454B44}',
 ".li .code{font-size:7px;color:#9AA09A;padding:0 2px;flex:0 0 auto}",
-".li .nm{flex:1;min-width:0;color:#454B44;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+".li .nm{flex:1;min-width:0;color:#454B44;white-space:normal;overflow:hidden;word-break:break-all;line-height:1.15;font-size:11px;max-height:6.6mm}",
 ".li .min{color:var(--mut);font-size:10px;width:7mm;flex:0 0 7mm;height:7mm;display:flex;align-items:center;justify-content:center;border-left:1px solid #D8DED5;margin-left:1mm;margin-right:-1px;align-self:stretch}",
 ".sum{flex:0 0 auto;border-top:1px solid var(--frame);background:#FAFBF8;padding:1.5mm 4mm}",
 ".sum .row{display:flex;align-items:center;gap:4px;height:9mm;font-size:12px;color:#5A625A;border-bottom:1px solid #EEF1EB}",".sum .row:last-child{border-bottom:0}",
@@ -5083,7 +5084,7 @@ function printPageHTML(d){
     旧逻辑用时间高度做 style.height，但 xs/mini 卡被内容撑开后远高于时间高度（overflow:visible），
     于是 A01/A02 两个 0 分钟卡互压、F9 压住 A04 顶边。这里把所有条目合成一列按期望时间排序，
     逐个顺延到前一个的可见盒之外，保证任意两个盒子不重叠；卡片仍可超出原时间格（用户允许）。 */
- var NARROW=4.5,MIN_FX=3.6,MINI_AT=8.5,MAXB=258,fidx=0;
+ var NARROW=4.5,MIN_FX=3.0,MIN_TK=2.9,MINI_AT=8.5,MAXB=258,fidx=0,tailFixed=[];
  /* v169：刻度放大到 6–23，卡片「空隙自适应」——
     - 后面到下一张有余量 → 撑高、显示完整专题名（该宽就宽）；
     - 密集短卡（后方没空隙）→ 精简成一行窄卡（该窄就窄）；
@@ -5091,16 +5092,19 @@ function printPageHTML(d){
       误差不跨空隙累积；完整文案仍在 title 与右侧清单。 */
  function printTextLines(s,maxCh){s=String(s||'');var w=0,ln=1;
   for(var i=0;i<s.length;i++){var c=s.charCodeAt(i),cw=c>255?1:0.55;if(w+cw>maxCh){ln++;w=cw}else w+=cw}return ln}
+ /* 极短卡精简标签：只删日期前缀和"＋方法卡/＋错题归类"尾巴，保留讲册/专题/题号全文，
+    不再 slice 截断、不产生省略号；放不下由 CSS 单行 clip 处理，完整文案仍在 title 与右侧清单。 */
  function printTightLabel(s){
   s=String(s||'');
   s=s.replace(/^\d{1,2}月\d{1,2}日\s*[·:：]\s*/,'');
   s=s.replace(/[＋+]\s*方法卡.*$/,'').replace(/[：:]\s*错题归类.*$/,'');
-  if(s.length>10)s=s.slice(0,9)+'…';
-  return s||'任务';
+  return s.trim()||'任务';
  }
  var items=[];
  FIXED.forEach(function(f){
   var h=hgt(f.s,f.e),xs=h<NARROW;
+  /* 23:00 之后的跨夜段（睡觉）时间格为 0，不进主排布，改画成框底小字，避免占掉末尾短卡的空间 */
+  if(h<=0.01){tailFixed.push(f);return}
   items.push({k:'f',d:f,anchor:pos(f.s),h:xs?Math.max(h,MIN_FX):h,xs:xs});
  });
  TASKS.forEach(function(t){
@@ -5108,7 +5112,8 @@ function printPageHTML(d){
   items.push({k:'t',d:t,anchor:pos(t.start),h:h,mini:mini});
  });
  items.sort(function(a,b){return a.anchor-b.anchor||(a.k==='f'?-1:1)});
- /* 按「到下一张的空隙」决定高度：有余量→完整文字撑高；没余量→精简一行 */
+ /* v170：按「到下一张的空隙」决定高度，但短卡保底 MIN_TK（一行 10px 字的物理高度），
+    有余量→撑高显示完整；没余量→保底一行精简标签（不截断、无省略号）。 */
  items.forEach(function(it,i){
   var next=items[i+1],room=next?(next.anchor-it.anchor):(MAXB-it.anchor);
   it.room=room;
@@ -5118,17 +5123,17 @@ function printPageHTML(d){
   }
   var t=it.d,lb=String(t.label||t.text||''),lines=printTextLines(lb,it.mini?14:21);
   var fullH,oneH;
-  if(it.mini){oneH=4.2;fullH=Math.max(4.2,2.2+Math.min(lines,2)*2.9)}
-  else{fullH=Math.max(it.h,3.4+Math.min(lines,2)*3.2);oneH=Math.max(it.h,5.2)}
+  if(it.mini){oneH=MIN_TK;fullH=Math.max(MIN_TK,2.2+Math.min(lines,2)*2.9)}
+  else{fullH=Math.max(it.h,3.4+Math.min(lines,2)*3.2);oneH=Math.max(it.h,MIN_TK)}
   if(room>=fullH+0.3){it.h=Math.min(fullH,MAXB-it.anchor);it.full=true}
-  else{it.h=Math.min(oneH,Math.max(4.2,room-0.2),MAXB-it.anchor);it.full=false}
-  if(it.h<2.2)it.h=2.2;
+  else{it.h=Math.min(oneH,Math.max(MIN_TK,room-0.2),MAXB-it.anchor);it.full=false}
+  if(it.h<MIN_TK-0.5)it.h=Math.min(MIN_TK,MAXB-it.anchor);
  });
  /* 顶部锚定 + 局部小幅避让：只在真正重叠时下移，遇到空隙自动归位，不跨空隙累积 */
  var cursor=-99;
  items.forEach(function(it){
   it.top=Math.max(it.anchor,cursor+0.25);
-  if(it.top+it.h>MAXB)it.h=Math.max(2.2,MAXB-it.top);
+  if(it.top+it.h>MAXB)it.top=Math.max(it.anchor,MAXB-it.h);
   cursor=it.top+it.h;
  });
  items.forEach(function(it){
@@ -5138,13 +5143,17 @@ function printPageHTML(d){
    body+='<div class="fx '+f.cls+(f.check?' chk':'')+(it.xs?' xs':'')+'" style="top:'+top+'mm;height:'+h+'mm" title="'+printEsc(f.label)+'">'+tag+'<span>'+printEsc(f.label)+'</span></div>';
   }else{
    var t=it.d,lb=t.label||t.text;
-   if(it.mini&&!it.full)lb=printTightLabel(lb);           /* 密集短卡精简标签 */
+   if(it.mini&&!it.full)lb=printTightLabel(lb);           /* 密集短卡精简标签（不截断、无省略号） */
    var two=it.mini&&it.full&&h>=5.5?' two':'';           /* 有余量的短卡显示两行 */
    body+='<div class="tcard '+t.cls+(it.mini?' mini':'')+two+'" style="top:'+top+'mm;height:'+h+'mm" data-id="'+t.code+'" title="'+printEsc(t.text)+'">'
     +(it.mini?'<span class="cb"></span><span class="code">'+t.code+'</span><span class="tm">'+t.start+'–'+t.end+'</span><span class="tc-nm">'+printEsc(lb)+'</span>'
          :'<div class="tc-top"><span class="cb"></span><span class="code">'+t.code+'</span><span class="tm">'+t.start+'–'+t.end+'</span><span class="du">'+t.est+'min</span></div><div class="tc-nm">'+printEsc(lb)+'</div>')
     +'</div>';
   }
+ });
+ /* 跨夜段（23:00 睡觉）画成框底小字，不占主排布空间 */
+ tailFixed.forEach(function(f){
+  body+='<div class="fx '+f.cls+(f.check?' chk':'')+'" style="top:'+MAXB+'mm;height:3mm" title="'+printEsc(f.label)+'"><span>'+printEsc(f.label)+'</span></div>';
  });
  body+='</div></div><div class="sd"><div class="head side-head"><span>任务清单</span><span class="en">list · 实际min</span></div><div class="sd-body"><div class="lists">';
  for(var li=0;li<24;li++){var x=LISTS[li];
