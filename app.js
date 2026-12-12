@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v180';
+var APP_VER='v181';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -4915,6 +4915,11 @@ var PRINT_CSS=[
 "*{box-sizing:border-box;margin:0;padding:0}",
 'body{background:#F1F3EF;color:var(--ink);font-family:"PingFang SC","Microsoft YaHei",sans-serif;display:flex;flex-direction:column;align-items:center;gap:12px;padding:14px 12px}',
 ".paper{width:210mm;height:297mm;position:relative;overflow:hidden;padding:7mm;background:#fff;border-radius:12px;background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:7mm 7mm;box-shadow:0 10px 32px rgba(40,50,40,.12);flex:0 0 auto;margin:0}",
+".fid{position:absolute;width:4mm;height:4mm;background:#111;border-radius:.6mm;z-index:5}",
+".fid[data-c=tl]{left:4mm;top:4mm}",
+".fid[data-c=tr]{right:4mm;top:4mm}",
+".fid[data-c=br]{right:4mm;bottom:4mm}",
+".fid[data-c=bl]{left:4mm;bottom:4mm}",
 '.hand{font-family:"Kaiti SC","STKaiti","KaiTi","楷体",serif}',
 ".hd{height:7mm;display:grid;grid-template-columns:119mm 77mm;align-items:center}",
 ".hd-l,.hd-r{display:flex;align-items:center;gap:2mm;min-width:0}",
@@ -5280,6 +5285,9 @@ function printPageHTML(d){
   +HABITS.map(function(x){return '<span class="hbitem" data-hid="'+x.id+'"><span class="cb"'+(x.on?' style="background:#D9A64E;border-color:#B98A32"':'')+'></span>'+printEsc(x.name)+'<span class="hc">'+x.code+'</span></span>'}).join('')
   +'</div></div></div></div></div>';
  body+='<div class="foot"><span class="tip">手勾完成 → 拍照 → 自动识别打卡（A=学习 F=固定时段 L=清单 H=习惯）</span><span>考公工作台 · 日计划打印</span></div>';
+ /* v181：四角实心黑方块定位标（仿答题卡 fiducial）——认勾时检测这四个黑块做透视校正，
+    不受暖光/阴影/桌面颜色影响，根治白纸角检测在暖光下失效导致的下半页串位。方块在 padding 区，不遮挡内容。 */
+ body+='<span class="fid" data-c="tl"></span><span class="fid" data-c="tr"></span><span class="fid" data-c="br"></span><span class="fid" data-c="bl"></span>';
  return '<div class="paper">'+body+'</div>';
 }
 /* v165：手机上 blob 打印页是固定 210mm（约 794px）宽。若用 width=device-width，
@@ -5522,10 +5530,12 @@ function scanHomography(std,photo){
  return [h[0],h[1],h[2],h[3],h[4],h[5],h[6],h[7],1];
 }
 /* 把照片按四角拉正成标准 A4 图，返回 canvas（坐标与打印页 CSS 像素同尺度） */
-function scanWarp(img,pts,W,H){
+function scanWarp(img,pts,W,H,stdPts){
  var s=SCAN.scale||2,out=document.createElement('canvas');
  out.width=Math.round(W*s);out.height=Math.round(H*s);
- var Hm=scanHomography([{x:0,y:0},{x:W,y:0},{x:W,y:H},{x:0,y:H}],pts);
+ // stdPts：参照点在标准坐标里的位置（黑块校正时=四角黑块中心的标准坐标）；默认=纸四角
+ var std=stdPts||[{x:0,y:0},{x:W,y:0},{x:W,y:H},{x:0,y:H}];
+ var Hm=scanHomography(std,pts);
  if(!Hm)throw new Error('四角点无法校正，请重拍一张更平整的照片');
  var sc=document.createElement('canvas');sc.width=img.naturalWidth;sc.height=img.naturalHeight;
  var sctx=sc.getContext('2d');sctx.drawImage(img,0,0);
@@ -5652,7 +5662,7 @@ function scanAutoCorners(im){
   var c=document.createElement('canvas');c.width=SW;c.height=SH;
   var cx=c.getContext('2d');cx.drawImage(im,0,0,SW,SH);
   var D=cx.getImageData(0,0,SW,SH).data;
-  function white(x,y){var i=(y*SW+x)*4,r=D[i],g=D[i+1],b=D[i+2],l=(r*299+g*587+b*114)/1000;return l>160&&(Math.max(r,g,b)-Math.min(r,g,b))<55}
+  function white(x,y){var i=(y*SW+x)*4,r=D[i],g=D[i+1],b=D[i+2],l=(r*299+g*587+b*114)/1000;return l>145&&(Math.max(r,g,b)-Math.min(r,g,b))<65}
   // 逐行找白纸左右边界（要求该行白纸占宽 >50%，滤掉桌面浅色块）
   var rows=[],whiteTotal=0;
   for(var y=0;y<SH;y++){var lo=-1,hi=-1,n=0;for(var x=0;x<SW;x++)if(white(x,y)){if(lo<0)lo=x;hi=x;n++}
@@ -5688,11 +5698,81 @@ function scanAutoCorners(im){
  }
  catch(e){return null}
 }
+/* v181 定位标检测：找打印页四角的实心黑方块（fiducial）。
+   黑块特征：很暗(亮度<80)、接近正方形、面积在 4mm 方块对应范围、位于画面四角象限。
+   文字/涂满勾细长或不在四角，被排除。返回 [TL,TR,BR,BL] 原图坐标；找不到返回 null（回退白纸角/手动）。 */
+function scanFindFiducials(im){
+ try{
+  var SW=400,SH=Math.round(im.naturalHeight*SW/im.naturalWidth);
+  var c=document.createElement('canvas');c.width=SW;c.height=SH;
+  var cx=c.getContext('2d');cx.drawImage(im,0,0,SW,SH);
+  var D=cx.getImageData(0,0,SW,SH).data;
+  var dark=new Uint8Array(SW*SH);
+  for(var p=0;p<SW*SH;p++){var i=p*4,r=D[i],g=D[i+1],b=D[i+2],l=(r*299+g*587+b*114)/1000;dark[p]=l<82?1:0}
+  // 四邻域连通域标记（迭代式 flood fill，避免递归爆栈）
+  var lab=new Int32Array(SW*SH).fill(-1),comps=[],q=new Int32Array(SW*SH);
+  for(var s=0;s<SW*SH;s++){
+   if(!dark[s]||lab[s]>=0)continue;
+   var id=comps.length,head=0,tail=0,area=0,minx=SW,maxx=0,miny=SH,maxy=0,sx=0,sy=0;
+   q[tail++]=s;lab[s]=id;
+   while(head<tail){
+    var cur=q[head++],cy=(cur/SW)|0,cxo=cur-cy*SW;
+    area++;sx+=cxo;sy+=cy;if(cxo<minx)minx=cxo;if(cxo>maxx)maxx=cxo;if(cy<miny)miny=cy;if(cy>maxy)maxy=cy;
+    var nb=[cur-1,cur+1,cur-SW,cur+SW];
+    for(var k=0;k<4;k++){
+     var n=nb[k];if(n<0||n>=SW*SH)continue;
+     if(k===0&&cxo===0)continue;if(k===1&&cxo===SW-1)continue;
+     if(dark[n]&&lab[n]<0){lab[n]=id;q[tail++]=n}
+    }
+   }
+   comps.push({area:area,cx:sx/area,cy:sy/area,w:maxx-minx+1,h:maxy-miny+1});
+  }
+  // 黑块：面积适中(排除噪点和大片深色)、接近正方形、填充饱满
+  var expArea=Math.max(10,Math.pow(4*SW/210,2)*0.65); // 4mm 方块在缩略图的面积(留拍照糊边余量)
+  var cand=comps.filter(function(o){
+   var asp=o.w/o.h;
+   return o.area>=expArea*0.45&&o.area<=expArea*6&&asp>0.55&&asp<1.85&&o.w>=4&&o.h>=4;
+  });
+  if(cand.length<4)return null;
+  // 四角象限：按中心位置归属，取每个象限里"最接近角落 + 面积饱满"的一个
+  var midX=SW/2,midY=SH/2;
+  function pickCorner(corner){
+   var best=null,bs=-1;
+   cand.forEach(function(o){
+    var ok=(corner==='tl'&&o.cx<midX&&o.cy<midY)||(corner==='tr'&&o.cx>=midX&&o.cy<midY)
+        ||(corner==='br'&&o.cx>=midX&&o.cy>=midY)||(corner==='bl'&&o.cx<midX&&o.cy>=midY);
+    if(!ok)return;
+    // 距该角越近越好（归一化），面积越大越好
+    var tx=corner.indexOf('l')>=0?0:SW,ty=corner.indexOf('t')>=0?0:SH;
+    var dist=Math.sqrt(Math.pow((o.cx-tx)/SW,2)+Math.pow((o.cy-ty)/SH,2));
+    var sc=o.area/expArea/(1+dist*4);
+    if(sc>bs){bs=sc;best=o}
+   });
+   return best;
+  }
+  var corners=['tl','tr','br','bl'].map(pickCorner);
+  if(corners.some(function(o){return !o}))return null;
+  // 几何一致性校验：四个定位标是同一张纸上对称的等大实心方块。
+  // 旧纸没有黑块时，误检的往往是文字/深色元素，位置与面积都不对称——这里把它们挡回回退路径。
+  var ar=corners.map(function(o){return o.area});
+  var maxA=Math.max.apply(null,ar),minA=Math.min.apply(null,ar);
+  if(maxA>Math.max(minA*2.6,minA+30))return null;             // 四块面积应接近
+  var tolX=SW*0.06,tolY=SH*0.06;
+  if(Math.abs(corners[0].cx-corners[3].cx)>tolX||Math.abs(corners[1].cx-corners[2].cx)>tolX)return null; // 左上~左下、右上~右下 x 应对齐
+  if(Math.abs(corners[0].cy-corners[1].cy)>tolY||Math.abs(corners[3].cy-corners[2].cy)>tolY)return null; // 上边~下边 y 应对齐
+  // 合理性：四点构成凸四边形、面积占画面>25%
+  var pts=corners.map(function(o){return {x:o.cx*im.naturalWidth/SW,y:o.cy*im.naturalHeight/SH}});
+  var area=Math.abs((pts[2].x-pts[0].x)*(pts[3].y-pts[1].y)-(pts[3].x-pts[1].x)*(pts[2].y-pts[0].y))/2;
+  if(area<im.naturalWidth*im.naturalHeight*0.25)return null;
+  return pts;
+ }
+ catch(e){return null}
+}
 function scanCheckSheet(){
  var d=viewDay();
  showSheet('<h2>拍照认勾</h2><div class="note" style="margin-bottom:10px">打印页把要打卡的方框<b>整个涂满</b>后拍张照片，App 会自动找到纸角、识别涂满的格子写回打卡。<b>只补勾，不取消</b> App 里已有的打卡。</div>'
   +'<div class="field"><label>写回哪一天</label><input id="sc-date" type="date" value="'+esc(d)+'"></div>'
-  +'<div class="note" style="margin:8px 0 12px;background:var(--purplebg,#EEEdfa);color:var(--purple,#5A54A5)"><b>打卡标记：把方框整个涂满</b>（像涂答题卡，黑/蓝/红笔都行），不要打细勾——涂满拍照后最稳。打印用「实际大小 100%」、页边距选「无」，别用「适合页面」。</div>'
+  +'<div class="note" style="margin:8px 0 12px;background:var(--purplebg,#EEEdfa);color:var(--purple,#5A54A5)"><b>打卡标记：把方框整个涂满</b>（像涂答题卡，黑/蓝/红笔都行），不要打细勾——涂满拍照后最稳。<br>打印页<b>四角有黑色方块</b>（定位用，别涂掉），App 靠它精确对齐。打印用「实际大小 100%」、页边距选「无」，别用「适合页面」，四个黑块要完整打出来。</div>'
   +'<div class="small muted" style="margin:8px 0 12px">打印后别再改那天的任务或固定时段，不然对不上。</div>'
   +'<button class="btn primary wide" data-act="scan-pick">选一张照片</button><button class="btn wide" data-act="sheet-close" style="margin-top:8px">取消</button>');
 }
@@ -5704,7 +5784,10 @@ function scanPick(){
   var r=new FileReader();r.onload=function(){
    var im=new Image();im.onload=function(){
     SCAN.d=d;SCAN.img=im;SCAN.boxes=[];SCAN.results=[];SCAN.warp=null;
-    SCAN.pts=scanAutoCorners(im)||[];              // 自动找纸角，失败回退手动点
+    // v181：优先找四角黑块定位标（不受暖光/阴影影响）；找不到再回退白纸角，再不行手动点
+    SCAN.fids=scanFindFiducials(im);
+    SCAN.useFid=!!(SCAN.fids&&SCAN.fids.length===4);
+    SCAN.pts=SCAN.useFid?SCAN.fids:(scanAutoCorners(im)||[]);
     SCAN.autoDetected=SCAN.pts.length===4;
     scanCornerSheet();
    };im.src=r.result;
@@ -5715,9 +5798,11 @@ function scanPick(){
 function scanCornerSheet(){
  var im=SCAN.img,w=Math.min(520,im.naturalWidth),h=Math.round(im.naturalHeight*w/im.naturalWidth);
  var auto=SCAN.autoDetected&&SCAN.pts.length===4;
- var hint=auto?'已自动找到纸的四个角。<b>如果角没对准，点一下对应的角重新定位</b>；对准了就直接识别。'
-             :'依次点：左上 → 右上 → 右下 → 左下。歪一点没关系，尽量对准纸角。';
- showSheet('<h2>'+(auto?'确认纸的四个角':'点纸的四个角')+'</h2><div class="note" style="margin-bottom:8px">'+hint+'</div>'
+ var fid=SCAN.useFid&&auto;
+ var hint=fid?'已通过打印页四角的<b>黑色方块</b>精确对齐（比手动点角更准，不受灯光影响）。确认无误就直接识别。'
+             :(auto?'已自动找到纸的四个角。<b>如果角没对准，点一下对应的角重新定位</b>；对准了就直接识别。'
+             :'依次点：左上 → 右上 → 右下 → 左下。歪一点没关系，尽量对准纸角。');
+ showSheet('<h2>'+(fid?'定位标已对齐':(auto?'确认纸的四个角':'点纸的四个角'))+'</h2><div class="note" style="margin-bottom:8px">'+hint+'</div>'
   +'<canvas id="sc-cv" style="width:'+w+'px;height:'+h+'px;max-width:100%;border-radius:10px;display:block"></canvas>'
   +'<div id="sc-tip" class="small muted" style="margin:8px 0">'+(auto?'四角已自动定位，可直接识别':'已点 0 / 4')+'</div>'
   +'<button class="btn primary wide" id="sc-go" data-act="scan-detect" '+(auto?'':'disabled')+'>识别勾选</button>'
@@ -5728,6 +5813,7 @@ function scanCornerSheet(){
  SCAN.cornerClick=function(e){
   var rc=cv.getBoundingClientRect();
   var p={x:(e.clientX-rc.left)/rc.width*im.naturalWidth,y:(e.clientY-rc.top)/rc.height*im.naturalHeight};
+  SCAN.useFid=false;  // v181：一旦手动改角，就不再用黑块标准坐标（改过的点不再是黑块中心），改回纸四角校正
   if(SCAN.pts.length<4)SCAN.pts.push(p);                 // 手动模式：依次补点
   else{                                                  // 自动模式：点最近的角重新定位
    var bi=0,bd=1e18;SCAN.pts.forEach(function(q,i){var dd=(q.x-p.x)*(q.x-p.x)+(q.y-p.y)*(q.y-p.y);if(dd<bd){bd=dd;bi=i}});
@@ -5741,7 +5827,7 @@ function scanCornerSheet(){
  cv.onclick=SCAN.cornerClick;
  scanDrawCorners();
 }
-function scanResetCorners(){SCAN.pts=[];SCAN.autoDetected=false;scanCornerSheet()}
+function scanResetCorners(){SCAN.pts=[];SCAN.autoDetected=false;SCAN.useFid=false;scanCornerSheet()}
 function scanDrawCorners(){
  var cv=SCAN.cv;if(!cv)return;
  var ctx=cv.getContext('2d');ctx.drawImage(SCAN.img,0,0,cv.width,cv.height);
@@ -5760,7 +5846,13 @@ function scanDetect(){
  var go=document.getElementById('sc-go');if(go){go.disabled=true;go.textContent='正在识别…'}
  setTimeout(function(){
   scanMeasure(SCAN.d).then(function(tpl){
-   var cv=scanWarp(SCAN.img,SCAN.pts,tpl.w,tpl.h);
+   // v181：黑块校正时，参照点标准坐标=四角黑块中心（距边 6mm = 4mm定位 + 半个方块2mm）
+   var stdPts=null;
+   if(SCAN.useFid&&SCAN.pts.length===4){
+    var mm=tpl.w/210,d=6*mm;
+    stdPts=[{x:d,y:d},{x:tpl.w-d,y:d},{x:tpl.w-d,y:tpl.h-d},{x:d,y:tpl.h-d}];
+   }
+   var cv=scanWarp(SCAN.img,SCAN.pts,tpl.w,tpl.h,stdPts);
    scanDetectBoxes(cv,tpl.boxes);
    SCAN.boxes=tpl.boxes;SCAN.warp=cv;
    SCAN.results=tpl.boxes.map(function(b,i){return {i:i,kind:b.kind,code:b.code,label:b.label,on:!!b.on,ratio:b.ratio}});
