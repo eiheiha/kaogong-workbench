@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v183';
+var APP_VER='v184';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -5416,18 +5416,38 @@ function renderPrintPDF(f,pg){
    中文字体用开源 Droid Sans Fallback（TrueType，各 PDF 阅读器都能正常渲染），
    数字/字母用 PDF 内置 Helvetica，两者按字符分段绘制，中文可选中且不出噪点。 */
 function printFontkit(){return window.fontkit&&window.fontkit.create?window.fontkit:(window.fontkit&&window.fontkit.default&&window.fontkit.default.create?window.fontkit.default:null)}
-function loadPrintFontBytes(){
- if(window.__PRINT_FONT_BYTES__)return Promise.resolve(window.__PRINT_FONT_BYTES__);
- return fetch('vendor/fonts/DroidSansFallbackFull.ttf').then(function(r){
+/* v184：默认加载 1MB 精简字体（GB2312 汉字+常用符号），比原 4MB 全量字体嵌入快约 4 倍。
+   导出前扫描页面文本，若有精简字体不含的生僻字则自动回退全量字体，保证不缺字。 */
+function loadPrintFontBytes(lite){
+ var key=lite?'__PRINT_FONT_LITE__':'__PRINT_FONT_FULL__';
+ if(window[key])return Promise.resolve(window[key]);
+ var url=lite?'vendor/fonts/DroidSansFallbackLite.ttf':'vendor/fonts/DroidSansFallbackFull.ttf';
+ return fetch(url).then(function(r){
   if(!r||!r.ok)throw new Error('中文字体加载失败');return r.arrayBuffer()
- }).then(function(b){window.__PRINT_FONT_BYTES__=b;return b});
+ }).then(function(b){window[key]=b;return b});
+}
+/* 扫描打印页文本，检测精简字体是否缺字（生僻汉字）。
+   只检测 CJK 汉字区——符号/ASCII 本就不由 Droid 字体绘制（走 Helvetica 或绘制时替换），
+   且部分符号全量字体也不含，检测它们会导致无意义的回退。 */
+function printFontMissing(doc,liteFontObj){
+ var all='',walk=function(el){
+  if(el.nodeType===3)all+=el.nodeValue||'';
+  else if(el.nodeType===1&&el.nodeName!=='SCRIPT'&&el.nodeName!=='STYLE')Array.prototype.forEach.call(el.childNodes,walk);
+ };
+ Array.prototype.forEach.call(doc.querySelectorAll('.paper'),walk);
+ for(var i=0;i<all.length;i++){
+  var cp=all.codePointAt(i);
+  if((cp>=0x3400&&cp<=0x9FFF)&&!liteFontObj.hasGlyphForCodePoint(cp))return true;
+  if(cp>0xFFFF)i++;
+ }
+ return false;
 }
 function renderPrintPDFVector(f,pg){
  pg=pg||function(){};
  pg(5,'正在准备组件','加载矢量 PDF 组件');
  return loadVendor('pdf-lib.min.js',function(){return !!(window.PDFLib&&window.PDFLib.PDFDocument)})
   .then(function(){pg(12,'正在准备组件','加载字体组件');return loadVendor('fontkit.umd.min.js',function(){return !!printFontkit()})})
-  .then(function(){pg(20,'正在加载中文字体','首次导出需下载约 2MB 字体');return loadPrintFontBytes()})
+  .then(function(){pg(20,'正在加载中文字体','首次导出需下载约 1MB 字体');return loadPrintFontBytes(true)})
   .then(function(fontBytes){
    pg(27,'正在排版打印页','生成 A4 页面');
    return new Promise(function(res,rej){
@@ -5439,11 +5459,18 @@ function renderPrintPDFVector(f,pg){
      (async function(){
       var PDFLib=window.PDFLib,fk=printFontkit();
       var doc=await PDFLib.PDFDocument.create();doc.registerFontkit(fk);
-      var font=await doc.embedFont(fontBytes);                       /* 中文字体整份嵌入，约 2MB，避免子集化后阅读器乱码 */
+      var fontLite=await doc.embedFont(fontBytes);                   /* v184：1MB 精简字体，嵌入快约 4 倍 */
+      var liteObj=fk.create(fontBytes);
       var ascii=await doc.embedFont(PDFLib.StandardFonts.Helvetica);
       var asciiBold=await doc.embedFont(PDFLib.StandardFonts.HelveticaBold);
       var papers=fr.contentDocument.querySelectorAll('.paper');
       if(!papers.length)throw new Error('没有可导出的打印页');
+      var font=fontLite;                                            /* 默认精简；生僻字时回退全量 */
+      if(printFontMissing(fr.contentDocument,liteObj)){
+       pg(30,'检测到生僻字','改用完整字体，稍候…');
+       var fullBytes=await loadPrintFontBytes(false);
+       font=await doc.embedFont(fullBytes);
+      }
       var total=papers.length;
       pg(40,'页面已就绪','共 '+total+' 页 · 文字版');
       for(var i=0;i<papers.length;i++){
@@ -5545,9 +5572,40 @@ async function drawPrintPaperVector(doc,font,ascii,asciiBold,paper,win){
   flush();
  }
  function drawSvg(svg){
+  var vb=(svg.getAttribute('viewBox')||'0 0 16 16').split(/[\s,]+/).map(Number),vW=vb[2]||16,vH=vb[3]||16,sr=svg.getBoundingClientRect();
+  function P(x,y){return{x:sr.left+(x-vb[0])*sr.width/vW,y:sr.top+(y-vb[1])*sr.height/vH}}
   Array.prototype.forEach.call(svg.querySelectorAll('circle'),function(c){
    var q=c.getBoundingClientRect(),fc=col(c.getAttribute('fill')||win.getComputedStyle(c).fill);
    if(fc&&q.width)page.drawCircle({x:(q.left+q.width/2-pr.left)*sx,y:PH-(q.top+q.height/2-pr.top)*sy,size:Math.max(q.width,q.height)/2*sx,color:fc});
+  });
+  /* v184：表情的眉毛/嘴巴在 SVG 里是 path（二次贝塞尔/直线），旧版只画 circle 会丢表情，
+     只剩圆圈和眼睛点。这里把 path 按 viewBox→屏幕比例采样成短线段画出来，恢复完整笑脸。 */
+  Array.prototype.forEach.call(svg.querySelectorAll('path'),function(pa){
+   var d=pa.getAttribute('d')||'';if(!d)return;
+   var stroke=col(pa.getAttribute('stroke')||win.getComputedStyle(pa).stroke);if(!stroke)return;
+   var th=Math.max(.6,(parseFloat(pa.getAttribute('stroke-width'))||.9)*sr.width/vW*sx);
+   var toks=d.match(/[MmLlHhVvQqZz]|-?\d*\.?\d+/g)||[],i=0,cx=0,cy=0;
+   function nx(){return parseFloat(toks[i++])}
+   function seg(x0,y0,x1,y1){
+    var a=P(x0,y0),b=P(x1,y1);
+    page.drawLine({start:{x:(a.x-pr.left)*sx,y:PH-(a.y-pr.top)*sy},end:{x:(b.x-pr.left)*sx,y:PH-(b.y-pr.top)*sy},thickness:th,color:stroke});
+   }
+   function quad(x0,y0,c1x,c1y,x1,y1){var px=x0,py=y0;
+    for(var k=1;k<=10;k++){var t=k/10,m=1-t,a=m*m,b=2*m*t,c=t*t,xx=a*x0+b*c1x+c*x1,yy=a*y0+b*c1y+c*y1;seg(px,py,xx,yy);px=xx;py=yy}}
+   while(i<toks.length){
+    var op=toks[i++];
+    if(op==='M'){cx=nx();cy=nx()}
+    else if(op==='m'){cx+=nx();cy+=nx()}
+    else if(op==='L'){var lx=nx(),ly=nx();seg(cx,cy,lx,ly);cx=lx;cy=ly}
+    else if(op==='l'){var ldx=nx(),ldy=nx(),lx2=cx+ldx,ly2=cy+ldy;seg(cx,cy,lx2,ly2);cx=lx2;cy=ly2}
+    else if(op==='Q'){var qx=nx(),qy=nx(),ex=nx(),ey=nx();quad(cx,cy,qx,qy,ex,ey);cx=ex;cy=ey}
+    else if(op==='q'){var dx1=nx(),dy1=nx(),dx2=nx(),dy2=nx(),sx0=cx,sy0=cy;quad(cx,cy,sx0+dx1,sy0+dy1,sx0+dx2,sy0+dy2);cx=sx0+dx2;cy=sy0+dy2}
+    else if(op==='H'){var hx=nx();seg(cx,cy,hx,cy);cx=hx}
+    else if(op==='h'){var hdx=nx(),hx2=cx+hdx;seg(cx,cy,hx2,cy);cx=hx2}
+    else if(op==='V'){var vy=nx();seg(cx,cy,cx,vy);cy=vy}
+    else if(op==='v'){var vdy=nx(),vy2=cy+vdy;seg(cx,cy,cx,vy2);cy=vy2}
+    else if(op==='Z'||op==='z'){}
+   }
   });
  }
  function walk(el){
