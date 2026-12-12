@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v182';
+var APP_VER='v183';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -4993,7 +4993,7 @@ var PRINT_CSS=[
 ".tcard.mini .cb{width:10px;height:10px;border-radius:2px;flex:0 0 auto}",
 ".tcard.mini .tc-nm{margin:0;font-size:10px;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:clip;flex:1;min-width:0}",
 ".tcard.mini.two{white-space:normal;align-items:flex-start;padding:2px 4px}",
-".tcard.mini.two .tc-nm{white-space:normal;line-height:1.2;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}",
+".tcard.mini.two .tc-nm{white-space:normal;font-size:9px;line-height:1.2;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}",".tcard.mini.two .code,.tcard.mini.two .tm{font-size:9px}",
 ".tcard.mini .code{font-size:10px;padding:0 2px}",".tcard.mini .tm{font-size:10px}",
 ".lists{flex:1;display:flex;flex-direction:column;min-height:0}",
 ".li{flex:0 0 7mm;height:7mm;position:relative}",
@@ -5234,6 +5234,11 @@ function printPageHTML(d){
   s=s.replace(/[＋+]\s*方法卡.*$/,'').replace(/[：:]\s*错题归类.*$/,'');
   return s.trim()||'任务';
  }
+ /* 两行短卡：只去冗余日期前缀，保留「错题归类＋方法卡」等尾巴 */
+ function printDateLessLabel(s){
+  s=String(s||'').replace(/^\d{1,2}月\d{1,2}日\s*[·:：]\s*/,'');
+  return s.trim()||'任务';
+ }
  var items=[];
  FIXED.forEach(function(f){
   var h=hgt(f.s,f.e),xs=h<NARROW;
@@ -5246,30 +5251,54 @@ function printPageHTML(d){
   items.push({k:'t',d:t,anchor:pos(t.start),h:h,mini:mini});
  });
  items.sort(function(a,b){return a.anchor-b.anchor||(a.k==='f'?-1:1)});
- /* v170：按「到下一张的空隙」决定高度，但短卡保底 MIN_TK（一行 10px 字的物理高度），
-    有余量→撑高显示完整；没余量→保底一行精简标签（不截断、无省略号）。 */
+ /* v183：短卡长标题显示不全的根因是只看「到下一张的空隙」——A04 自身 30min 已够两行，
+    却因下一张贴着被压成单行；A03 只有 10min，但前面有空档可借。
+    新顺序：自身时长够→直接用全文；不够→借下方空隙；再不够→从上方空档小幅上移；
+    都不够才退回一行精简标签。全程仍按 cursor 避让，0 重叠。 */
+ var prevBottom=-99;
  items.forEach(function(it,i){
   var next=items[i+1],room=next?(next.anchor-it.anchor):(MAXB-it.anchor);
   it.room=room;
   if(it.k==='f'){
    if(it.xs)it.h=Math.min(Math.max(it.h,MIN_FX),Math.max(MIN_FX,room-0.25));
-   return;
+   prevBottom=it.anchor+it.h;return;
   }
   var t=it.d,lb=String(t.label||t.text||''),lines=printTextLines(lb,it.mini?14:21);
   var fullH,oneH;
   if(it.mini){oneH=MIN_TK;fullH=Math.max(MIN_TK,2.2+Math.min(lines,2)*2.9)}
   else{fullH=Math.max(it.h,3.4+Math.min(lines,2)*3.2);oneH=Math.max(it.h,MIN_TK)}
-  if(room>=fullH+0.3){it.h=Math.min(fullH,MAXB-it.anchor);it.full=true}
+  var baseH=it.h,own=baseH>=fullH-0.4,below=room>=fullH+0.3,up=0,above=false;
+  if(!own&&!below&&it.mini){up=fullH-baseH;above=(it.anchor-prevBottom)>=up+0.3}
+  if(own||below||above){it.h=Math.min(fullH,MAXB-it.anchor);if(above)it.up=up;it.full=true}
   else{it.h=Math.min(oneH,Math.max(MIN_TK,room-0.2),MAXB-it.anchor);it.full=false}
   if(it.h<MIN_TK-0.5)it.h=Math.min(MIN_TK,MAXB-it.anchor);
+  prevBottom=it.anchor-(it.up||0)+it.h;
  });
  /* 顶部锚定 + 局部小幅避让：只在真正重叠时下移，遇到空隙自动归位，不跨空隙累积 */
  var cursor=-99;
  items.forEach(function(it){
-  it.top=Math.max(it.anchor,cursor+0.25);
-  if(it.top+it.h>MAXB)it.top=Math.max(it.anchor,MAXB-it.h);
+  it.top=Math.max(it.anchor-(it.up||0),cursor+0.25);
+  /* v183：贴底时不能再按 anchor 回弹（会压到前一张）；先压到 258mm 内，
+     实在放不下就压缩最后一张的高度，始终保证 0 重叠。 */
+  if(it.top+it.h>MAXB){
+   var upTop=Math.max(cursor+0.25,MAXB-it.h);
+   if(upTop+it.h<=MAXB)it.top=upTop;                 /* 优先整体上移，保住两行高度 */
+   else{it.top=cursor+0.25;it.h=Math.max(MIN_TK,MAXB-it.top)}  /* 真没空间才压到一行高度，徽章仍放得下 */
+  }
   cursor=it.top+it.h;
  });
+ /* v183：末尾一簇仍越过 23 刻度时，把整簇一起上移，吃掉的只是簇上方真实空隙，
+    相对间距不变，既不重叠也不压缩徽章高度。 */
+ if(cursor>MAXB){
+  var over=cursor-MAXB;
+  for(var q=0;q<items.length&&over>0.001;q++){
+   var gap=items[q].top-((q?items[q-1].top+items[q-1].h:-99)+0.25);
+   if(gap<=0.05)continue;
+   var take=Math.min(gap,over);
+   for(var j=q;j<items.length;j++)items[j].top-=take;
+   over-=take;
+  }
+ }
  items.forEach(function(it){
   var top=it.top,h=it.h;
   if(it.k==='f'){
@@ -5277,7 +5306,9 @@ function printPageHTML(d){
    body+='<div class="fx '+f.cls+(f.check?' chk':'')+(it.xs?' xs':'')+'" style="top:'+top+'mm;height:'+h+'mm" title="'+printEsc(f.label)+'">'+tag+'<span>'+printEsc(f.label)+'</span></div>';
   }else{
    var t=it.d,lb=t.label||t.text;
-   if(it.mini&&!it.full)lb=printTightLabel(lb);           /* 密集短卡精简标签（不截断、无省略号） */
+   /* v183：短卡一律去掉冗余日期前缀（整页顶部已有日期）；两行卡保留全文尾巴，
+      只有退化成单行才进一步删「错题归类＋方法卡」尾巴。 */
+   if(it.mini)lb=it.full?printDateLessLabel(lb):printTightLabel(lb);
    var two=it.mini&&it.full&&h>=5.5?' two':'';           /* 有余量的短卡显示两行 */
    var ph=printPhaseTag(t.phase);
    body+='<div class="tcard '+t.cls+(it.mini?' mini':'')+two+'" style="top:'+top+'mm;height:'+h+'mm" data-id="'+t.code+'" title="'+printEsc(t.text)+'">'
@@ -5651,13 +5682,17 @@ function scanMeasure(d){
    ②拍照噪点让灰框也越过 6% 阈值。
    新口径：只看框中心区（四周 30% 留给边框，绝不采样），只认深墨迹（严格黑/蓝/红），
    再要求墨迹在中心区铺成一条贯穿的笔画（跨足够多的行和列），零散噪点/边线都过不了。 */
-/* v180 涂满方框识别：用户把要打卡的小方框整个涂满（深色实心块），不再打细勾。
+/* v183 修正：暖光照片里空框的红棕边框/阴影 RGB 约 (93~123, 75~107, 54~92)，
+   旧 mx<125 会把它当黑笔，导致 H2/H3 空框误判为涂满；收紧为 mx<78，真涂黑约 (14,13,12)。
+   v180 涂满方框识别：用户把要打卡的小方框整个涂满（深色实心块），不再打细勾。
    涂满块面积大、颜色深，拍照变形、打印缩放、轻微错位都能认出，比细勾稳得多。
    做法：每个模板框在中心附近小范围滑动搜索，取"涂满度"(深色占比)最高的位置；
    再做全局竞争，一个涂满块只归属最近的一个框，避免同一次涂满触发一串误判。 */
 function scanInkPixel(r,g,bl){
  var mx=Math.max(r,g,bl),mn=Math.min(r,g,bl);
- var black=mx<125;                                    // 黑/深灰笔（灰边框 142 安全排除）
+ /* 黑笔=近中性灰（三通道差≤26，含抗锯齿灰边）或极深像素；
+    暖光下红棕空框/阴影三通道差约 30~40，被排除；真涂黑约 (14,13,12)。 */
+ var black=(mx<60)||(mx<125&&mx-mn<=26);
  var blue =bl>g+30&&bl>r+18&&bl>105&&mx<235;          // 蓝笔（蓝墨明显高过红绿）
  var red  =r>g+70&&r>bl+55&&r>140&&g<105&&bl<110;     // 红笔：真红笔深而饱和；红棕边框靠"面积"而非单点排除
  return black||blue||red;
@@ -5915,7 +5950,8 @@ function scanDetect(){
 function scanResultSheet(){
  if(!document.getElementById('sc-styles')){
   var st=document.createElement('style');st.id='sc-styles';
-  st.textContent='.scan-rows{display:flex;flex-direction:column;gap:4px}.scan-row{display:flex;align-items:center;gap:8px;width:100%;text-align:left;border:1px solid var(--line);background:#fff;border-radius:9px;padding:7px 9px;font-size:12px;color:var(--ink)}.scan-row.on{background:var(--tealbg);border-color:#BFDCCE}.scbox{width:16px;height:16px;border:1.5px solid #8E968D;border-radius:3px;display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto}.scan-row.on .scbox{background:var(--teal);color:#fff;border-color:var(--teal)}.sccode{font-weight:700;color:var(--sub);flex:0 0 30px}.sclabel{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}';
+  /* v183：认勾结果里 A03/A04 这类长任务名原来一行省略号截断，改成整段换行显示 */
+  st.textContent='.scan-rows{display:flex;flex-direction:column;gap:4px}.scan-row{display:flex;align-items:flex-start;gap:8px;width:100%;text-align:left;border:1px solid var(--line);background:#fff;border-radius:9px;padding:7px 9px;font-size:12px;color:var(--ink)}.scan-row.on{background:var(--tealbg);border-color:#BFDCCE}.scbox{width:16px;height:16px;margin-top:1px;border:1.5px solid #8E968D;border-radius:3px;display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto}.scan-row.on .scbox{background:var(--teal);color:#fff;border-color:var(--teal)}.sccode{font-weight:700;color:var(--sub);flex:0 0 30px;padding-top:1px}.sclabel{flex:1;min-width:0;white-space:normal;overflow-wrap:anywhere;word-break:break-word;line-height:1.45}';
   document.head.appendChild(st);
  }
  var groups=[['A','学习任务'],['F','固定时段'],['L','任务清单'],['H','习惯打卡']],h='<h2>认勾结果</h2>'
