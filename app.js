@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v181';
+var APP_VER='v182';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -1401,6 +1401,32 @@ function copyPrompt(v,txt){
 function toast(msg){var t=document.getElementById('toast');t.textContent=msg;t.className='toast on';clearTimeout(t._t);t._t=setTimeout(function(){t.className='toast'},1900)}
 function showSheet(html,wide){var s=document.getElementById('sheet');s.innerHTML=html;s.classList.toggle('wide',!!wide);s.classList.add('on');document.getElementById('mask').classList.add('on')}
 function hideSheet(){try{closeSubSheet(true)}catch(e){}if(UI.timer&&UI.timer.interval){clearInterval(UI.timer.interval);UI.timer.interval=null}studyTimerCancel();document.getElementById('sheet').classList.remove('on');document.getElementById('sheet').classList.remove('wide');document.getElementById('mask').classList.remove('on')}
+
+/* ===== v182 PDF 导出进度浮层：阶段 + 百分比 + 第几页 + 已用/预计剩余 =====
+   逐页绘制是同步重活，期间不更新界面；在每页之间显式推进进度，用户才知道没卡死。 */
+function pdfProgDur(sec){
+ sec=Math.max(0,Math.round(sec||0));
+ if(sec<60)return sec+' 秒';
+ return Math.floor(sec/60)+' 分 '+String(sec%60).padStart(2,'0')+' 秒';
+}
+function pdfProgShow(pct,stage,detail){
+ var box=document.getElementById('pdfprog');
+ if(!box){
+  box=document.createElement('div');box.id='pdfprog';box.className='pdfprog';
+  box.innerHTML='<div class="pdfprog-card"><div class="pdfprog-top"><strong>正在导出 PDF</strong><b>0%</b></div><div class="pdfprog-stage">准备中…</div><div class="pdfprog-track"><div class="pdfprog-fill"></div></div><div class="pdfprog-meta"><span class="pdfprog-detail">正在准备组件</span><span class="pdfprog-time">已用 0 秒</span></div></div>';
+  document.body.appendChild(box);box._t0=Date.now();
+ }
+ pct=Math.max(0,Math.min(100,Math.round(Number(pct)||0)));
+ box.querySelector('.pdfprog-top b').textContent=pct+'%';
+ box.querySelector('.pdfprog-fill').style.width=pct+'%';
+ if(stage)box.querySelector('.pdfprog-stage').textContent=stage;
+ if(detail)box.querySelector('.pdfprog-detail').textContent=detail;
+ var sec=(Date.now()-box._t0)/1000,txt='已用 '+pdfProgDur(sec);
+ if(pct>=3&&pct<100){var left=sec*(100-pct)/pct;if(left>=1)txt+=' · 预计还需 '+pdfProgDur(left)}
+ box.querySelector('.pdfprog-time').textContent=txt;
+ box.classList.add('on');
+}
+function pdfProgHide(){var box=document.getElementById('pdfprog');if(box)box.classList.remove('on')}
 
 /* ===== 全屏看大图：长条截图默认按宽度铺满，可双指/按钮缩放 ===== */
 var IV={z:1,mode:'width',rot:0,d1:0,z1:0,lastTap:0,full:false};
@@ -5317,10 +5343,13 @@ function printPDFName(f){
 }
 /* 用隐藏 iframe 跑同一份打印页 HTML，html2canvas 逐页截图，jsPDF 一天一页 A4。
    和浏览器「打印→存 PDF」不同：手机上不依赖打印对话框的版面设置，点一下直接下载。 */
-function renderPrintPDF(f){
+function renderPrintPDF(f,pg){
+ pg=pg||function(){};
+ pg(8,'正在准备页面','加载截图组件');
  return loadVendor('html2canvas.min.js',function(){return !!window.html2canvas})
-  .then(function(){return loadVendor('jspdf.umd.min.js',function(){return !!(window.jspdf&&window.jspdf.jsPDF)})})
+  .then(function(){pg(14,'正在准备页面','加载 PDF 组件');return loadVendor('jspdf.umd.min.js',function(){return !!(window.jspdf&&window.jspdf.jsPDF)})})
   .then(function(){
+   pg(20,'正在排版页面','生成打印页');
    var html=buildPrintHTML(f);
    return new Promise(function(res,rej){
     var fr=document.createElement('iframe');
@@ -5331,16 +5360,19 @@ function renderPrintPDF(f){
      try{
       var papers=fr.contentDocument.querySelectorAll('.paper');
       if(!papers.length)throw new Error('没有可导出的打印页');
+      var total=papers.length;
+      pg(28,'页面已就绪','共 '+total+' 页 · 截图模式');
       var jsPDF=window.jspdf.jsPDF,pdf=new jsPDF({unit:'mm',format:'a4',compress:true}),chain=Promise.resolve();
       Array.prototype.forEach.call(papers,function(paper,i){
        chain=chain.then(function(){
         if(i)pdf.addPage();
         return window.html2canvas(paper,{scale:2,backgroundColor:'#fff',logging:false,useCORS:true,windowWidth:820,windowHeight:1300}).then(function(cv){
          pdf.addImage(cv.toDataURL('image/jpeg',0.92),'JPEG',0,0,210,297,undefined,'FAST');
+         pg(28+62*(i+1)/total,'正在生成第 '+(i+1)+'/'+total+' 页','截图模式 · 文字版失败后的兼容模式');
         });
        });
       });
-      chain.then(function(){clearTimeout(tm);fr.remove();res(pdf)}).catch(function(e){clearTimeout(tm);fr.remove();rej(e)});
+      chain.then(function(){pg(94,'正在写入文件','共 '+total+' 页');clearTimeout(tm);fr.remove();res(pdf)}).catch(function(e){clearTimeout(tm);fr.remove();rej(e)});
      }catch(e){clearTimeout(tm);try{fr.remove()}catch(x){};rej(e)}
     },150)};
     document.body.appendChild(fr);
@@ -5359,11 +5391,14 @@ function loadPrintFontBytes(){
   if(!r||!r.ok)throw new Error('中文字体加载失败');return r.arrayBuffer()
  }).then(function(b){window.__PRINT_FONT_BYTES__=b;return b});
 }
-function renderPrintPDFVector(f){
+function renderPrintPDFVector(f,pg){
+ pg=pg||function(){};
+ pg(5,'正在准备组件','加载矢量 PDF 组件');
  return loadVendor('pdf-lib.min.js',function(){return !!(window.PDFLib&&window.PDFLib.PDFDocument)})
-  .then(function(){return loadVendor('fontkit.umd.min.js',function(){return !!printFontkit()})})
-  .then(loadPrintFontBytes)
+  .then(function(){pg(12,'正在准备组件','加载字体组件');return loadVendor('fontkit.umd.min.js',function(){return !!printFontkit()})})
+  .then(function(){pg(20,'正在加载中文字体','首次导出需下载约 2MB 字体');return loadPrintFontBytes()})
   .then(function(fontBytes){
+   pg(27,'正在排版打印页','生成 A4 页面');
    return new Promise(function(res,rej){
     var fr=document.createElement('iframe');
     fr.style.cssText='position:fixed;left:-99999px;top:0;width:820px;height:1300px;border:0';
@@ -5378,8 +5413,16 @@ function renderPrintPDFVector(f){
       var asciiBold=await doc.embedFont(PDFLib.StandardFonts.HelveticaBold);
       var papers=fr.contentDocument.querySelectorAll('.paper');
       if(!papers.length)throw new Error('没有可导出的打印页');
-      for(var i=0;i<papers.length;i++)await drawPrintPaperVector(doc,font,ascii,asciiBold,papers[i],fr.contentWindow);
+      var total=papers.length;
+      pg(40,'页面已就绪','共 '+total+' 页 · 文字版');
+      for(var i=0;i<papers.length;i++){
+       pg(40+48*i/total,'正在绘制第 '+(i+1)+'/'+total+' 页','矢量文字与勾框');
+       await drawPrintPaperVector(doc,font,ascii,asciiBold,papers[i],fr.contentWindow);
+       pg(40+48*(i+1)/total,'已绘制第 '+(i+1)+'/'+total+' 页','矢量文字与勾框');
+      }
+      pg(94,'正在写入 PDF 文件','共 '+total+' 页');
       var bytes=await doc.save();clearTimeout(tm);fr.remove();
+      pg(98,'文件已生成','共 '+total+' 页');
       res({blob:new Blob([bytes],{type:'application/pdf'}),pages:papers.length});
      })().catch(function(e){clearTimeout(tm);try{fr.remove()}catch(x){};rej(e)});
     },120)};
@@ -5496,16 +5539,25 @@ async function drawPrintPaperVector(doc,font,ascii,asciiBold,paper,win){
 }
 function exportPrintPDF(){
  readPrintForm();var f=UI.printForm||defaultPrintForm();
- toast('正在生成清晰版 PDF，多页时稍候…');
- renderPrintPDFVector(f).then(function(r){
+ pdfProgShow(2,'正在读取设置','准备导出日计划 PDF');
+ var cb=function(p,s,d){pdfProgShow(p,s,d)};
+ renderPrintPDFVector(f,cb).then(function(r){
   var url=URL.createObjectURL(r.blob),a=document.createElement('a');
   a.href=url;a.download=printPDFName(f);a.click();
   setTimeout(function(){URL.revokeObjectURL(url)},60000);
+  pdfProgShow(100,'导出完成','已生成 '+r.pages+' 页 · 文字版');
+  setTimeout(pdfProgHide,700);
   toast('PDF 已导出 '+r.pages+' 页 · 文字版');
  }).catch(function(e){
+  pdfProgHide();
   toast('清晰版失败，改用兼容模式：'+(e&&e.message||e));
-  renderPrintPDF(f).then(function(pdf){pdf.save(printPDFName(f));toast('兼容模式 PDF 已导出 '+printDays(f).length+' 页')})
-   .catch(function(err){toast('PDF 导出失败：'+(err&&err.message||err))});
+  pdfProgShow(4,'切换兼容模式','截图方式重新生成');
+  renderPrintPDF(f,cb).then(function(pdf){
+   pdf.save(printPDFName(f));
+   pdfProgShow(100,'导出完成','兼容模式 · '+printDays(f).length+' 页');
+   setTimeout(pdfProgHide,700);
+   toast('兼容模式 PDF 已导出 '+printDays(f).length+' 页')
+  }).catch(function(err){pdfProgHide();toast('PDF 导出失败：'+(err&&err.message||err))});
  });
 }
 
@@ -6016,18 +6068,20 @@ function exportExcelCSV(){
 function exportPDF(mode){
  var f=readExportForm(),list=filteredExport(f);
  if(!list.length){toast('没有符合条件的错题');return}
+ pdfProgShow(6,'正在准备错题','共 '+list.length+' 道 · 加载 PDF 组件');
  loadVendor('jspdf.umd.min.js',function(){return !!(window.jspdf&&window.jspdf.jsPDF)}).then(function(){
-  toast('正在生成 PDF，题多时稍候…');
+  pdfProgShow(12,'正在读取图片','共 '+list.length+' 道 · 从本地相册取图');
   return Promise.all(list.map(function(m){
    return Promise.all([
     m.imgId?idbGet(m.imgId).catch(function(){return null}):Promise.resolve(null),
     (mode==='review'&&m.answerImgId)?idbGet(m.answerImgId).catch(function(){return null}):Promise.resolve(null)
    ]).then(function(r){return{q:r[0],a:r[1]}});
-  })).then(function(imgs){buildMistakePDF(list,imgs,mode)});
- }).catch(function(e){toast('PDF 导出失败：'+e.message)});
+  })).then(function(imgs){pdfProgShow(20,'开始排版','共 '+list.length+' 道');return buildMistakePDF(list,imgs,mode)});
+ }).catch(function(e){pdfProgHide();toast('PDF 导出失败：'+e.message)});
 }
 function loadImage(src){return new Promise(function(res){var im=new Image();im.onload=function(){res(im)};im.onerror=function(){res(null)};im.src=src})}
-function buildMistakePDF(list,imgs,mode){
+function buildMistakePDF(list,imgs,mode,pg){
+ pg=pg||function(){};
  var jsPDF=window.jspdf.jsPDF;
  var doc=new jsPDF({unit:'mm',format:'a4',compress:true});
  var PW=210,PH=297,ML=22,MR=12,MT=14,MB=14,CW=PW-ML-MR,CH=PH-MT-MB;
@@ -6120,8 +6174,18 @@ function buildMistakePDF(list,imgs,mode){
   y+=Math.round(9*PX);
  }
  var chain=Promise.resolve();
- list.forEach(function(m,i){chain=chain.then(function(){return renderOne(m,i)})});
- return chain.then(function(){flushPage(cur);doc.save(title+'-'+today()+'.pdf');toast('已导出 '+list.length+' 道 · '+pageNo+' 页')});
+ list.forEach(function(m,i){
+  chain=chain.then(function(){return renderOne(m,i)}).then(function(){
+   pg(20+70*(i+1)/list.length,'正在排版第 '+(i+1)+'/'+list.length+' 道','当前第 '+pageNo+' 页');
+  });
+ });
+ return chain.then(function(){
+  pg(92,'正在写入 PDF 文件','当前第 '+pageNo+' 页');
+  flushPage(cur);doc.save(title+'-'+today()+'.pdf');
+  pdfProgShow(100,'导出完成','已导出 '+list.length+' 道 · '+pageNo+' 页');
+  setTimeout(pdfProgHide,700);
+  toast('已导出 '+list.length+' 道 · '+pageNo+' 页');
+ });
 }
 
 function savePaper(){
