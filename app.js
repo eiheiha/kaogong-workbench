@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v179';
+var APP_VER='v180';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -5589,41 +5589,110 @@ function scanMeasure(d){
    ②拍照噪点让灰框也越过 6% 阈值。
    新口径：只看框中心区（四周 30% 留给边框，绝不采样），只认深墨迹（严格黑/蓝/红），
    再要求墨迹在中心区铺成一条贯穿的笔画（跨足够多的行和列），零散噪点/边线都过不了。 */
+/* v180 涂满方框识别：用户把要打卡的小方框整个涂满（深色实心块），不再打细勾。
+   涂满块面积大、颜色深，拍照变形、打印缩放、轻微错位都能认出，比细勾稳得多。
+   做法：每个模板框在中心附近小范围滑动搜索，取"涂满度"(深色占比)最高的位置；
+   再做全局竞争，一个涂满块只归属最近的一个框，避免同一次涂满触发一串误判。 */
 function scanInkPixel(r,g,bl){
  var mx=Math.max(r,g,bl),mn=Math.min(r,g,bl);
- var black=mx<110;                                    // 黑/深灰笔（灰边框 142 安全排除）
- var blue =bl>g+34&&bl>r+22&&bl>110&&mx<230;          // 蓝笔（蓝墨明显高过红绿）
- var red  =r>g+95&&r>bl+95&&r>150&&g<70&&bl<70;       // 饱和红笔：真红笔 g/bl<70；红棕边框 g=101 被排除
+ var black=mx<125;                                    // 黑/深灰笔（灰边框 142 安全排除）
+ var blue =bl>g+30&&bl>r+18&&bl>105&&mx<235;          // 蓝笔（蓝墨明显高过红绿）
+ var red  =r>g+70&&r>bl+55&&r>140&&g<105&&bl<110;     // 红笔：真红笔深而饱和；红棕边框靠"面积"而非单点排除
  return black||blue||red;
 }
-function scanDetectBoxes(canvas,boxes){
- var ctx=canvas.getContext('2d'),D=ctx.getImageData(0,0,canvas.width,canvas.height).data,s=SCAN.scale||2;
- boxes.forEach(function(b){
-  var cx=b.cx*s,cy=b.cy*s,rw=Math.max(8,b.w*s),rh=Math.max(8,b.h*s);
-  // 只去掉最外一圈边框（1.6px warp≈3px）与其糊边，尽量采满整个框：
-  // 倾斜照片透视校正后勾会偏移，采满才不会漏；边框色由 scanInkPixel 严格排除，不再靠内缩硬挡。
-  var ix=Math.max(2,rw*0.15),iy=Math.max(2,rh*0.15);
-  var x0=Math.round(cx-rw/2+ix),x1=Math.round(cx+rw/2-ix);
-  var y0=Math.round(cy-rh/2+iy),y1=Math.round(cy+rh/2-iy);
-  var dark=0,tot=0,rowHit={},colHit={};
-  for(var y=y0;y<y1;y++)for(var x=x0;x<x1;x++){
-   if(x<0||y<0||x>=canvas.width||y>=canvas.height)continue;
-   var i=(y*canvas.width+x)*4;
+/* 以 (cx,cy) 为中心、半宽 hw 半高 hh 的窗口内深色像素：占比(fill) + 笔画跨度(rows/cols)。
+   fill 高=涂满；fill 中但成笔画=细勾兼容；两者都无=空框。 */
+function scanFillAt(D,W,H,cx,cy,hw,hh){
+ var dark=0,tot=0,rowHit={},colHit={};
+ for(var y=Math.round(cy-hh);y<=Math.round(cy+hh);y++){
+  if(y<0||y>=H)continue;
+  for(var x=Math.round(cx-hw);x<=Math.round(cx+hh);x++){
+   if(x<0||x>=W)continue;
+   var i=(y*W+x)*4;
    if(scanInkPixel(D[i],D[i+1],D[i+2])){dark++;rowHit[y]=1;colHit[x]=1}
    tot++;
   }
-  var rows=Object.keys(rowHit).length,cols=Object.keys(colHit).length;
-  var ratio=tot?dark/tot:0;
-  // 空框中心区应为纯白(ratio=0)。真勾是一笔，墨迹至少铺 2 行 2 列、合计≥6 格、占比≥7%；
-  // 孤立噪点只有 1~2 个像素、铺不开，过不了。跨度用绝对格数，避免小框(H)被比例卡掉。
-  b.ratio=ratio;b.rows=rows;b.cols=cols;
-  b.on=tot>=6&&ratio>=0.03&&rows>=2&&cols>=2&&(rows+cols)>=6;
+ }
+ return {fill:tot?dark/tot:0,rows:Object.keys(rowHit).length,cols:Object.keys(colHit).length};
+}
+function scanDetectBoxes(canvas,boxes){
+ var ctx=canvas.getContext('2d'),D=ctx.getImageData(0,0,canvas.width,canvas.height).data,s=SCAN.scale||2,W=canvas.width,H=canvas.height;
+ // 1) 每个模板框在中心附近滑动搜索，取涂满度最高的位置（容忍打印缩放/点角偏差）
+ boxes.forEach(function(b){
+  var cx=b.cx*s,cy=b.cy*s,rw=Math.max(8,b.w*s),rh=Math.max(8,b.h*s);
+  // 采样窗口固定在框内部中心（涂满块正好盖住框）；只留极小搜索半径容忍拍照糊。
+  // 半径不能大：框右侧紧跟任务文字，窗口滑出去会把文字当墨迹误判空框。
+  var hw=Math.max(2,Math.round(rw*0.30)),hh=Math.max(2,Math.round(rh*0.30));
+  var R=Math.max(1,Math.round(Math.min(rw,rh)*0.12));
+  var best={fill:0,rows:0,cols:0,x:cx,y:cy};
+  for(var dy=-R;dy<=R;dy++)for(var dx=-R;dx<=R;dx++){
+   var f=scanFillAt(D,W,H,cx+dx,cy+dy,hw,hh);
+   if(f.fill>best.fill)best={fill:f.fill,rows:f.rows,cols:f.cols,x:cx+dx,y:cy+dy};
+  }
+  b.fill=best.fill;b.rows=best.rows;b.cols=best.cols;b.bx=best.x;b.by=best.y;b.ratio=best.fill;b.on=false;
  });
+ // 2) 全局竞争：标记强度降序，一个标记只归属最近的一个框，避免同一次标记触发相邻框误判
+ var sorted=boxes.slice().sort(function(a,b){return b.fill-a.fill}),claimed=[];
+ sorted.forEach(function(b){
+  // 涂满(≥0.40) 或 细勾兼容(0.12~0.40 且墨迹铺成笔画 跨≥2行≥2列合计≥6格)
+  var isFill=b.fill>=0.40, isStroke=b.fill>=0.12&&b.rows>=2&&b.cols>=2&&(b.rows+b.cols)>=6;
+  if(!isFill&&!isStroke)return;
+  var dup=claimed.some(function(o){
+   return Math.abs(o.bx-b.bx)<Math.max(o.w,b.w)*s*0.9 && Math.abs(o.by-b.by)<Math.max(o.h,b.h)*s*0.9;
+  });
+  if(dup)return;
+  b.on=true;claimed.push(b);
+ });
+}
+/* v180 自动找纸的四角：白纸(亮、低饱和)与桌面背景对比强，逐行/逐列找边界后拟合四条边求交点。
+   比手点准，根治"点角点歪导致 warp 变形、框位置串位"。检测失败返回 null 回退手动点角。 */
+function scanAutoCorners(im){
+ try{
+  var SW=400,SH=Math.round(im.naturalHeight*SW/im.naturalWidth);
+  var c=document.createElement('canvas');c.width=SW;c.height=SH;
+  var cx=c.getContext('2d');cx.drawImage(im,0,0,SW,SH);
+  var D=cx.getImageData(0,0,SW,SH).data;
+  function white(x,y){var i=(y*SW+x)*4,r=D[i],g=D[i+1],b=D[i+2],l=(r*299+g*587+b*114)/1000;return l>160&&(Math.max(r,g,b)-Math.min(r,g,b))<55}
+  // 逐行找白纸左右边界（要求该行白纸占宽 >50%，滤掉桌面浅色块）
+  var rows=[],whiteTotal=0;
+  for(var y=0;y<SH;y++){var lo=-1,hi=-1,n=0;for(var x=0;x<SW;x++)if(white(x,y)){if(lo<0)lo=x;hi=x;n++}
+   whiteTotal+=n; if(n>SW*0.5)rows.push({y:y,l:lo,r:hi})}
+  if(rows.length<SH*0.4)return null;
+  // 整张几乎都是白/浅色（浅色桌面或纯色图）→ 没有可辨的纸边，回退手动
+  if(whiteTotal/(SW*SH)>0.92)return null;
+  // 逐列找白纸上下边界
+  var tops=[],bots=[];
+  for(var x=0;x<SW;x++){var top=-1,bot=-1,n=0;for(var y=0;y<SH;y++)if(white(x,y)){if(top<0)top=y;bot=y;n++}
+   if(n>SH*0.4){tops.push({x:x,y:top});bots.push({x:x,y:bot})}}
+  if(tops.length<SW*0.4)return null;
+  function fitXY(pts){// y = a*x+b
+   var n=pts.length,sx=0,sy=0,sxx=0,sxy=0;
+   pts.forEach(function(p){sx+=p.x;sy+=p.y;sxx+=p.x*p.x;sxy+=p.x*p.y});
+   var d=n*sxx-sx*sx;if(Math.abs(d)<1e-9)return null;return {a:(n*sxy-sx*sy)/d,b:(sy-(n*sxy-sx*sy)/d*sx)/n}}
+  function fitYX(pts){// x = a*y+b
+   var n=pts.length,sy=0,sx=0,syy=0,syx=0;
+   pts.forEach(function(p){sy+=p.y;sx+=p.x;syy+=p.y*p.y;syx+=p.y*p.x});
+   var d=n*syy-sy*sy;if(Math.abs(d)<1e-9)return null;var a=(n*syx-sy*sx)/d;return {a:a,b:(sx-a*sy)/n}}
+  var left=fitYX(rows.map(function(o){return {x:o.l,y:o.y}})),right=fitYX(rows.map(function(o){return {x:o.r,y:o.y}}));
+  var top=fitXY(tops),bot=fitXY(bots);
+  if(!left||!right||!top||!bot)return null;
+  function meet(v,h){// v: x=a*y+b ; h: y=a*x+b
+   var d=1-v.a*h.a;if(Math.abs(d)<1e-4)return null;var x=(v.a*h.b+v.b)/d;return {x:x,y:h.a*x+h.b}}
+  var TL=meet(left,top),TR=meet(right,top),BR=meet(right,bot),BL=meet(left,bot);
+  if(!TL||!TR||!BR||!BL)return null;
+  var k=im.naturalWidth/SW,pts=[TL,TR,BR,BL].map(function(p){return {x:p.x*k,y:p.y*k}});
+  // 合理性校验：四点要构成凸四边形、面积够大
+  var area=Math.abs((pts[2].x-pts[0].x)*(pts[3].y-pts[1].y)-(pts[3].x-pts[1].x)*(pts[2].y-pts[0].y))/2;
+  if(area<im.naturalWidth*im.naturalHeight*0.25)return null;
+  return pts;
+ }
+ catch(e){return null}
 }
 function scanCheckSheet(){
  var d=viewDay();
- showSheet('<h2>拍照认勾</h2><div class="note" style="margin-bottom:10px">打印页手勾后拍张照片，在这里点纸的四个角，就能把勾写回 App。<b>只补勾，不取消</b> App 里已有的打卡。</div>'
+ showSheet('<h2>拍照认勾</h2><div class="note" style="margin-bottom:10px">打印页把要打卡的方框<b>整个涂满</b>后拍张照片，App 会自动找到纸角、识别涂满的格子写回打卡。<b>只补勾，不取消</b> App 里已有的打卡。</div>'
   +'<div class="field"><label>写回哪一天</label><input id="sc-date" type="date" value="'+esc(d)+'"></div>'
+  +'<div class="note" style="margin:8px 0 12px;background:var(--purplebg,#EEEdfa);color:var(--purple,#5A54A5)"><b>打卡标记：把方框整个涂满</b>（像涂答题卡，黑/蓝/红笔都行），不要打细勾——涂满拍照后最稳。打印用「实际大小 100%」、页边距选「无」，别用「适合页面」。</div>'
   +'<div class="small muted" style="margin:8px 0 12px">打印后别再改那天的任务或固定时段，不然对不上。</div>'
   +'<button class="btn primary wide" data-act="scan-pick">选一张照片</button><button class="btn wide" data-act="sheet-close" style="margin-top:8px">取消</button>');
 }
@@ -5634,7 +5703,10 @@ function scanPick(){
   var f=inp.files[0];if(!f)return;
   var r=new FileReader();r.onload=function(){
    var im=new Image();im.onload=function(){
-    SCAN.d=d;SCAN.img=im;SCAN.pts=[];SCAN.boxes=[];SCAN.results=[];SCAN.warp=null;scanCornerSheet();
+    SCAN.d=d;SCAN.img=im;SCAN.boxes=[];SCAN.results=[];SCAN.warp=null;
+    SCAN.pts=scanAutoCorners(im)||[];              // 自动找纸角，失败回退手动点
+    SCAN.autoDetected=SCAN.pts.length===4;
+    scanCornerSheet();
    };im.src=r.result;
   };r.readAsDataURL(f);setTimeout(function(){inp.remove()},0)
  };
@@ -5642,23 +5714,34 @@ function scanPick(){
 }
 function scanCornerSheet(){
  var im=SCAN.img,w=Math.min(520,im.naturalWidth),h=Math.round(im.naturalHeight*w/im.naturalWidth);
- showSheet('<h2>点纸的四个角</h2><div class="note" style="margin-bottom:8px">依次点：左上 → 右上 → 右下 → 左下。歪一点没关系，尽量对准纸角。</div>'
+ var auto=SCAN.autoDetected&&SCAN.pts.length===4;
+ var hint=auto?'已自动找到纸的四个角。<b>如果角没对准，点一下对应的角重新定位</b>；对准了就直接识别。'
+             :'依次点：左上 → 右上 → 右下 → 左下。歪一点没关系，尽量对准纸角。';
+ showSheet('<h2>'+(auto?'确认纸的四个角':'点纸的四个角')+'</h2><div class="note" style="margin-bottom:8px">'+hint+'</div>'
   +'<canvas id="sc-cv" style="width:'+w+'px;height:'+h+'px;max-width:100%;border-radius:10px;display:block"></canvas>'
-  +'<div id="sc-tip" class="small muted" style="margin:8px 0">已点 0 / 4</div>'
-  +'<button class="btn primary wide" id="sc-go" data-act="scan-detect" disabled>识别勾选</button>'
+  +'<div id="sc-tip" class="small muted" style="margin:8px 0">'+(auto?'四角已自动定位，可直接识别':'已点 0 / 4')+'</div>'
+  +'<button class="btn primary wide" id="sc-go" data-act="scan-detect" '+(auto?'':'disabled')+'>识别勾选</button>'
+  +'<button class="btn wide" data-act="scan-resetcorner" style="margin-top:8px">重新点四角</button>'
   +'<button class="btn wide" data-act="scan-check-sheet" style="margin-top:8px">重选照片</button>',true);
- var cv=document.getElementById('sc-cv');cv.width=w;cv.height=h;cv.getContext('2d').drawImage(im,0,0,w,h);
+ var cv=document.getElementById('sc-cv');cv.width=w;cv.height=h;
  SCAN.cv=cv;SCAN.dispW=w;SCAN.dispH=h;
- cv.onclick=function(e){
-  if(SCAN.pts.length>=4)return;
+ SCAN.cornerClick=function(e){
   var rc=cv.getBoundingClientRect();
-  SCAN.pts.push({x:(e.clientX-rc.left)/rc.width*im.naturalWidth,y:(e.clientY-rc.top)/rc.height*im.naturalHeight});
+  var p={x:(e.clientX-rc.left)/rc.width*im.naturalWidth,y:(e.clientY-rc.top)/rc.height*im.naturalHeight};
+  if(SCAN.pts.length<4)SCAN.pts.push(p);                 // 手动模式：依次补点
+  else{                                                  // 自动模式：点最近的角重新定位
+   var bi=0,bd=1e18;SCAN.pts.forEach(function(q,i){var dd=(q.x-p.x)*(q.x-p.x)+(q.y-p.y)*(q.y-p.y);if(dd<bd){bd=dd;bi=i}});
+   SCAN.pts[bi]=p;
+  }
   scanDrawCorners();
   var tip=document.getElementById('sc-tip'),go=document.getElementById('sc-go');
   if(SCAN.pts.length===4){if(tip)tip.textContent='四角已定，点「识别勾选」';if(go)go.disabled=false}
   else if(tip)tip.textContent='已点 '+SCAN.pts.length+' / 4';
  };
+ cv.onclick=SCAN.cornerClick;
+ scanDrawCorners();
 }
+function scanResetCorners(){SCAN.pts=[];SCAN.autoDetected=false;scanCornerSheet()}
 function scanDrawCorners(){
  var cv=SCAN.cv;if(!cv)return;
  var ctx=cv.getContext('2d');ctx.drawImage(SCAN.img,0,0,cv.width,cv.height);
@@ -8195,6 +8278,7 @@ else if(a==='new-mistake'){UI.newImg='';UI.newAimg='';UI.newStem='';UI.rmImg=fal
  else if(a==='scan-check-sheet'){scanCheckSheet()}
  else if(a==='scan-pick'){scanPick()}
  else if(a==='scan-detect'){scanDetect()}
+ else if(a==='scan-resetcorner'){scanResetCorners()}
  else if(a==='scan-toggle'){scanToggle(parseInt(el.getAttribute('data-i'),10)||0)}
  else if(a==='scan-apply'){scanApply()}
  else if(a==='word-import-sheet'){aiNeedsSheet('words')}
