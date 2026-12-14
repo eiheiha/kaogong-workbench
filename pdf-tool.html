@@ -206,6 +206,19 @@ input[type=radio],input[type=checkbox]{width:auto;flex:0 0 auto;margin:0;accent-
 .autosheet .as-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .autosheet input[type=number]{width:74px}
 .autosheet textarea{width:100%;min-height:150px;font:11px/1.5 ui-monospace,Consolas,monospace;background:#FAF9F6;border:1px solid #E8E8E2;border-radius:8px;padding:8px;resize:vertical;color:#3A3A38}
+/* v185 解析框选择器：可点击框 + 弹出卡片网格 */
+.anpick{display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%;min-height:32px;padding:6px 9px;border:1px solid #D8CCEE;border-radius:8px;background:#FBFAFF;cursor:pointer;font-size:12px;color:#3A3A38;transition:background .15s,border-color .15s}
+.anpick:hover{background:#F0EAFB;border-color:#B9A6E2}
+.anpick .caret{color:#8A6BBF;font-size:11px;flex:0 0 auto}
+.anpick.add{background:#F8FBF9;border-color:#CDE8D9}
+.anpick.add:hover{background:#EAF6F0;border-color:#9DD9C4}
+.anpick-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:10px;max-height:52vh;overflow:auto;padding:2px}
+.anpick-card{border:1px solid #E4DDF3;background:#fff;border-radius:12px;padding:6px;cursor:pointer;text-align:center;transition:border-color .15s,transform .1s}
+.anpick-card:hover{border-color:#9DD9C4;transform:translateY(-1px)}
+.anpick-card img{width:100%;height:74px;object-fit:contain;background:#FAF9F6;border-radius:8px;display:block}
+.anpick-card .noimg{width:100%;height:74px;display:flex;align-items:center;justify-content:center;background:#FAF9F6;border-radius:8px;color:#AAA;font-size:11px}
+.anpick-card .lbl{display:block;font-size:11px;color:#5F5E5A;margin-top:6px;line-height:1.4}
+.anpick-card .used{display:inline-block;background:#E1F5EE;color:#0F6E56;border-radius:5px;padding:0 5px;font-size:10px;margin-left:4px}
 .as-stat{font-size:12px;background:#FBFAF7;border:1px solid #E8E8E2;border-radius:8px;padding:8px 10px;line-height:1.7;margin-top:8px}
 .badge-hint{display:inline-block;background:#FFF3E0;color:#A96A12;border-radius:5px;padding:1px 6px;font-size:10px;margin-left:5px}
 .badge-ai{display:inline-block;background:#EFEAFB;color:#6C4FA8;border-radius:5px;padding:1px 6px;font-size:10px;margin-left:5px}
@@ -694,7 +707,9 @@ var QNO_RES=[
  /^\s*(\d{1,3})\s*[.．、)）:：]\s*/,
  /^\s*[（(]\s*(\d{1,3})\s*[)）]\s*/,
  /^\s*第\s*(\d{1,3})\s*题/,
- /^\s*(\d{1,3})\s*[、.]\s*【?答案/
+ /^\s*(\d{1,3})\s*[、.]\s*【?答案/,
+ /* 讲义前缀题号：拓展96 / 拓展 96 / 例5 / 练习3 / 真题12 / 母题8（后面跟点号、括号或文字） */
+ /^\s*(?:拓展|扩展|例|练习|真题|母题|例题|习题)\s*(\d{1,3})\s*(?:[.．、)）:：]|\s|$)/
 ];
 function parseQNo(t){
  t=String(t||'').trim();if(!t)return null;
@@ -1287,15 +1302,17 @@ function mapLimit(arr,limit,fn){
  });
 }
 /* v162-6：题号白名单过滤。AUTO.noFilter 支持 "4,5,7"、"4-9"、"4,7-9"；留空=全要。
-   只影响最终生成哪些条目，识别/配对照常（答对的跳过、只录指定错题）。 */
+   v185：支持讲义前缀题号——"拓展96"、"拓展 96"、"第96题"、"例5"、"练习3" 等，
+   片段里取第一个数字。区间 "96-98"、"拓展96-98" 也认。只影响建条目，识别/配对照常。 */
 function parseNoFilter(s){
  s=String(s||'').trim();if(!s)return null;
  var set={};
  s.replace(/[，、]/g,',').split(',').forEach(function(part){
   part=part.trim();if(!part)return;
-  var mm=part.match(/^(\d+)\s*[-~－]\s*(\d+)$/);
-  if(mm){var a=parseInt(mm[1],10),b=parseInt(mm[2],10);if(a>b){var t=a;a=b;b=t}for(var i=a;i<=b&&i<=a+500;i++)set[i]=1}
-  else{var n=parseInt(part,10);if(n>=1)set[n]=1}
+  var mm=part.match(/(\d{1,3})\s*[-~－]\s*(\d{1,3})/);
+  if(mm){var a=parseInt(mm[1],10),b=parseInt(mm[2],10);if(a>b){var t=a;a=b;b=t}for(var i=a;i<=b&&i<=a+500;i++)set[i]=1;return}
+  var n1=part.match(/\d{1,3}/);
+  if(n1){var n=parseInt(n1[0],10);if(n>=1&&n<=150)set[n]=1}
  });
  return Object.keys(set).length?set:null;
 }
@@ -2112,7 +2129,9 @@ function setupBoxes(w){
  boxes.forEach(function(b){
   var g=boxGroup(w,b.id),seq=g?g.ids.indexOf(b.id):0;
   var d=document.createElement('div');d.className='box'+(b.stem?' stembox':(seq>0?' cont':''));d.style.left=(b.x*100)+'%';d.style.top=(b.y*100)+'%';d.style.width=(b.w*100)+'%';d.style.height=(b.h*100)+'%';
-  var num=document.createElement('span');num.className='num';num.textContent=(b.stem?'题干':String(g?g.i+1:list.findIndex(function(x){return x.id===b.id})+1))+(seq>0?'+':'');
+  /* 角标显示题号（讲义前缀题号也认），未挂到条目的框仍显示框序号 */
+  var qNo=g&&S.items[g.i]?String(S.items[g.i].qNo||''):'';
+  var num=document.createElement('span');num.className='num';num.textContent=(b.stem?'题干':(qNo||String(g?g.i+1:list.findIndex(function(x){return x.id===b.id})+1)))+(seq>0?'+':'');
   var del=document.createElement('span');del.className='del';del.textContent='×';del.title='删除此框';
   del.onpointerdown=function(e){e.stopPropagation()};
   del.onclick=function(e){
@@ -2267,14 +2286,83 @@ function dropBox(i,w,id){
  rebuildImages(w).then(function(){refreshItemDOM(i);if(w==='a')refreshAnswerSelects();else{var sel=document.querySelector('#items .item[data-idx="'+i+'"] select[data-f="answerId"]');if(sel)sel.value=it.answerId||''}});
 }
 /* v174：之前每道题都渲染两份「全部答案框」下拉，全量 700 题 × 700 框 = 上百万个 option，
-   浏览器直接未响应。改为全页共用一份 datalist，条目里只放轻量的 input。 */
+   浏览器直接未响应。改为全页共用一份 datalist，条目里只放轻量的 input。
+   v185：讲义/题册常把解析印在题目同页、不另传答案 PDF，此时答案框为空导致下拉没选项。
+   把题目框也列入候选（用题目框自身 id），用户可直接把某块题目框当解析图用。 */
+function answerSourceOpts(){
+ var out=allBoxes('a').map(function(ab,i){return {v:ab.id,label:'答案第 '+ab.page+' 页 · 第 '+(i+1)+' 块'}});
+ allBoxes('q').forEach(function(qb,i){out.push({v:qb.id,label:'题目第 '+qb.page+' 页 · 第 '+(i+1)+' 块（同页解析）'})});
+ return out;
+}
 function syncAnswerDatalist(){
  var id='answerBoxList',dl=document.getElementById(id);
  if(!dl){dl=document.createElement('datalist');dl.id=id;document.body.appendChild(dl)}
- dl.innerHTML=allBoxes('a').map(function(ab,i){return '<option value="'+esc(ab.id)+'" label="答案第 '+ab.page+' 页 · 第 '+(i+1)+' 块"></option>'}).join('');
+ dl.innerHTML=answerSourceOpts().map(function(o){return '<option value="'+esc(o.v)+'" label="'+esc(o.label)+'"></option>'}).join('');
 }
-function answerBoxLabel(id){var b=findBox('a',id);if(!b)return '';var all=allBoxes('a');var i=all.findIndex(function(x){return x.id===id});return '答案第 '+b.page+' 页 · 第 '+(i+1)+' 块'}
-function answerOptions(empty,i,val){return '<input list="answerBoxList" data-i="'+i+'" data-f="answerId" value="'+esc(val||'')+'" placeholder="'+esc(empty)+'" style="width:100%;padding:6px 8px;border:1px solid #D8CCEE;border-radius:8px">'}
+function answerBoxLabel(id){
+ if(!id)return '';
+ var b=findBox('a',id);
+ if(b){var all=allBoxes('a');var i=all.findIndex(function(x){return x.id===id});return '答案第 '+b.page+' 页 · 第 '+(i+1)+' 块'}
+ var qb=findBox('q',id);
+ if(qb){var qs=allBoxes('q');var qi=qs.findIndex(function(x){return x.id===id});return '题目第 '+qb.page+' 页 · 第 '+(qi+1)+' 块（同页解析）'}
+ return '';
+}
+/* 选中的框若是题目框（答案框里没有），从题目 PDF 裁一份图缓存进 aCrops，
+   这样 stitchImages('a') 能直接用。返回 Promise<string>，失败返回 ''。 */
+function ensureAnswerCrop(id){
+ if(!id)return Promise.resolve('');
+ if(findBox('a',id))return Promise.resolve(id);
+ var qb=findBox('q',id);
+ if(!qb)return Promise.resolve('');
+ if(S.aCrops[id])return Promise.resolve(id);
+ return cropBox('q',qb).then(function(d){S.aCrops[id]=d;return id},function(){return ''});
+}
+/* v185：datalist(<input list>) 必须输入字符才联想、且按 value(=内部框 id) 匹配，
+   可读框名只在 label 里 → 用户点输入框不弹列表，表现就是「没有下拉选项、选不了」。
+   改为点击即弹出的选择器，列出所有已框出的答案框/题目框，带缩略图+可读页码。 */
+function answerDisplay(id){return id?(answerBoxLabel(id)||'已绑定框'):''}
+function answerOptions(empty,i,val){
+ var disp=answerDisplay(val);
+ return '<div class="anpick" data-anpick="'+i+'" onclick="openAnswerPicker('+i+',\'primary\')" title="点击选择解析框">'
+  +'<span class="'+(disp?'':'muted')+'">'+(disp?esc(disp):esc(empty))+'</span><span class="caret">▾</span></div>';
+}
+/* 打开解析框选择器：列出答案框 + 题目框（讲义解析同页的情况），每个带缩略图和可读标签 */
+function openAnswerPicker(i,mode){
+ var it=S.items[i];if(!it)return;
+ var opts=answerSourceOpts(),cur=itemIds('a',it);
+ var h='<h2>'+(mode==='add'?'追加解析框':'选择主解析框')+' · 第 '+esc(it.qNo)+' 题</h2>'
+  +'<div class="note blue" style="margin-bottom:10px">下面是<b>当前已框出的全部答案框和题目框</b>，点一下即绑定。'
+  +(!opts.length?'<b style="color:#A32D2D">现在一个框都没有——请先在答案 PDF 上拖拽框选解析，或重新点「一键识别」。</b>':'')+'</div>';
+ if(opts.length){
+  h+='<div class="anpick-grid">';
+  opts.forEach(function(o){
+   var crop=S.aCrops[o.v]||S.qCrops[o.v]||'';
+   var thumb=crop?'<img src="'+crop+'" alt="">':'<div class="noimg">无预览</div>';
+   var used=cur.indexOf(o.v)>=0?'<span class="used">已挂</span>':'';
+   h+='<button type="button" class="anpick-card" onclick="applyAnswerPick('+i+',\''+o.v+'\',\''+mode+'\')">'+thumb+'<span class="lbl">'+esc(o.label)+used+'</span></button>';
+  });
+  h+='</div>';
+ }
+ h+='<div class="field" style="margin-top:12px"><label>或粘贴框 ID（高级）</label><div class="row"><input id="an-manual" placeholder="如 auto-a-1-5-1234" style="flex:1;padding:6px 8px;border:1px solid #D8CCEE;border-radius:8px"><button type="button" class="btn sm" onclick="applyAnswerPick('+i+',$(\'an-manual\').value,\''+mode+'\')">应用</button></div></div>';
+ var clear=mode==='primary'&&it.answerId?'<button type="button" class="btn danger" onclick="clearAnswerPick('+i+')">清除解析框</button>':'';
+ h+='<div class="as-row" style="margin-top:10px">'+clear+'<button type="button" class="btn" onclick="closeSubSheet()">关闭</button></div>';
+ openSubSheet(h);
+}
+function applyAnswerPick(i,rawId,mode){
+ rawId=String(rawId||'').trim();if(!rawId||!S.items[i])return;
+ ensureAnswerCrop(rawId).then(function(realId){
+  if(!realId){pdfToast('没找到这个框，请从列表里选');return false}
+  var it=S.items[i];
+  if(mode==='primary'){it.answerId=realId;it.aBoxes=[realId];it.noAutoAnswer=false}
+  else{var ids=itemIds('a',it);if(ids.indexOf(realId)<0){ids.push(realId);it.aBoxes=ids;if(!it.answerId)it.answerId=ids[0];it.noAutoAnswer=false}}
+  setActive(i);return rebuildImages('a').then(function(){return true});
+ }).then(function(ok){if(ok!==true)return;closeSubSheet();refreshItemDOM(i);setupBoxes('a')});
+}
+function clearAnswerPick(i){
+ var it=S.items[i];if(!it)return;
+ it.answerId='';it.aBoxes=[];it.noAutoAnswer=true;
+ rebuildImages('a').then(function(){closeSubSheet();refreshItemDOM(i);setupBoxes('a')});
+}
 function addNoteTerm(i,t){
  t=normTerm(t);if(!t||!S.items[i])return;
  var hit=findNote(t);
@@ -2294,7 +2382,7 @@ function dropNote(i,j){if(!S.items[i])return;var a=S.items[i].noteTerms||[];if(a
 function toggleNoteDetail(i,j){var t=(S.items[i].noteTerms||[])[j];if(!t)return;S.noteEdit[i]=false;S.noteOpen[i]=(S.noteOpen[i]===t?null:t);refreshItemDOM(i)}
 function shotsHTML(it,i){
  var bound=it.answerId?answerBoxLabel(it.answerId):'';
- var apick='<div class="grid2" style="margin:8px 0"><div class="field"><label>主解析框（换绑会清空已有解析续框）</label>'+answerOptions('不配解析图',i,it.answerId)+(bound?'<div class="small muted" style="margin-top:3px">当前：'+esc(bound)+'</div>':'')+'</div><div class="field"><label>追加解析框（可逐次添加多个）</label><input list="answerBoxList" data-i="'+i+'" data-f="addAnswerId" placeholder="选择要追加的解析框…" style="width:100%;padding:6px 8px;border:1px solid #D8CCEE;border-radius:8px"></div></div>';
+ var apick='<div class="grid2" style="margin:8px 0"><div class="field"><label>主解析框（换绑会清空已有解析续框）</label>'+answerOptions('点此选择解析框',i,it.answerId)+(bound?'<div class="small muted" style="margin-top:3px">当前：'+esc(bound)+'</div>':'')+'</div><div class="field"><label>追加解析框（可逐次添加多个）</label><div class="anpick add" data-anpick-add="'+i+'" onclick="openAnswerPicker('+i+',\'add\')" title="点击追加解析框"><span class="muted">＋ 点此追加解析框</span><span class="caret">▾</span></div></div></div>';
  /* 图片 base64 不内联进 innerHTML：全量几百道题会把字符串撑到 V8 上限（Invalid string length）。
     这里只放占位，渲染后由 hydrateItemImages() 用 JS 逐个设 src。 */
  var aimg=it.answerImg?'<div class="shotlabel">解析图（已拼接）</div><img class="bigthumb" data-shot="a" alt="解析">':'<div class="shotlabel muted">未连接解析图</div>';
@@ -2330,12 +2418,20 @@ function bindItemFields(scope){
  fillAnsImgs(scope);
  Array.prototype.forEach.call(scope.querySelectorAll('[data-f]'),function(el){el.onchange=function(){
   var i=parseInt(el.getAttribute('data-i'),10),f=el.getAttribute('data-f'),it=S.items[i];if(!it)return;
-  if(f==='answerId'){it.answerId=el.value;it.aBoxes=el.value?[el.value]:[];it.noAutoAnswer=!el.value;rebuildImages('a').then(function(){refreshItemDOM(i);setupBoxes('a')});return}
+  if(f==='answerId'){
+   ensureAnswerCrop(el.value).then(function(realId){
+    it.answerId=realId;it.aBoxes=realId?[realId]:[];it.noAutoAnswer=!realId;
+    return rebuildImages('a');
+   }).then(function(){refreshItemDOM(i);setupBoxes('a')});return;
+  }
   if(f==='addAnswerId'){
-   if(!el.value)return;var ids=itemIds('a',it);
-   if(ids.indexOf(el.value)<0){ids.push(el.value);it.aBoxes=ids;if(!it.answerId)it.answerId=ids[0];it.noAutoAnswer=false}
-   el.value='';setActive(i);
-   rebuildImages('a').then(function(){refreshItemDOM(i);setupBoxes('a')});return;
+   if(!el.value)return;
+   ensureAnswerCrop(el.value).then(function(realId){
+    if(!realId)return;var ids=itemIds('a',it);
+    if(ids.indexOf(realId)<0){ids.push(realId);it.aBoxes=ids;if(!it.answerId)it.answerId=ids[0];it.noAutoAnswer=false}
+    el.value='';setActive(i);
+    return rebuildImages('a');
+   }).then(function(){refreshItemDOM(i);setupBoxes('a')});return;
   }
   if(f==='sourceName'){it.sourceName=el.value;rememberSource(el.value);return}
   if(f==='sourceDetail'){it.sourceDetail=el.value;it.autoSourceDetail=false;return}
@@ -2363,13 +2459,17 @@ function refreshItemDOM(i){
 }
 function refreshAnswerSelects(){
  syncAnswerDatalist();
- Array.prototype.forEach.call(document.querySelectorAll('#items [data-f="answerId"]'),function(el){var i=parseInt(el.getAttribute('data-i'),10);el.value=S.items[i]?(S.items[i].answerId||''):''});
- Array.prototype.forEach.call(document.querySelectorAll('#items [data-f="addAnswerId"]'),function(el){el.value=''});
+ Array.prototype.forEach.call(document.querySelectorAll('#items [data-anpick]'),function(el){var i=parseInt(el.getAttribute('data-anpick'),10),it=S.items[i],d=it?answerDisplay(it.answerId):'',sp=el.querySelector('span:first-child');if(sp){sp.textContent=d||'点此选择解析框';sp.className=d?'':'muted'}});
 }
 function scheduleRender(){clearTimeout(S.renderTimer);S.renderTimer=setTimeout(renderItems,50)}
 function boxChips(w,it,i){
  var ids=itemIds(w,it),label=w==='q'?'题目框':'解析框';
- var chips=ids.map(function(id,j){var b=findBox(w,id);return '<span class="fchip">'+(b?'第 '+b.page+' 页':'已删')+(j>0?' · 续':'')+' <b title="移除此框" onclick="dropBox('+i+",'"+w+"','"+id+"')\">×</b></span>"}).join('');
+ var chips=ids.map(function(id,j){
+  var b=findBox(w,id),samePage=false;
+  if(!b&&w==='a'){b=findBox('q',id);samePage=!!b}
+  var where=b?('第 '+b.page+' 页'+(samePage?' · 同页':'')):'已删';
+  return '<span class="fchip">'+where+(j>0?' · 续':'')+' <b title="移除此框" onclick="dropBox('+i+",'"+w+"','"+id+"')\">×</b></span>";
+ }).join('');
  return '<div class="boxline"><span class="small muted">'+label+'：</span>'+chips+'<button class="sm" onclick="startAppend(\''+w+'\','+i+')">＋'+(w==='q'?'题目':'解析')+'续框</button>'+(ids.length>1?'<span class="small muted">自动拼成一张图</span>':'')+'</div>';
 }
 function reasonsHTML(it,i){
