@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v184';
+var APP_VER='v186';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -4543,7 +4543,7 @@ function packImportSheet(){
    var items=pack&&pack.items;if(!items||!items.length){toast('框选包里没有条目');return}
    UI.incomingNotes=(pack.notes&&pack.notes.length)?pack.notes:null;
    toast('正在导入 '+items.length+' 道题…');
-   applyPack(items,pack.stem||null);
+   applyPack(items,pack.stems||null,pack.stem||null);
   };
   r.readAsText(f);
  });
@@ -4560,12 +4560,25 @@ function packAnswerWithImages(ans){
 }
 /* 电脑端导出的解析内嵌图用 〔图D:dataURL〕 携带，导入时落回本机图库并换成本地标记 */
 function packInlineImgs(ans){var jobs=[],out=String(ans||'').replace(/〔图D:([^〕]+)〕/g,function(m,d){var k='ansi-'+uid(),w=imWidth(d);jobs.push(idbPut(k,imKey(d)).catch(function(){}));return '〔图:'+k+(w?'|'+w:'')+'〕'});return{answer:out,jobs:jobs}}
-function applyPack(items,stem){var stemId='',stemImg=(stem&&stem.img)||'';if(stemImg&&String(stemImg).indexOf('data:')===0){stemId='stem-'+uid()}
+/* v186：共用题干分组导入。stems=[{id,label,img}] 每组各存一张图；每个条目按 it.stemId 只挂本组那张。
+   兼容 v3 旧包的单例 stem（第三参数）：无 stems 时退回所有题共用一张。 */
+function applyPack(items,stems,legacyStem){
+ var stemKeys={},stemLabels={},stemPutJobs=[];
+ (Array.isArray(stems)?stems:(stems?[stems]:[])).forEach(function(g){
+  var img=(g&&g.img)||'';if(!img||String(img).indexOf('data:')!==0)return;
+  var sid='stem-'+uid();stemKeys[g.id||'']=sid;stemLabels[sid]=(g.label||'');stemPutJobs.push(idbPut(sid,img).catch(function(){}));
+ });
+ /* v3 兜底：没有 stems 但有单例 stem */
+ var legacyId='',legacyImg=(legacyStem&&legacyStem.img)||'';
+ if(!stemPutJobs.length&&legacyImg&&String(legacyImg).indexOf('data:')===0){
+  legacyId='stem-'+uid();stemLabels[legacyId]=(legacyStem.label||'');stemPutJobs.push(idbPut(legacyId,legacyImg).catch(function(){}));
+ }
+ function stemFor(it){var k=it&&it.stemId?(stemKeys[it.stemId]||''):legacyId;return{id:k,label:k?(stemLabels[k]||''):''}}
  Promise.all(items.map(function(it){
-    var id=uid(),img=it.img||'',aimg=it.answerImg||'',converted=packInlineImgs(it.answer);
+    var id=uid(),img=it.img||'',aimg=it.answerImg||'',converted=packInlineImgs(it.answer),sk=stemFor(it);
     var rs=(Array.isArray(it.reasons)&&it.reasons.length?it.reasons:[{category:it.category||'',reasonCode:it.reasonCode||'',reasonDetail:it.reasonDetail||'',fixMethod:it.fixMethod||'',concrete:it.concrete||''}]).map(function(r){return{category:r.category||'',reasonCode:r.reasonCode||'',reasonDetail:r.reasonDetail||'',fixMethod:r.fixMethod||'',concrete:r.concrete||''}}),rp=rs[0]||{};
     var paper=(ST.papers||[]).find(function(p){return p&&p.name&&p.name===(it.sourceName||'')});
-    var m={id:id,examType:'xingce',sourceType:it.sourceType||'PDF 导入',sourceName:it.sourceName||'',sourceDetail:it.sourceDetail||'',module:it.module||'言语理解',subModule:it.subModule||'',qNo:it.qNo||'',freq:it.freq||'',difficulty:it.difficulty||'',content:it.content||'',ocrText:it.ocrText||'',ocrAnswer:it.ocrAnswer||'',answer:converted.answer,category:rp.category||'',reasonCode:rp.reasonCode||'',reasonDetail:rp.reasonDetail||'',fixMethod:rp.fixMethod||'',concrete:rp.concrete||'',reasons:rs,paperId:paper?paper.id:'',baseDate:paper?paper.date:today(),due:today(),srs:{due:today(),interval:0,reps:0,lapses:0},rounds:[],imgId:img?'img-'+id:'',answerImgId:aimg?'ans-'+id:'',stemImgId:stemId,stemLabel:(stem&&stem.label)||'',review5:{},createdAt:Date.now()};
+    var m={id:id,examType:'xingce',sourceType:it.sourceType||'PDF 导入',sourceName:it.sourceName||'',sourceDetail:it.sourceDetail||'',module:it.module||'言语理解',subModule:it.subModule||'',qNo:it.qNo||'',freq:it.freq||'',difficulty:it.difficulty||'',content:it.content||'',ocrText:it.ocrText||'',ocrAnswer:it.ocrAnswer||'',answer:converted.answer,category:rp.category||'',reasonCode:rp.reasonCode||'',reasonDetail:rp.reasonDetail||'',fixMethod:rp.fixMethod||'',concrete:rp.concrete||'',reasons:rs,paperId:paper?paper.id:'',baseDate:paper?paper.date:today(),due:today(),srs:{due:today(),interval:0,reps:0,lapses:0},rounds:[],imgId:img?'img-'+id:'',answerImgId:aimg?'ans-'+id:'',stemImgId:sk.id,stemLabel:sk.label,review5:{},createdAt:Date.now()};
     var p1=img?idbPut(m.imgId,img):Promise.resolve(),p2=aimg?idbPut(m.answerImgId,aimg):Promise.resolve();
     return Promise.all(converted.jobs.concat([p1,p2])).catch(function(){}).then(function(){ST.mistakes.push(m);return m}).then(function(mm){
      (it.noteTerms||[]).forEach(function(t){
@@ -4579,7 +4592,7 @@ function applyPack(items,stem){var stemId='',stemImg=(stem&&stem.img)||'';if(ste
       if(!n.links.some(function(l){return l&&l.type==='mistake'&&l.id===mm.id}))n.links.push({type:'mistake',id:mm.id});
      });
     });
-   })).then(function(){return stemId?idbPut(stemId,stemImg):Promise.resolve()}).then(function(){UI.incomingNotes=null;save();hideSheet();toast('已导入 '+items.length+' 道错题'+(stemId?'（含共用题干）':''));go('mistakes')});}
+   })).then(function(){return Promise.all(stemPutJobs)}).then(function(){UI.incomingNotes=null;save();hideSheet();toast('已导入 '+items.length+' 道错题'+(stemPutJobs.length?'（含 '+stemPutJobs.length+' 组共用题干）':''));go('mistakes')});}
 /* v163 考频/难度小标签：有值才显示，颜色柔和低饱和 */
 function fdTags(o){
  o=o||{};var h='';

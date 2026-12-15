@@ -666,7 +666,7 @@ document.addEventListener('click',function(e){
  if(SUBPICK&&!SUBPICK.contains(e.target)&&(!e.target.classList||!e.target.classList.contains('subpick-btn')))closeSubPicker();
 });
 if(window.pdfjsLib)pdfjsLib.GlobalWorkerOptions.workerSrc='vendor/pdf.worker.min.js';
-var S={qDoc:null,aDoc:null,qPage:1,aPage:1,qBoxes:{},aBoxes:{},items:[],qCanvas:null,aCanvas:null,qCrops:{},aCrops:{},quality:2,append:null,activeItem:0,lastSourceName:'',renderTimer:null,sources:[],notes:[],papers:[],materials:[],practiceLogs:[],noteOpen:{},noteEdit:{},defaultSubModule:'',stemMode:false,stemBoxes:{},stemCrops:{},stemImg:'',stemLabel:'',reasonHints:[],autoLog:'',pageInfo:{q:{},a:{}},printPages:{q:{},a:{}}};
+var S={qDoc:null,aDoc:null,qPage:1,aPage:1,qBoxes:{},aBoxes:{},items:[],qCanvas:null,aCanvas:null,qCrops:{},aCrops:{},quality:2,append:null,activeItem:0,lastSourceName:'',renderTimer:null,sources:[],notes:[],papers:[],materials:[],practiceLogs:[],noteOpen:{},noteEdit:{},defaultSubModule:'',stemMode:false,stemGroups:[],activeStem:'',reasonHints:[],autoLog:'',pageInfo:{q:{},a:{}},printPages:{q:{},a:{}}};
 /* ===== v143 自动裁题 ===== */
 var AUTO_KEY='kg-tool-auto-settings';
 var AUTO_DEF={engine:'auto',localUrl:'http://127.0.0.1:8099',apiUrl:'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions',apiKey:'',apiModel:'qwen3-vl-flash',ocrLang:'chi_sim',pageFrom:'',pageTo:'',aFrom:'',aTo:'',noFilter:'',boxWidth:'page'};
@@ -1317,7 +1317,49 @@ function parseNoFilter(s){
  return Object.keys(set).length?set:null;
 }
 function noInFilter(set,no){return !set||!!set[String(no)];}
+/* v186：一拖五分组。从 OCR 文字行里找「第N篇」标题，把标题到本页正文末尾切成共用材料框；
+   若材料延续到下一页（次页开头是文字、无新篇标题、首个题号之前），再补一个同组续框。
+   纯函数，不改状态；由 layoutBoxes 落框、建 stem 组、给小题归组。 */
+function detectStemPlan(){
+ var pages=(S.pageInfo&&S.pageInfo.q)||{},keys=Object.keys(pages).map(Number).sort(function(a,b){return a-b}),plan=[];
+ function isTitle(t){return /^\s*第\s*\d+\s*篇/.test(String(t||''))}
+ function isLab(r){return parseQNo(r.text)!=null||parseQNoLoose(r.text)!=null}
+ function isBody(r){var t=String(r.text||'').trim();return !!t&&!isNoiseLine(t)&&!/^(超格学员专用|复盘评价|知识点归纳)/.test(t)&&!isTitle(t)&&!isLab(r)}
+ function sorted(info){return (info.rows||[]).slice().sort(function(a,b){return (a.y0!=null?a.y0:a.y)-(b.y0!=null?b.y0:b.y)})}
+ function y0(r){return r.y0!=null?r.y0:r.y}
+ function y1(r){return r.y1!=null?r.y1:(y0(r)+(r.h||0))}
+ keys.forEach(function(pg){
+  var info=pages[pg],rows=sorted(info),tr=null;
+  for(var i=0;i<rows.length;i++){if(isTitle(rows[i].text)){tr=rows[i];break}}
+  if(!tr)return;
+  var H=info.H||1,ty=y0(tr);
+  var body=rows.filter(function(r){return y0(r)>=ty&&isBody(r)});
+  var last=body.length?body[body.length-1]:null,by=last?y1(last):ty+H*0.12;
+  if((by-ty)/H<0.08)return;
+  var main={page:pg,y:Math.max(0,ty/H-0.008),h:Math.max(0.06,Math.min(1-ty/H,(by-ty)/H+0.012)),label:String(tr.text).trim().slice(0,28),contOf:0};
+  plan.push(main);
+  /* 续框：次页开头（首个题号行之前）有整段文字、且次页没有新篇标题 → 同组续框 */
+  var nx=pages[pg+1];if(!nx)return;
+  var nrows=sorted(nx),hasTitle=nrows.some(function(r){return isTitle(r.text)});if(hasTitle)return;
+  var li=-1;for(var j=0;j<nrows.length;j++){if(isLab(nrows[j])){li=j;break}}
+  var seg=(li<0?nrows:nrows.slice(0,li)).filter(isBody);
+  if(seg.length<2)return;
+  var sy=Math.min.apply(null,seg.map(y0)),ey=Math.max.apply(null,seg.map(y1)),NH=nx.H||1;
+  if((ey-sy)/NH<0.08)return;
+  plan.push({page:pg+1,y:Math.max(0,sy/NH-0.008),h:Math.max(0.06,Math.min(1-sy/NH,(ey-sy)/NH+0.012)),label:'',contOf:pg});
+ });
+ return plan;
+}
+/* 题目框归到「它之前最近的材料锚点」那组；跨篇重复题号也能按位置分到不同组 */
+function stemAnchorFor(anchors,qb){
+ var best=null;
+ anchors.forEach(function(a){
+  if(a.page<(qb.page||0)||(a.page===(qb.page||0)&&a.y<=(qb.y||0))){if(!best||a.page>best.page||(a.page===best.page&&a.y>best.y))best=a}
+ });
+ return best?best.gid:'';
+}
 function layoutBoxes(qbs,abs){
+  stemGroups().length=0;S.activeStem=''; /* 每轮重识别重建分组 */
   var nf=parseNoFilter(AUTO.noFilter);
   if(nf){qbs=(qbs||[]).filter(function(b){return noInFilter(nf,b.no)});abs=(abs||[]).filter(function(b){return noInFilter(nf,b.no)})}
   // 清掉上一轮自动框，保留手动框（无 auto 标记的）
@@ -1356,6 +1398,20 @@ function layoutBoxes(qbs,abs){
   }
   qbs.forEach(function(b){addBox('q',b)});
   abs.forEach(function(b){addBox('a',b)});
+  /* v186：材料框落框 + 建组 + 给小题归组。材料框标 stem=组id、auto=true，不进配对表、不生成条目，
+     但会被下面的 pageJobs 一起裁剪；续框归到主框同一组。 */
+  var stemAnchors=[],groupByPg={};
+  var stemPlan=detectStemPlan();
+  stemPlan.forEach(function(sp){
+   var g=sp.contOf?groupByPg[sp.contOf]:null;
+   if(!g){g=newStemGroup(sp.label);groupByPg[sp.page]=g;stemAnchors.push({page:sp.page,y:sp.y,gid:g.id})}
+   var bid='stem-'+sp.page+'-'+Math.round(sp.y*10000);
+   var ob={id:bid,page:sp.page,x:0.045,y:sp.y,w:0.91,h:sp.h,auto:true,stem:g.id,cont:!!sp.contOf};
+   if(!S.qBoxes[sp.page])S.qBoxes[sp.page]=[];
+   S.qBoxes[sp.page].push(ob);
+   g.boxIds.push(bid);
+  });
+  if(stemGroups().length)S.activeStem=stemGroups()[0].id;
   /* 印刷页码：优先用页脚识别到的书页码（如题目第6页页脚「2」→ 第2页），没有就用 PDF 页码。
      与首页锚点 S.startPage 也能叠加：设了锚点就走 pageLabel 的推算口径。 */
   function sourceForPage(page){
@@ -1401,6 +1457,7 @@ function layoutBoxes(qbs,abs){
     ocrText:[qText,aText?'【解析】'+aText:''].filter(Boolean).join('\n').slice(0,4000),
     ocrAnswer:cleanOcrText(aText).slice(0,3000),answer:'',category:CATS[0],reasonCode:'',reasonDetail:'',fixMethod:'',concrete:'',
     reasons:[newReason(CATS[0])],noteTerms:[],qId:idq,qBoxes:qIds,answerId:ida||'',aBoxes:aIds,
+    stemId:stemAnchorFor(stemAnchors,qb),
     img:'',answerImg:'',page:qb.page,autoCrop:true};
    var hint=bestReasonHint(it);
    if(hint){var r=it.reasons[0];r.category=hint.cat||CATS[0];r.reasonCode=hint.code||'';r.reasonDetail=hint.detail||'';r.fixMethod=hint.fix||'';r.autoRuleId='hint';syncPrimary(it)}
@@ -1439,8 +1496,8 @@ function layoutBoxes(qbs,abs){
   $('genBtn').disabled=true;
   var cropChain=mapLimit(pageJobs,3,cropPage);
   /* rebuildImages 已按 qBoxes/aBoxes 把跨页续框拼成一张图，不要再覆盖回主框图 */
-  return cropChain.then(function(){return rebuildImages('q')}).then(function(){return rebuildImages('a')}).then(function(){
-   renderItems();setupBoxes('q');setupBoxes('a');updateCount('q');updateCount('a');
+  return cropChain.then(function(){return rebuildImages('q')}).then(function(){return rebuildImages('a')}).then(function(){return rebuildAllStems()}).then(function(){
+   renderStemUI();renderItems();setupBoxes('q');setupBoxes('a');updateCount('q');updateCount('a');
    $('genBtn').disabled=false;$('exportBtn').disabled=false;
    var noAns=S.items.filter(function(it){return !it.aBoxes.length}).length;
    var miss=metaNeedFill().length;
@@ -2086,36 +2143,86 @@ function rebuildImages(w){
   })
  })
 }
-/* ===== 共用题干（资料分析 / 一拖五：一大题干 + 多道小题共享同一张题干图） ===== */
-function stemBoxIds(){var ids=[];Object.keys(S.qBoxes).forEach(function(pg){(S.qBoxes[pg]||[]).forEach(function(b){if(b.stem)ids.push(b.id)})});return ids}
-function rebuildStemImg(){
- var ids=stemBoxIds();
- if(!ids.length){S.stemImg='';return Promise.resolve('')}
- return stitchImages('q',ids).then(function(d){S.stemImg=d||'';return S.stemImg})
+/* ===== 共用题干分组（资料分析 / 判断推理一拖五：一个大材料 + 多道小题共享） =====
+   v186：stem 从「全局一张图」升级为「多组」——每个一拖五篇目 = 一个 stemGroup，
+   组内若干题干框拼成一张图，组下挂若干道小题（条目用 stemId 指回组）。
+   数据结构 S.stemGroups=[{id,label,boxIds:[],img}]，题目框 b.stem=组id（旧版 true 视为第 0 组）。 */
+function stemGroups(){if(!Array.isArray(S.stemGroups))S.stemGroups=[];return S.stemGroups}
+function ensureStemGroup(id){
+ var gs=stemGroups();
+ if(id){var g=gs.find(function(x){return x.id===id});if(g)return g}
+ /* 兼容旧数据：b.stem===true 时归到第 0 组；没有就建一个 */
+ var g0=gs[0];
+ if(!g0){g0={id:'sg'+Date.now().toString(36),label:'',boxIds:[],img:''};gs.push(g0)}
+ if(!S.activeStem)S.activeStem=g0.id;
+ return g0;
 }
+function newStemGroup(label){
+ var g={id:'sg'+Date.now().toString(36)+Math.random().toString(36).slice(2,5),label:label||'',boxIds:[],img:''};
+ stemGroups().push(g);S.activeStem=g.id;return g
+}
+function groupOfBox(b){
+ if(!b||!b.stem)return null;
+ if(b.stem===true)return ensureStemGroup();
+ return stemGroups().find(function(x){return x.id===b.stem})||null;
+}
+function stemBoxIds(gid){var g=stemGroups().find(function(x){return x.id===gid});return g?g.boxIds.slice():[]}
+function allStemBoxIds(){var ids=[];stemGroups().forEach(function(g){ids=ids.concat(g.boxIds)});return ids}
+function cleanOrphanStemBoxes(){
+ /* 兜底：题干框被删后，从组里剔除失效 id（重建/导出前调用） */
+ stemGroups().forEach(function(g){
+  var live=g.boxIds.filter(function(id){return !!findBox('q',id)});
+  if(live.length!==g.boxIds.length)g.boxIds=live;
+ });
+}
+function rebuildStemImg(gid){
+ var g=stemGroups().find(function(x){return x.id===gid});if(!g)return Promise.resolve('');
+ if(!g.boxIds.length){g.img='';return Promise.resolve('')}
+ return stitchImages('q',g.boxIds).then(function(d){g.img=d||'';return g.img})
+}
+function rebuildAllStems(){cleanOrphanStemBoxes();return Promise.all(stemGroups().map(function(g){return rebuildStemImg(g.id)}))}
 function toggleStemMode(){
  S.stemMode=!S.stemMode;
- if(S.stemMode)setAppend(null);
+ if(S.stemMode){setAppend(null);ensureStemGroup()}
  var btn=$('stemModeBtn');if(btn){btn.classList.toggle('on',S.stemMode);btn.textContent=S.stemMode?'✓ 正在框题干（点此退出）':'▣ 框共用题干';btn.style.background=S.stemMode?'#A8682C':'#fff';btn.style.color=S.stemMode?'#fff':''}
  var layer=$('qlayer');if(layer)layer.style.outline=S.stemMode?'2px solid #A8682C':'';
  renderStemUI();
 }
-function clearStem(){
- if(!confirm('清除共用题干的所有框和图片？小题不受影响。'))return;
- var gone=stemBoxIds();
- Object.keys(S.qBoxes).forEach(function(pg){S.qBoxes[pg]=(S.qBoxes[pg]||[]).filter(function(b){return !b.stem})});
+function clearStem(gid){
+ var g=stemGroups().find(function(x){return x.id===gid});if(!g)return;
+ if(!confirm('清除「'+(g.label||'共用题干')+'」的所有框和图片？组下的小题不受影响。'))return;
+ var gone=g.boxIds.slice();
+ Object.keys(S.qBoxes).forEach(function(pg){S.qBoxes[pg]=(S.qBoxes[pg]||[]).filter(function(b){return b.stem!==g.id})});
  gone.forEach(function(id){delete S.qCrops[id]});
- S.stemImg='';S.stemLabel='';setupBoxes('q');renderStemUI();updateCount('q');
+ stemGroups().splice(stemGroups().indexOf(g),1);
+ if(S.activeStem===g.id)S.activeStem=stemGroups().length?stemGroups()[0].id:'';
+ setupBoxes('q');renderStemUI();updateCount('q');scheduleRender();
 }
+function setActiveStem(gid){S.activeStem=gid;renderStemUI()}
+function renameStem(gid,v){var g=stemGroups().find(function(x){return x.id===gid});if(g){g.label=String(v||'').trim();renderStemUI()}}
+function stemItemCount(gid){return S.items.filter(function(it){return it.stemId===gid}).length}
 function renderStemUI(){
- var cnt=$('stemCount');if(cnt){var n=stemBoxIds().length;cnt.textContent=n?('共用题干 '+n+' 块 · '+n+' 页/处'):'未框题干'}
- var cb=$('clearStemBtn');if(cb)cb.style.display=stemBoxIds().length?'':'none';
+ var all=allStemBoxIds();
+ var cnt=$('stemCount');if(cnt)cnt.textContent=all.length?('题干 '+stemGroups().length+' 组 · '+all.length+' 块'):'未框题干';
+ var cb=$('clearStemBtn');if(cb)cb.style.display=all.length?'':'none';
  var host=$('stemPreviewHost');if(!host)return;
- var n=stemBoxIds().length;
- if(!n){host.innerHTML='';return}
- host.innerHTML='<div class="card tight" style="margin:8px 0;border:.5px solid #D9BE99;background:#FCF8F1"><div class="row" style="justify-content:space-between;margin-bottom:6px"><b style="color:#8A541F">共用题干图（已拼接 '+n+' 块）</b><span class="small muted">这一组的每道小题都会带上它</span></div>'+(S.stemImg?'<img class="bigthumb" src="'+S.stemImg+'" alt="共用题干">':'<div class="small muted">拼接中…</div>')+'<div class="field" style="margin-top:6px"><label>题干组名称（可选，如「资料分析·材料一」「一拖五·Passage1」）</label><input data-f="stemLabel" value="'+esc(S.stemLabel||'')+'" placeholder="留空则显示「共用题干」"></div></div>';
- var inp=host.querySelector('[data-f="stemLabel"]');if(inp)inp.onchange=function(){S.stemLabel=inp.value.trim()};
+ if(!stemGroups().length||!all.length){host.innerHTML='';return}
+ var gs=stemGroups();
+ host.innerHTML='<div class="card tight" style="margin:8px 0;border:.5px solid #D9BE99;background:#FCF8F1"><div class="row" style="justify-content:space-between;margin-bottom:6px"><b style="color:#8A541F">共用题干组（'+gs.length+' 组）</b><button class="sm" onclick="newStemGroupUI()">＋ 新建题干组</button></div>'
+  +gs.map(function(g,gi){
+   var ni=stemItemCount(g.id),active=S.activeStem===g.id;
+   return '<div style="border:1px solid '+(active?'#A8682C':'#E4D6BD')+';border-radius:10px;padding:7px 8px;margin-bottom:7px;background:'+(active?'#FFF9EE':'#fff')+'">'
+    +'<div class="row" style="justify-content:space-between;gap:6px"><label style="cursor:pointer;font-size:12px" onclick="setActiveStem(\''+g.id+'\')"><b style="color:#8A541F">组 '+(gi+1)+'</b>'+(active?' <span style="color:#8A541F">· 当前</span>':'')+' <span class="muted">'+g.boxIds.length+' 块题干 / '+ni+' 道小题</span></label>'
+    +'<span class="row" style="gap:4px"><button class="sm" onclick="setActiveStem(\''+g.id+'\')">设为当前</button><button class="sm danger" onclick="clearStem(\''+g.id+'\')">删除</button></span></div>'
+    +(g.img?'<img class="bigthumb" src="'+g.img+'" alt="共用题干" style="margin-top:5px">':'<div class="small muted">拼接中…</div>')
+    +'<input data-stemlabel="'+g.id+'" value="'+esc(g.label||'')+'" placeholder="组名，如 资料分析·第70篇 / 一拖五·Passage1" style="width:100%;margin-top:5px;padding:4px 7px;border:1px solid #E8D8BC;border-radius:7px;font-size:12px">'
+    +'</div>';
+  }).join('')
+  +'<div class="tiny muted">点「框共用题干」后拖的框归入「当前组」；每道小题在其条目里选所属题干组。一拖五 = 1 组材料 + 5 道小题。</div></div>';
+ Array.prototype.forEach.call(host.querySelectorAll('[data-stemlabel]'),function(inp){inp.onchange=function(){renameStem(inp.getAttribute('data-stemlabel'),inp.value)}});
 }
+function newStemGroupUI(){newStemGroup('');toggleStemModeIfOff();renderStemUI()}
+function toggleStemModeIfOff(){if(!S.stemMode)toggleStemMode()}
 function syncLayerHeight(w){
  var img=$(w+'img'),layer=$(w+'layer');if(!img||!layer)return;
  var inStage=layer.parentNode&&layer.parentNode.classList&&layer.parentNode.classList.contains('stage');
@@ -2131,7 +2238,8 @@ function setupBoxes(w){
   var d=document.createElement('div');d.className='box'+(b.stem?' stembox':(seq>0?' cont':''));d.style.left=(b.x*100)+'%';d.style.top=(b.y*100)+'%';d.style.width=(b.w*100)+'%';d.style.height=(b.h*100)+'%';
   /* 角标显示题号（讲义前缀题号也认），未挂到条目的框仍显示框序号 */
   var qNo=g&&S.items[g.i]?String(S.items[g.i].qNo||''):'';
-  var num=document.createElement('span');num.className='num';num.textContent=(b.stem?'题干':(qNo||String(g?g.i+1:list.findIndex(function(x){return x.id===b.id})+1)))+(seq>0?'+':'');
+  var stemGi=b.stem?stemGroups().findIndex(function(x){return x.id===(b.stem===true?(stemGroups()[0]||{}).id:b.stem)}):-1;
+  var num=document.createElement('span');num.className='num';num.textContent=(b.stem?('题干'+(stemGi>=0?(stemGi+1):'')):(qNo||String(g?g.i+1:list.findIndex(function(x){return x.id===b.id})+1)))+(seq>0?'+':'');
   var del=document.createElement('span');del.className='del';del.textContent='×';del.title='删除此框';
   del.onpointerdown=function(e){e.stopPropagation()};
   del.onclick=function(e){
@@ -2139,7 +2247,7 @@ function setupBoxes(w){
    detachBox(w,b.id);delete S.qCrops[b.id];delete S.aCrops[b.id];
    setupBoxes(w);updateCount(w);
    var jobs=[rebuildImages('q'),rebuildImages('a')];
-   if(b.stem)jobs.push(rebuildStemImg().then(renderStemUI));
+   if(b.stem){var og=groupOfBox(b);if(og)og.boxIds=og.boxIds.filter(function(id){return id!==b.id});cleanOrphanStemBoxes();jobs.push(rebuildAllStems().then(renderStemUI))}
    Promise.all(jobs).then(scheduleRender);
   };
   ['nw','ne','sw','se','n','s','e','w'].forEach(function(k){var h=document.createElement('span');h.className='rs '+k;h.setAttribute('data-k',k);h.title='拖这里调整大小';d.appendChild(h)});
@@ -2172,9 +2280,9 @@ function setupBoxes(w){
   if(tmp&&tmp.parentNode)tmp.parentNode.removeChild(tmp);tmp=null;start=null;
   if(x2-x1<0.015||y2-y1<0.015)return;
   var b={id:'b'+Date.now()+Math.random().toString(36).slice(2,6),page:S[w+'Page'],x:x1,y:y1,w:x2-x1,h:y2-y1};
-  if(w==='q'&&S.stemMode)b.stem=true;
+  if(w==='q'&&S.stemMode){var tg=ensureStemGroup();b.stem=tg.id;tg.boxIds.push(b.id)}
   boxes.push(b);setupBoxes(w);updateCount(w);
-  if(w==='q'&&b.stem){cropBox('q',b).then(function(d){S.qCrops[b.id]=d;return rebuildStemImg()}).then(function(){renderStemUI()});return}
+  if(w==='q'&&b.stem){cropBox('q',b).then(function(d){S.qCrops[b.id]=d;return rebuildStemImg(b.stem)}).then(function(){renderStemUI()});return}
   var app=S.append&&S.append.w===w?S.append:null;
   if(app&&S.items[app.item]){
    var it=S.items[app.item],key=w==='q'?'qBoxes':'aBoxes',pk=w==='q'?'qId':'answerId',ids=itemIds(w,it);
@@ -2383,10 +2491,13 @@ function toggleNoteDetail(i,j){var t=(S.items[i].noteTerms||[])[j];if(!t)return;
 function shotsHTML(it,i){
  var bound=it.answerId?answerBoxLabel(it.answerId):'';
  var apick='<div class="grid2" style="margin:8px 0"><div class="field"><label>主解析框（换绑会清空已有解析续框）</label>'+answerOptions('点此选择解析框',i,it.answerId)+(bound?'<div class="small muted" style="margin-top:3px">当前：'+esc(bound)+'</div>':'')+'</div><div class="field"><label>追加解析框（可逐次添加多个）</label><div class="anpick add" data-anpick-add="'+i+'" onclick="openAnswerPicker('+i+',\'add\')" title="点击追加解析框"><span class="muted">＋ 点此追加解析框</span><span class="caret">▾</span></div></div></div>';
+ /* 题干组选择：一拖五时这道小题属于哪个材料组 */
+ var gs=stemGroups(),cur=it.stemId||'';
+ var stemSel=gs.length?('<div class="field" style="margin:6px 0"><label>共用题干组（一拖五的材料）</label><select data-stem-of="'+i+'" style="width:100%;padding:6px 8px;border:1px solid #D9BE99;border-radius:8px"><option value="">不挂题干</option>'+gs.map(function(g,gi){return '<option value="'+g.id+'" '+(cur===g.id?'selected':'')+'>组 '+(gi+1)+(g.label?' · '+esc(g.label):'')+'</option>'}).join('')+'</select></div>'):'';
  /* 图片 base64 不内联进 innerHTML：全量几百道题会把字符串撑到 V8 上限（Invalid string length）。
     这里只放占位，渲染后由 hydrateItemImages() 用 JS 逐个设 src。 */
  var aimg=it.answerImg?'<div class="shotlabel">解析图（已拼接）</div><img class="bigthumb" data-shot="a" alt="解析">':'<div class="shotlabel muted">未连接解析图</div>';
- return '<div class="shots">'+boxChips('q',it,i)+boxChips('a',it,i)+'<div class="shotlabel">题目图</div><img class="bigthumb" data-shot="q" alt="题目">'+aimg+apick+'</div>';
+ return '<div class="shots">'+boxChips('q',it,i)+boxChips('a',it,i)+'<div class="shotlabel">题目图</div><img class="bigthumb" data-shot="q" alt="题目">'+aimg+stemSel+apick+'</div>';
 }
 /* 把 S.items[i] 的题图/解析图 base64 写入已渲染的占位 img，避免拼进超大 innerHTML 字符串 */
 function hydrateOneImages(el){
@@ -2416,6 +2527,7 @@ function knowHTML(it,i){
 function bindItemFields(scope){
  Array.prototype.forEach.call(scope.querySelectorAll('[id^="ne-images-"]'),function(el){tplMakeEditor(el,el.getAttribute('data-markup')||'')});
  fillAnsImgs(scope);
+ Array.prototype.forEach.call(scope.querySelectorAll('[data-stem-of]'),function(el){el.onchange=function(){var i=parseInt(el.getAttribute('data-stem-of'),10);if(S.items[i]){S.items[i].stemId=el.value||'';setActive(i)}}});
  Array.prototype.forEach.call(scope.querySelectorAll('[data-f]'),function(el){el.onchange=function(){
   var i=parseInt(el.getAttribute('data-i'),10),f=el.getAttribute('data-f'),it=S.items[i];if(!it)return;
   if(f==='answerId'){
@@ -2560,11 +2672,11 @@ function bindAnswerEditors(scope){
  });
 }
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
-function clearBoxes(w){S[w+'Boxes']={};S[w+'Crops']={};setAppend(null);if(w==='q'){S.items=[];S.activeItem=0;S.stemBoxes={};S.stemCrops={};S.stemImg='';S.stemLabel='';renderStemUI();renderItems()}else{S.items.forEach(function(it){it.aBoxes=[];it.answerId='';it.answerImg=''});renderItems()}setupBoxes(w);updateCount(w)}
+function clearBoxes(w){S[w+'Boxes']={};S[w+'Crops']={};setAppend(null);if(w==='q'){S.items=[];S.activeItem=0;S.stemGroups=[];S.activeStem='';renderStemUI();renderItems()}else{S.items.forEach(function(it){it.aBoxes=[];it.answerId='';it.answerImg=''});renderItems()}setupBoxes(w);updateCount(w)}
 function resetForNextModule(){
  var n=S.items.length;
  if(!confirm('确定清空重来？\n\n将删除右边全部 '+n+' 道错题条目，以及左/右两份 PDF 上的所有框选。\n顶部已设的模块 / 细分 / 来源 / 首页标注会保留，可直接按新模块重新框选。\n\n如果还没导出这一批，请先点「导出框选包」！'))return;
- S.items=[];S.qBoxes={};S.aBoxes={};S.qCrops={};S.aCrops={};S.activeItem=0;S.noteOpen={};S.noteEdit={};S.append=null;S.stemBoxes={};S.stemCrops={};S.stemImg='';S.stemLabel='';
+ S.items=[];S.qBoxes={};S.aBoxes={};S.qCrops={};S.aCrops={};S.activeItem=0;S.noteOpen={};S.noteEdit={};S.append=null;S.stemGroups=[];S.activeStem='';
  setAppend(null);renderStemUI();renderItems();setupBoxes('q');setupBoxes('a');updateCount('q');updateCount('a');
  var eb=$('exportBtn');if(eb)eb.disabled=false;
 }
@@ -2579,24 +2691,37 @@ function packAnswerWithImages(ans){
 }
 function exportPack(){
  S.items.forEach(function(it){syncPrimary(it)});
+ cleanOrphanStemBoxes();
+ /* 条目没显式选组时，按其题目框反推所属题干组 */
+ S.items.forEach(function(it){
+  if(it.stemId)return;
+  var ids=itemIds('q',it);
+  for(var k=0;k<ids.length;k++){var b=findBox('q',ids[k]),gg=b&&groupOfBox(b);if(gg){it.stemId=gg.id;break}}
+ });
  var used={};S.items.forEach(function(it){(it.noteTerms||[]).forEach(function(t){used[normTerm(t)]=1})});
  var notes=S.notes.filter(function(n){return used[normTerm(typeof n==='string'?n:n.term)]}).map(function(n){return typeof n==='string'?{term:n}:n});
  Promise.all([
   Promise.all(S.items.map(function(it){return packAnswerWithImages(it.answer).then(function(a){return Object.assign({},it,{answer:a})})})),
-  Promise.all(notes.map(function(n){return packAnswerWithImages(n.images||'').then(function(a){var o=Object.assign({},n);if(a)o.images=a;else delete o.images;return o})}))
+  Promise.all(notes.map(function(n){return packAnswerWithImages(n.images||'').then(function(a){var o=Object.assign({},n);if(a)o.images=a;else delete o.images;return o})})),
+  rebuildAllStems()
  ]).then(function(res){
   var items=res[0],notes=res[1];
+  var gs=stemGroups().filter(function(g){return g.img});
   /* 分片构建 Blob：全量几百道题带 base64 图时，一次性 JSON.stringify(pack) 会生成几百 MB 的
      单个字符串，触发 V8 的 Invalid string length。逐条序列化成小片段再交给 Blob 合并。 */
-  var parts=['{"app":"kaogong-workbench","version":3,"createdAt":'+JSON.stringify(new Date().toISOString())+',"items":['];
+  var parts=['{"app":"kaogong-workbench","version":4,"createdAt":'+JSON.stringify(new Date().toISOString())+',"items":['];
   items.forEach(function(it,i){parts.push((i?',':'')+JSON.stringify(it))});
   parts.push('],"notes":[');
   notes.forEach(function(n,i){parts.push((i?',':'')+JSON.stringify(n))});
   parts.push(']');
-  if(S.stemImg)parts.push(',"stem":'+JSON.stringify({img:S.stemImg,label:S.stemLabel||''}));
+  if(gs.length){
+   parts.push(',"stems":'+JSON.stringify(gs.map(function(g){return{id:g.id,label:g.label||'',img:g.img}})));
+   /* 兼容旧版手机端：单例 stem 指向第一组；新版读 stems 按 stemId 分组挂载 */
+   parts.push(',"stem":'+JSON.stringify({img:gs[0].img,label:gs[0].label||''}));
+  }
   parts.push('}');
   var blob=new Blob(parts,{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='考公错题框选包.json';a.click();setTimeout(function(){URL.revokeObjectURL(a.href)},1000);
-  alert('已导出 '+S.items.length+' 道错题、'+notes.length+' 个关联知识点'+(S.stemImg?'、1 张共用题干图（每道小题都会带上）':'')+'，把 JSON 发到手机导入即可');
+  alert('已导出 '+S.items.length+' 道错题、'+notes.length+' 个关联知识点'+(gs.length?'、'+gs.length+' 组共用题干（每道小题只带本组那张）':'')+'，把 JSON 发到手机导入即可');
  }).catch(function(){pdfToast('导出失败：图片读取出错')});
 }
 document.addEventListener('keydown',function(e){if(e.key==='Escape'&&$('ruleOverlay')&&$('ruleOverlay').style.display==='flex')closeRuleSheet()});
