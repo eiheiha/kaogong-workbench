@@ -716,6 +716,26 @@ var QNO_RES=[
     这样拓展题能独立成题，不会被 detectContinuations 当成上一题的跨页续段。 */
  /^\s*(?:拓展|扩展|例|练习|真题|母题|例题|习题)\s*(\d{1,3})\s*(?=[\u4e00-\u9fa5【（(《])/
 ];
+/* v189：题号行里的高频非题目噪声——表格编号行、月份行、图形量词标注、数字串标签。
+   实测基期/挑战3 两份真实 OCR：拦截 68+5 行误判，真题号(带年份括号)全部保留。
+   分开成独立函数，parseQNo/parseQNoLoose 共用，避免两处规则漂移。 */
+function isTableOrNoiseQNo(t){
+ t=String(t||'').trim();
+ /* 图表横轴月份「2月」「11月」整行 */
+ if(/^\d{1,2}\s*月$/.test(t))return true;
+ /* 表格编号行「1.农林牧渔业总产值」「2.供水价值」：数字.纯中文短语，无括号/年份/冒号，且较短。
+    真题号点号后是「（20xx省）」或带冒号/问号的长题干，知识点小节「1.已知：」带冒号，都不误伤。 */
+ var m=t.match(/^\d{1,3}\s*[.．、]\s*([^\s（(]{2,})$/);
+ if(m){var rest=m[1];
+  if(/[：:?？]/.test(rest)||/^\d{4}/.test(rest)||rest.length>=14)return false;
+  if(/^[\u4e00-\u9fa5]{2,13}$/.test(rest))return true;
+ }
+ /* 图形/运算行首量词「1个面×」「2堆」「10月基期=」「7月增量=」「5亿」 */
+ if(/^\d{1,3}\s*(个|条|堆|面|倍|号|层|点|线|块|张|组|项|种|亿吨|月[:：+=]|月基期|月增量)/.test(t))return true;
+ /* 数字串标签「124：连线后」「356：连线后」（图形复盘速查） */
+ if(/^\d{3,}\s*[:：]/.test(t))return true;
+ return false;
+}
 function parseQNo(t){
  t=String(t||'').trim();if(!t)return null;
  if(/^第?\s*\d{1,3}\s*页/.test(t))return null;
@@ -725,6 +745,8 @@ function parseQNo(t){
     当成题号「69.」「440.」（小数点误当题号分隔符），整页数据被框成一道假题。
     行首「数字.数字」是小数/数值，不是题号，直接拒绝。合法题号点号后是中文/括号/年份（如 9.（2024…））。 */
  if(/^\d{1,3}\s*[.．]\s*\d/.test(t))return null;
+ /* v189：表格编号行/月份/图形量词/数字串标签 */
+ if(isTableOrNoiseQNo(t))return null;
  for(var i=0;i<QNO_RES.length;i++){var m=t.match(QNO_RES[i]);if(m)return parseInt(m[1],10)}
  return null;
 }
@@ -738,6 +760,8 @@ function parseQNoLoose(t){
  if(/^\d+\s*(分钟|题[,，]?参考|周年|年公务员|道题)/.test(t))return null;
  /* v187b：同 parseQNo——行首「数字.数字」是表格小数（69.9/434.8），不是题号 */
  if(/^\d{1,3}\s*[.．]\s*\d/.test(t))return null;
+ /* v189：表格编号行/月份/图形量词/数字串标签 */
+ if(isTableOrNoiseQNo(t))return null;
  /* 点号丢失后紧跟的可能是书名号《、引号"、括号、中文等，全部纳入；仍排除纯数字页码 */
  var m=t.match(/^\s*(\d{1,3})\s*(?=[\u4e00-\u9fa5【（(《〈"“'‘\[（(])/);
  if(m){n=parseInt(m[1],10);if(n>=1&&n<=150)return n}
@@ -1028,10 +1052,18 @@ function detectContinuations(w,boxes,rng){
    return r.y0<firstLabY-2&&t.length>=2&&!isNoiseLine(t)&&!/^第?\s*\d{1,3}\s*页/.test(t);
   });
   if(!contRows.length)return;
+  /* v189：续框串页防护——下一页开头若是【新章节起点】，不是上一题的解析延续，不能续框。
+     实测基期：题10 在 p11 已完整结束，p12 开头「复盘心得：」「（二）渐入佳境(30题)」
+     + 整页烤烟材料图表，被当续框拼进题10（h=0.564，正常续框都 <0.22）。两类明确信号：
+     ① 章节/小结标记行；② 续框高度超过页高 40%（上一题尾巴不会占大半页）。 */
+  var contText=contRows.map(function(r){return String(r.text||'').trim()}).join(' ');
+  var chapterRe=/(复盘心得|错题回顾|本[章节]小结|第[一二三四五六七八九十\d]+[章节部分篇]|[（(][一二三四五六七八九十\d]+[）)][^\n]{0,12}题\s*[)）]?)/;
+  if(chapterRe.test(contText))return;
   var top=Math.min.apply(null,contRows.map(function(r){return r.y0}));
   var bot=Math.max.apply(null,contRows.map(function(r){return r.y1!=null?r.y1:r.y+(r.h||0)}));
   if(bot-top<next.H*0.012)return;
   var x=0.045,xw=0.91,y=Math.max(0,top/next.H-0.012),h=Math.min(1,(bot/next.H)+0.02)-y;
+  if(h>0.4)return;  // 串页材料整段，非上一题续段
   added.push({no:last.no,page:pg+1,x:x,y:y,w:xw,h:h,raw:contRows.map(function(r){return r.text}).join(' ').slice(0,400),cont:true});
  });
  return added;
