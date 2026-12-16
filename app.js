@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v186';
+var APP_VER='v187';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -4696,21 +4696,70 @@ function batchMoveSheet(scope){
  list.forEach(function(x){var s=isM?sourceOfMistake(x):sourceOfNote(x);if(s&&s!=='未标来源'&&srcs.indexOf(s)<0)srcs.push(s)});
  ST.papers.forEach(function(p){if(p.name&&srcs.indexOf(p.name)<0)srcs.push(p.name)});
  var srcOpts='';srcs.forEach(function(n){srcOpts+='<option value="'+esc(n)+'">'+esc(n)+'</option>'});
- var h='<h2>批量移动来源</h2><div class="note teal" style="margin-bottom:10px">已勾选 <b>'+list.length+'</b> '+(isM?'道错题':'条知识点')+'。选已有来源或直接输入新名字，确认后把这些条目一起移过去。</div>';
- h+='<div class="field"><label>目标来源</label><input id="bs-name" list="bs-src-list" placeholder="如：超格行测套卷二"><datalist id="bs-src-list">'+srcOpts+'</datalist></div>';
- h+='<div class="tiny muted" style="margin:6px 0 12px">只改来源名称，其它内容不动；移完这些条目会归到新来源下。</div>';
+ var mods=moduleNames(true).concat(moduleNames(false));
+ var firstMod=(list[0]&&list[0].module)||'';
+ var modOpts='<option value="">模块不变</option>'+mods.map(function(m){return '<option value="'+esc(m)+'"'+(m===firstMod?' selected':'')+'>'+esc(m)+'</option>'}).join('');
+ var subOpts='<option value="">细分不变</option>';
+ var h='<h2>批量移动 / 转模块</h2><div class="note teal" style="margin-bottom:10px">已勾选 <b>'+list.length+'</b> '+(isM?'道错题':'条知识点')+'。可只改来源、只改模块，或两者一起改（把某本书的一个模块移到另一本书的另一个模块）。留空的项保持不变。</div>';
+ h+='<div class="field"><label>目标来源 / 书名（留空=不改来源）</label><input id="bs-name" list="bs-src-list" placeholder="如：超格行测套卷二，留空则不改"><datalist id="bs-src-list">'+srcOpts+'</datalist></div>';
+ if(isM){
+  h+='<div class="grid2" style="margin-top:8px"><div class="field"><label>目标模块</label><select id="bs-module" onchange="batchMoveSubOpts()">'+modOpts+'</select></div>'
+   +'<div class="field"><label>目标细分</label><select id="bs-sub">'+subOpts+'</select><input id="bs-sub-custom" placeholder="或自定义细分（留空=不变）" style="margin-top:5px"></div></div>';
+  h+='<div class="tiny muted" style="margin:6px 0 12px">常见用法：先把要动的题勾上（可用「按模块全选」），这里选目标书名 + 目标模块 + 细分，确认后一次性归档到新位置。</div>';
+ }else{
+  h+='<div class="tiny muted" style="margin:6px 0 12px">只改来源名称，其它内容不动；移完这些条目会归到新来源下。</div>';
+ }
  h+='<button class="btn primary wide" data-act="batch-source-save">确认移动这 '+list.length+' '+(isM?'道':'条')+'</button>';
  showSheet(h);
+ if(isM)batchMoveSubOpts();
+}
+/* 模块下拉变化时，刷新「细分」可选项（含该模块 XC 预设细分 + 这些题已有的细分） */
+function batchMoveSubOpts(){
+ var ms=document.getElementById('bs-module'),ss=document.getElementById('bs-sub');if(!ms||!ss)return;
+ var mod=String(ms.value||''),opts='<option value="">细分不变</option>',seen={};
+ var presets=subNames(true,mod).concat(subNames(false,mod));
+ (ST.mistakes||[]).forEach(function(m){if(mod&&String(m.module||'')===mod&&m.subModule&&seen[m.subModule]!==1){presets.push(m.subModule)}});
+ presets.forEach(function(s){if(!s||seen[s])return;seen[s]=1;opts+='<option value="'+esc(s)+'">'+esc(s)+'</option>'});
+ ss.innerHTML=opts;
 }
 function batchSourceSave(){
  var name=String((document.getElementById('bs-name')||{}).value||'').trim();
- if(!name){toast('请填目标来源');return}
+ var modEl=document.getElementById('bs-module'),subEl=document.getElementById('bs-sub');
+ var mod=modEl?String(modEl.value||'').trim():'';
+ var sub=subEl?String(subEl.value||'').trim():'';
+ var subCustom=String((document.getElementById('bs-sub-custom')||{}).value||'').trim();
+ if(subCustom)sub=subCustom;
+ if(!name&&!mod&&!sub){toast('请至少填目标来源或目标模块');return}
  if(name==='未标来源'){toast('来源名不能是「未标来源」');return}
  var scope=UI.batchMoveScope||UI.batchMode||'mistake',list=batchSelectedList(scope),n=0;
- list.forEach(function(x){x.sourceName=name;if(scope==='mistake'&&!x.sourceType)x.sourceType='自由来源';n++});
+ list.forEach(function(x){
+  if(name){x.sourceName=name;if(scope==='mistake'&&!x.sourceType)x.sourceType='自由来源'}
+  if(mod)x.module=mod;
+  if(sub)x.subModule=sub;
+  n++;
+ });
  UI.batchSel[scope]={};UI.batchMoveScope=null;UI.batchMode=false;save();hideSheet();
- toast('已把 '+n+' '+(scope==='mistake'?'道错题':'条知识点')+'移到「'+name+'」');
+ var parts=[];if(name)parts.push('「'+name+'」');if(mod)parts.push(parts.length?'模块 '+mod:'模块「'+mod+'」');if(sub)parts.push('细分「'+sub+'」');
+ toast('已把 '+n+' '+(scope==='mistake'?'道错题':'条知识点')+'移到 '+parts.join(' · '));
  (scope==='mistake'?renderMistakes:renderNotes)();
+}
+/* 按模块整块勾选：列出所有模块（含细分），点一个把它名下全部错题勾上，方便批量转模块 */
+function batchModuleSheet(){
+ var mods=groupByModule(ST.mistakes||[]);
+ if(!mods.length){toast('还没有错题');return}
+ var h='<h2>按模块全选</h2><div class="note" style="margin-bottom:10px">点某个模块，把它名下<b>全部错题</b>一次勾上（可叠加），再到批量栏点「移到来源 / 转模块」统一归档。</div>';
+ mods.forEach(function(g){
+  h+='<button class="btn wide" style="margin-bottom:6px;justify-content:space-between" data-act="batch-select-module" data-name="'+esc(g.name)+'"><span>'+esc(g.name)+(g.items[0]&&g.items[0].subModule?' · '+esc(g.items[0].subModule):'')+'</span><span class="pill gray">'+g.items.length+' 道</span></button>';
+ });
+ h+='<button class="btn wide" data-act="sheet-close" style="margin-top:8px">完成</button>';
+ showSheet(h);
+}
+function batchSelectModule(name){
+ var n=String(name||'');if(!n)return;
+ var set=UI.batchSel.mistake||{},added=0;
+ (ST.mistakes||[]).forEach(function(m){if(String((m&&m.module)||'').trim()===n&&!set[m.id]){set[m.id]=true;added++}});
+ UI.batchSel.mistake=set;renderMistakes();
+ toast('已选中模块「'+n+'」共 '+added+' 道（累加到已选，点「完成」返回）');
 }
 /* v162-12：多选批量复盘——把勾选的错题一起设为今天到期，送进背诵复习 */
 function batchRecite(){
@@ -4725,10 +4774,11 @@ function batchBarHTML(scope){
  return '<div class="batchbar"><div class="row" style="align-items:center;gap:6px;flex-wrap:wrap">'
   +'<button class="btn sm" data-act="batch-all" data-scope="'+scope+'">全选当前</button>'
   +(isM?'<button class="btn sm" data-act="batch-book" data-scope="'+scope+'">全选本书</button>':'')
+  +(isM?'<button class="btn sm" data-act="batch-module" data-scope="'+scope+'">按模块全选</button>':'')
   +'<button class="btn sm" data-act="batch-clear" data-scope="'+scope+'">清空选择</button>'
   +'<span class="small muted">已选 <b style="color:var(--teal)">'+n+'</b> '+(isM?'道':'条')+'</span>'
   +'<span style="flex:1"></span>'
-  +'<button class="btn sm primary" data-act="batch-move" data-scope="'+scope+'"'+(n?'':' disabled')+'>移到来源</button>'
+  +'<button class="btn sm primary" data-act="batch-move" data-scope="'+scope+'"'+(n?'':' disabled')+'>移到来源/转模块</button>'
   +(isM?'<button class="btn sm" data-act="batch-recite" data-scope="mistake"'+(n?'':' disabled')+'>批量复盘</button>':'')
   +'<button class="btn sm" data-act="batch-mode" data-scope="'+scope+'">退出</button>'
   +'</div></div>';
@@ -8427,6 +8477,8 @@ else if(a==='schemes-sheet'){schemesSheet()}
  else if(a==='batch-all'){batchSelectAll(el.getAttribute('data-scope'))}
  else if(a==='batch-book'){batchBookSheet(el.getAttribute('data-scope'))}
  else if(a==='batch-select-book'){batchSelectBook(el.getAttribute('data-name'))}
+ else if(a==='batch-module'){batchModuleSheet()}
+ else if(a==='batch-select-module'){batchSelectModule(el.getAttribute('data-name'))}
  else if(a==='batch-clear'){batchClearSel(el.getAttribute('data-scope'))}
  else if(a==='batch-move'){batchMoveSheet(el.getAttribute('data-scope'))}
  else if(a==='batch-recite'){batchRecite()}

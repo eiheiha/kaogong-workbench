@@ -111,7 +111,9 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .appendbar{display:flex;gap:10px;align-items:center;justify-content:space-between;background:#FFF1E4;border:1px solid #F0C49B;color:#8A4B16;border-radius:8px;padding:7px 11px;margin-top:10px;font-size:12px}
 .itemcard{display:flex;flex-direction:column;overflow:hidden}
 .itemcard .itemhead2{flex:0 0 auto;margin-bottom:8px}
-#items{flex:1;min-height:120px;overflow-y:auto;overflow-x:hidden;padding-right:4px}
+#items{flex:1 1 0;min-height:120px;overflow-y:auto;overflow-x:hidden;padding-right:4px}
+#stemPreviewHost{flex:0 1 auto;max-height:34%;overflow-y:auto;overflow-x:hidden}
+#stemPreviewHost .bigthumb{max-height:56px;object-fit:contain}
 .item{border:1px solid #E8E8E2;border-radius:10px;padding:12px;margin-bottom:12px;background:#fff;cursor:default}
 .item.active{border-color:#1D9E75;box-shadow:0 0 0 2px rgba(29,158,117,.12)}
 .itemhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
@@ -669,7 +671,7 @@ if(window.pdfjsLib)pdfjsLib.GlobalWorkerOptions.workerSrc='vendor/pdf.worker.min
 var S={qDoc:null,aDoc:null,qPage:1,aPage:1,qBoxes:{},aBoxes:{},items:[],qCanvas:null,aCanvas:null,qCrops:{},aCrops:{},quality:2,append:null,activeItem:0,lastSourceName:'',renderTimer:null,sources:[],notes:[],papers:[],materials:[],practiceLogs:[],noteOpen:{},noteEdit:{},defaultSubModule:'',stemMode:false,stemGroups:[],activeStem:'',reasonHints:[],autoLog:'',pageInfo:{q:{},a:{}},printPages:{q:{},a:{}}};
 /* ===== v143 自动裁题 ===== */
 var AUTO_KEY='kg-tool-auto-settings';
-var AUTO_DEF={engine:'auto',localUrl:'http://127.0.0.1:8099',apiUrl:'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions',apiKey:'',apiModel:'qwen3-vl-flash',ocrLang:'chi_sim',pageFrom:'',pageTo:'',aFrom:'',aTo:'',noFilter:'',boxWidth:'page'};
+var AUTO_DEF={engine:'auto',localUrl:'http://127.0.0.1:8099',apiUrl:'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions',apiKey:'',apiModel:'qwen3-vl-flash',ocrLang:'chi_sim',pageFrom:'',pageTo:'',aFrom:'',aTo:'',noFilter:'',boxWidth:'page',answerSame:false};
 var AUTO=Object.assign({},AUTO_DEF);
 try{var _a=JSON.parse(localStorage.getItem(AUTO_KEY)||'null');if(_a)AUTO=Object.assign({},AUTO_DEF,_a)}catch(err){}
 function saveAuto(){try{localStorage.setItem(AUTO_KEY,JSON.stringify(AUTO))}catch(err){}renderEngineBadge()}
@@ -709,7 +711,10 @@ var QNO_RES=[
  /^\s*第\s*(\d{1,3})\s*题/,
  /^\s*(\d{1,3})\s*[、.]\s*【?答案/,
  /* 讲义前缀题号：拓展96 / 拓展 96 / 例5 / 练习3 / 真题12 / 母题8（后面跟点号、括号或文字） */
- /^\s*(?:拓展|扩展|例|练习|真题|母题|例题|习题)\s*(\d{1,3})\s*(?:[.．、)）:：]|\s|$)/
+ /^\s*(?:拓展|扩展|例|练习|真题|母题|例题|习题)\s*(\d{1,3})\s*(?:[.．、)）:：]|\s|$)/,
+ /* v187：OCR 常把「拓展96下列关于…」的点号/空格吃掉，变成无分隔；只要前缀词+数字后跟中文也算题号。
+    这样拓展题能独立成题，不会被 detectContinuations 当成上一题的跨页续段。 */
+ /^\s*(?:拓展|扩展|例|练习|真题|母题|例题|习题)\s*(\d{1,3})\s*(?=[\u4e00-\u9fa5【（(《])/
 ];
 function parseQNo(t){
  t=String(t||'').trim();if(!t)return null;
@@ -780,12 +785,18 @@ function visualContentBottom(c,W,H){
  }
  return 0;
 }
-/* 页脚纯数字行：底部 16% 内、居中、短行。扫描件页码常在 88% 左右，旧 92% 阈值会漏掉。 */
+/* 页脚纯数字行：底部 16% 内、短行。扫描件页码常在 88% 左右，旧 92% 阈值会漏掉。
+   v187：页码不只在中间——这套讲义（超大杯题本）页码在【左下角】，旧的"居中"判定漏掉，
+   导致最后一框底边拖到页码、把页码框进去。现在接受居中 / 左下角 / 右下角三种位置。 */
 function isFooterRow(r,W,H){
  if(!r)return false;
  var t=String(r.text||'').trim();
  var y0=r.y0!=null?r.y0:r.y,y1=r.y1!=null?r.y1:y0+(r.h||0);
- return y0>H*0.84&&/^\d{1,3}$/.test(t)&&r.x0>W*0.25&&r.x1<W*0.75&&(y1-y0)<H*0.06;
+ if(!(y0>H*0.84&&/^\d{1,3}$/.test(t)&&(y1-y0)<H*0.06))return false;
+ var center=r.x0>W*0.25&&r.x1<W*0.75;          /* 居中页码 */
+ var left=r.x0<W*0.30&&r.x1<W*0.45;            /* 左下角页码（超大杯题本） */
+ var right=r.x0>W*0.55&&r.x1>W*0.70;           /* 右下角页码 */
+ return center||left||right;
 }
 /* ---- 3. 由题号行切框：归一化 0-1 ---- */
 function labelsToBoxes(labels,pageInfo,opts){
@@ -1242,6 +1253,26 @@ function recognizeDoc(w){
  });
 }
 var AUTO_PROMPT='你是试卷裁题助手，识别这一页所有题目的矩形框。题号形如：7.（21 四川）、(1)、第1题、1.【答案】C。一道题的框从题号顶部到下一题号之前，含题干/图形/选项/解析。排除页眉、页脚页码、注意事项、水印。页面顶部无题号但明显是上一题解析延续的，输出 no 为 "prev"。只输出 JSON 数组，不要解释：\n[{"no":7,"x":92,"y":143,"w":624,"h":205}]\nno 为题号数字（续段用 "prev"），x/y/w/h 是 0~1000 整数表示相对图片宽高的归一化坐标，按页面从上到下排列。';
+/* v187 核心：答案 PDF 是「题本 + 手写答案/标注」，题号、页码、坐标与题本完全一致。
+   实测题本 p218 与答案 p2 的题号 y 坐标分毫不差（83→0.434、85→0.726），
+   而手写答案会让 OCR 把题号认成乱号（83→35）。所以同版模式【不 OCR 答案页】，
+   直接把题本框的坐标原样搬到答案 PDF 的对应页裁图，配对天然按题号成立。
+   页对应：题目选中范围 [qFrom..qTo] 与答案范围 [aFrom..aTo] 按顺序一一对应
+   （用户题目 217–230 共14页、答案整份14页 → 217↔1、218↔2 … 230↔14）。 */
+function qPageToAPageMap(){
+ var qr=pageRange(S.qDoc,'q'),ar=pageRange(S.aDoc,'a'),map={},i=0;
+ for(var p=qr.from;p<=qr.to;p++){var ap=ar.from+i;if(ap<=ar.to)map[p]=ap;i++}
+ return map;
+}
+function buildSameLayoutAnswers(qbs){
+ if(!S.aDoc)return [];
+ var map=qPageToAPageMap(),out=[];
+ (qbs||[]).forEach(function(b){
+  var ap=map[b.page];if(!ap)return;   // 补读的相邻页无答案对应，跳过（续框可手动补）
+  out.push({no:b.no,page:ap,x:b.x,y:b.y,w:b.w,h:b.h,raw:'',cont:!!b.cont,same:true});
+ });
+ return out;
+}
 /* 识别页码范围：题目和答案 PDF 页码通常不一致（如题目第5页=答案第1页），
    所以各自独立。题目用 pageFrom/pageTo，答案用 aFrom/aTo；答案为空=整份，
    保证按题号配对时不会漏答案。 */
@@ -1579,8 +1610,17 @@ function autoCropAll(){
  recognizeDoc('q').then(function(qbs){
   if(AUTO_CANCEL)throw new Error('已取消');
   if(!qbs.length){autoStatus('没识别到题号',null,'这份 PDF 可能没有文字层、或题号是图片。建议点「换引擎」选本地 RapidOCR / 云端 API，或用「AI 提示词」让别的 AI 出框',{err:true,done:true,actions:'<button data-as-cancel>关闭</button><button onclick="closeSubSheet();openAISettings()">换引擎</button>'});return null}
-  if(S.aDoc){S._prog={};S._autoStage='识别答案';autoStatus('识别答案',60,'题目已识别 '+qbs.length+' 道，正在识别答案 PDF（'+S.aDoc.numPages+' 页）并按题号配对…')}
-  var answerJob=S.aDoc?recognizeDoc('a'):Promise.resolve([]);
+  var sameMode=!!(AUTO.answerSame&&S.aDoc);
+  var abs;
+  if(sameMode){
+   /* 同版：题本框坐标原样搬到答案 PDF 对应页，不 OCR 答案（手写答案会污染题号识别） */
+   abs=buildSameLayoutAnswers(qbs);
+   S._prog={};S._autoStage='同版裁答案';
+   autoStatus('同版裁答案',60,'答案与题本同版：已按题目框坐标对应到答案 PDF '+abs.length+' 处，无需识别手写答案…');
+  }else{
+   if(S.aDoc){S._prog={};S._autoStage='识别答案';autoStatus('识别答案',60,'题目已识别 '+qbs.length+' 道，正在识别答案 PDF（'+S.aDoc.numPages+' 页）并按题号配对…')}
+  }
+  var answerJob=sameMode?Promise.resolve(abs):(S.aDoc?recognizeDoc('a'):Promise.resolve([]));
   return answerJob.then(function(abs){return {q:qbs,a:abs}});
  }).then(function(res){
   if(!res)return;
@@ -1619,10 +1659,11 @@ function openAutoCropSheet(){
  var rng=pageRange(S.qDoc),pgTxt=(rng.from===1&&rng.to===qn)?('整份 '+qn+' 页'):('第 '+rng.from+'–'+rng.to+' 页（共 '+(rng.to-rng.from+1)+' 页）');
  var arng=an?pageRange(S.aDoc,'a'):null;
  var aTxt=arng?((arng.from===1&&arng.to===an)?('整份 '+an+' 页'):('第 '+arng.from+'–'+arng.to+' 页')):'未上传';
+ var sameTip=AUTO.answerSame&&S.aDoc?'<br><span style="color:#8A541F">✓ 同版模式已开：答案按题本框坐标直接裁，不识别手写答案</span>':'';
  var est=(AUTO.engine==='local'||AUTO.engine==='auto')?('扫描件走本地 RapidOCR，每页约 3–5 秒；若 PDF 有文字层则自动走文字层（瞬时）'):(AUTO.engine==='tesseract'?('备用 OCR 每页约 1–3 分钟，'+pgTxt+' 较慢'):'');
  var engName=AUTO.engine==='auto'?'自动分流（有文字层→文字层，扫描件→本地 RapidOCR）':(AUTO.engine==='text'?'文字层（零依赖、最快）':AUTO.engine==='local'?'本地 RapidOCR（需先启动本地服务）':AUTO.engine==='tesseract'?'备用 OCR（tesseract.js，慢）':'云端视觉 API（需 Key）');
  var h='<h2>🪄 自动裁题</h2><div class="note blue" style="margin-bottom:10px">扫描 PDF、按题号切框、答案按题号配对。识别后每道题的框都能拖动/缩放/删除，错因给候选（参考手机导出的历史错因），最后你人工筛一遍。</div>'
-  +'<div class="as-stat">题目 PDF：<b>'+qn+'</b> 页'+(an?' · 答案 PDF：<b>'+an+'</b> 页':' · 未上传答案 PDF')+'<br>识别引擎：<b>'+engName+'</b><br>本次识别：题目 <b>'+pgTxt+'</b> · 答案 <b>'+aTxt+'</b>'+(AUTO.noFilter?'<br>只录题号：<b>'+esc(AUTO.noFilter)+'</b>（其余识别到也不建条目）':'')+(est?'<br><span class="muted">'+est+'</span>':'')+'<br>历史错因样本：<b>'+S.reasonHints.length+'</b> 条'+(S.reasonHints.length?'（识别后自动给候选）':'（先在手机「导出套卷+知识点给电脑」导入，才给错因候选）')+'</div>'
+  +'<div class="as-stat">题目 PDF：<b>'+qn+'</b> 页'+(an?' · 答案 PDF：<b>'+an+'</b> 页':' · 未上传答案 PDF')+'<br>识别引擎：<b>'+engName+'</b><br>本次识别：题目 <b>'+pgTxt+'</b> · 答案 <b>'+aTxt+'</b>'+(AUTO.noFilter?'<br>只录题号：<b>'+esc(AUTO.noFilter)+'</b>（其余识别到也不建条目）':'')+sameTip+(est?'<br><span class="muted">'+est+'</span>':'')+'<br>历史错因样本：<b>'+S.reasonHints.length+'</b> 条'+(S.reasonHints.length?'（识别后自动给候选）':'（先在手机「导出套卷+知识点给电脑」导入，才给错因候选）')+'</div>'
   +'<div class="as-sec"><b>引擎建议</b><div id="engineAdvice" class="tiny muted" style="line-height:1.7">正在探测两份 PDF 有没有文字层…</div></div>'
   +'<div class="as-row" style="margin-top:12px"><button class="primary" onclick="closeSubSheet();autoCropAll()">开始识别</button><button onclick="openAISettings()">⚙ 换引擎</button><button onclick="closeSubSheet()">取消</button></div>';
  var s=openSubSheet(h);s.className+=' autosheet';
@@ -1646,6 +1687,8 @@ function openAISettings(){
   +'<div class="grid2"><div class="field"><label>题目从第几页</label><input id="ai-from" type="number" min="1" value="'+esc(AUTO.pageFrom||'')+'" placeholder="如 5"></div><div class="field"><label>题目到第几页</label><input id="ai-to" type="number" min="1" value="'+esc(AUTO.pageTo||'')+'" placeholder="如 10"></div></div>'
   +'<div class="tiny muted" style="margin:8px 0 6px;line-height:1.6"><b>答案 PDF 页码范围</b>（答案页码通常和题目不同，如题目第5页=答案第1页；留空=扫描整份答案，保证按题号都能配对上）</div>'
   +'<div class="grid2"><div class="field"><label>答案从第几页</label><input id="ai-afrom" type="number" min="1" value="'+esc(AUTO.aFrom||'')+'" placeholder="留空=整份"></div><div class="field"><label>答案到第几页</label><input id="ai-ato" type="number" min="1" value="'+esc(AUTO.aTo||'')+'" placeholder="留空=整份"></div></div>'
+  +'<label class="as-lbl" style="margin-top:10px"><input type="checkbox" id="ai-answersame" '+(AUTO.answerSame?'checked':'')+'> 答案与题本同版（推荐用于「题本+手写答案」PDF）</label>'
+  +'<div class="tiny muted" style="margin:2px 0 8px 22px;line-height:1.6">若答案 PDF 是把题本原样打印、只在旁边手写答案/标黄（题号、页码、坐标都与题本一致），勾选此项：<b>不再识别手写答案</b>，直接按题本框的坐标到答案 PDF 对应页裁图，成功率远高于 OCR。要求答案页与题目页按顺序一一对应（题目第 N 页 ↔ 答案范围第 N 页），答案范围填错会导致裁偏。</div>'
   +'<div class="field" style="margin-top:10px"><label>只录这些题号（可选）</label><input id="ai-nofilter" value="'+esc(AUTO.noFilter||'')+'" placeholder="如 4,5,7-9；答对的题不填就不录"><div class="tiny muted" style="margin-top:4px;line-height:1.6">页码范围内识别到的题，只有这里列的才生成错题条目；留空=全部都录。支持逗号和区间（4-9、4,7-9）。识别仍照常跑，只是跳过答对的题不建条目。</div></div></div>'
   +'<div class="as-sec"><b>本地 RapidOCR 服务</b>'
   +'<div class="field"><label>服务地址</label><input id="ai-localurl" value="'+esc(AUTO.localUrl||AUTO_DEF.localUrl)+'" placeholder="http://127.0.0.1:8099"></div>'
@@ -1702,8 +1745,9 @@ function openAISettings(){
   AUTO.apiModel=s.querySelector('#ai-model').value.trim()||AUTO_DEF.apiModel;
   AUTO.pageFrom=s.querySelector('#ai-from').value.trim();
   AUTO.pageTo=s.querySelector('#ai-to').value.trim();
-  var af=s.querySelector('#ai-afrom'),at=s.querySelector('#ai-ato'),nf=s.querySelector('#ai-nofilter');
+  var af=s.querySelector('#ai-afrom'),at=s.querySelector('#ai-ato'),nf=s.querySelector('#ai-nofilter'),as=s.querySelector('#ai-answersame');
   AUTO.aFrom=af?af.value.trim():'';AUTO.aTo=at?at.value.trim():'';AUTO.noFilter=nf?nf.value.trim():'';
+  AUTO.answerSame=as?!!as.checked:false;
   saveAuto();pdfToast('设置已保存（只存本机）');closeSubSheet();openAutoCropSheet();
  };
 }
@@ -2213,16 +2257,26 @@ function renderStemUI(){
    var ni=stemItemCount(g.id),active=S.activeStem===g.id;
    return '<div style="border:1px solid '+(active?'#A8682C':'#E4D6BD')+';border-radius:10px;padding:7px 8px;margin-bottom:7px;background:'+(active?'#FFF9EE':'#fff')+'">'
     +'<div class="row" style="justify-content:space-between;gap:6px"><label style="cursor:pointer;font-size:12px" onclick="setActiveStem(\''+g.id+'\')"><b style="color:#8A541F">组 '+(gi+1)+'</b>'+(active?' <span style="color:#8A541F">· 当前</span>':'')+' <span class="muted">'+g.boxIds.length+' 块题干 / '+ni+' 道小题</span></label>'
-    +'<span class="row" style="gap:4px"><button class="sm" onclick="setActiveStem(\''+g.id+'\')">设为当前</button><button class="sm danger" onclick="clearStem(\''+g.id+'\')">删除</button></span></div>'
+    +'<span class="row" style="gap:4px"><button class="sm" onclick="setActiveStem(\''+g.id+'\')">设为当前</button><button class="sm" onclick="addStemContinue(\''+g.id+'\')" title="设为当前组并开启框题干，翻到材料延续的下一页再拖一个框，即作为本组续框">＋ 加续框</button><button class="sm danger" onclick="clearStem(\''+g.id+'\')">删除</button></span></div>'
     +(g.img?'<img class="bigthumb" src="'+g.img+'" alt="共用题干" style="margin-top:5px">':'<div class="small muted">拼接中…</div>')
     +'<input data-stemlabel="'+g.id+'" value="'+esc(g.label||'')+'" placeholder="组名，如 资料分析·第70篇 / 一拖五·Passage1" style="width:100%;margin-top:5px;padding:4px 7px;border:1px solid #E8D8BC;border-radius:7px;font-size:12px">'
     +'</div>';
   }).join('')
-  +'<div class="tiny muted">点「框共用题干」后拖的框归入「当前组」；每道小题在其条目里选所属题干组。一拖五 = 1 组材料 + 5 道小题。</div></div>';
+  +'<div class="tiny muted" style="line-height:1.7">'
+  +'<b>怎么用：</b>①点「框共用题干」→ 拖的框归入「当前组」（棕色）；②材料跨页：点某组的「＋ 加续框」→ 翻到下一页 → 再拖一个框，自动并到该组，拼成一张长题干；③更多篇目：点「＋ 新建题干组」，再逐组框材料；④每道小题在其条目「共用题干组」下拉里选归属。一拖五 = 1 组材料（可多块）+ 5 道小题。'
+  +'<br><span style="color:#A33">题干没标上/标漏？</span> 用「＋ 加续框」手动补框即可，不依赖自动识别。'
+  +'</div></div>';
  Array.prototype.forEach.call(host.querySelectorAll('[data-stemlabel]'),function(inp){inp.onchange=function(){renameStem(inp.getAttribute('data-stemlabel'),inp.value)}});
 }
 function newStemGroupUI(){newStemGroup('');toggleStemModeIfOff();renderStemUI()}
 function toggleStemModeIfOff(){if(!S.stemMode)toggleStemMode()}
+/* 给指定组加续框：设为当前组 + 开启题干模式，用户翻到材料延续页再拖一个框即归入该组 */
+function addStemContinue(gid){
+ setActiveStem(gid);
+ if(!S.stemMode)toggleStemMode();
+ var g=stemGroups().find(function(x){return x.id===gid});
+ pdfToast('已切到「'+(g&&g.label||'当前组')+'」并开启框题干：翻到材料延续的下一页，拖一个框即为续框（自动并入本组）');
+}
 function syncLayerHeight(w){
  var img=$(w+'img'),layer=$(w+'layer');if(!img||!layer)return;
  var inStage=layer.parentNode&&layer.parentNode.classList&&layer.parentNode.classList.contains('stage');
