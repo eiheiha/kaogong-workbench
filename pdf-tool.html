@@ -719,6 +719,12 @@ var QNO_RES=[
 function parseQNo(t){
  t=String(t||'').trim();if(!t)return null;
  if(/^第?\s*\d{1,3}\s*页/.test(t))return null;
+ /* 「27版」「27图推700题」这类年份版本前缀不是题号 */
+ if(/^\d{1,2}\s*(版|图推|国考|省考|事业|讲义|题库|全家桶)/.test(t))return null;
+ /* v187b：讲义/资料页里的表格数值「69.9」「440.6」「434.8」会被 QNO_RES 第1条
+    当成题号「69.」「440.」（小数点误当题号分隔符），整页数据被框成一道假题。
+    行首「数字.数字」是小数/数值，不是题号，直接拒绝。合法题号点号后是中文/括号/年份（如 9.（2024…））。 */
+ if(/^\d{1,3}\s*[.．]\s*\d/.test(t))return null;
  for(var i=0;i<QNO_RES.length;i++){var m=t.match(QNO_RES[i]);if(m)return parseInt(m[1],10)}
  return null;
 }
@@ -728,7 +734,10 @@ function parseQNoLoose(t){
  var n=parseQNo(t);if(n!=null)return n;
  t=String(t||'').trim();if(!t)return null;
  if(/^第?\s*\d{1,3}\s*页/.test(t))return null;
+ if(/^\d{1,2}\s*(版|图推|国考|省考|事业|讲义|题库|全家桶)/.test(t))return null;
  if(/^\d+\s*(分钟|题[,，]?参考|周年|年公务员|道题)/.test(t))return null;
+ /* v187b：同 parseQNo——行首「数字.数字」是表格小数（69.9/434.8），不是题号 */
+ if(/^\d{1,3}\s*[.．]\s*\d/.test(t))return null;
  /* 点号丢失后紧跟的可能是书名号《、引号"、括号、中文等，全部纳入；仍排除纯数字页码 */
  var m=t.match(/^\s*(\d{1,3})\s*(?=[\u4e00-\u9fa5【（(《〈"“'‘\[（(])/);
  if(m){n=parseInt(m[1],10);if(n>=1&&n<=150)return n}
@@ -765,7 +774,19 @@ function regroupWords(words){
 }
 function isNoiseLine(t){
  t=String(t||'').trim();
- return !t||/^(超格学员专用|参考答案|答案与解析|答案详解|目\s*录|注意事项)/.test(t)||/^\d{1,3}\s*\/\s*\d{1,3}$/.test(t);
+ if(!t)return true;
+ /* 讲义/资料页眉常带年份版本前缀（如「27版刘义恒图推700题」「27图推700题图推（三）复盘」），
+    OCR 会把行首「27」当题号，污染整页题号连续性，必须整行跳过。 */
+ if(/^\d{1,2}\s*(版|图推|国考|省考|事业|讲义|题库|全家桶)/.test(t))return true;
+ if(/图推\s*\d+\s*题.*复盘/.test(t))return true;
+ /* 复盘笔记页尾的「第7题-横线+竖线-A」「第19题-…-D」是速查标签（第N题后带破折号），
+    不是正文题目；整页复盘总结页全是这种行，若当题号会把 1~20 序列彻底打乱。 */
+ if(/^第\s*\d{1,3}\s*题\s*[-—－]/.test(t))return true;
+ /* 页尾小结行「1.细节挖坑…」「2.注意内部的填充细节…」不是题目 */
+ if(/^\d{1,3}\s*[.．、]\s*(细节|注意|小结|坑|易错|提醒|补充|总结)/.test(t))return true;
+ /* 答案速览行「答案速览：1~5：DACAB 6~10：CABDD」行首 1/6 会被误认成题号 */
+ if(/答案速览/.test(t))return true;
+ return /^(超格学员专用|参考答案|答案与解析|答案详解|目\s*录|注意事项)/.test(t)||/^\d{1,3}\s*\/\s*\d{1,3}$/.test(t);
 }
 /* 视觉内容底：OCR 只认文字，图形选项/图片不进文字行。按渲染画布找最后一条“有宽度”的非空行，避开页脚小页码。 */
 function visualContentBottom(c,W,H){
@@ -851,6 +872,10 @@ function pageLabels(pageInfo,opts){
    if(ln!=null&&(ln===lastNo+1||(lastNo<0&&ln>=1&&ln<=150)))no=ln;
   }
   if(no!=null){
+   /* 「1」不再无条件接受：图形题里 (1)/(2)/「1个面×」等选项标注常被认成题号 1，
+      若本页已认到其它题号(lastNo>=0)，孤立的 1 一律视为噪声跳过。
+      只有本页尚未认到任何题号(lastNo<0)时，1 才是合法起始题。 */
+   if(no===1&&lastNo>=0)return;
    if(no===lastNo+1||no===1||lastNo<0){labs.push({no:no,row:r,raw:t.slice(0,50)});lastNo=no}
    else if(no>lastNo&&no-lastNo<=3){labs.push({no:no,row:r,raw:t.slice(0,50)});lastNo=no}
   }
@@ -2259,17 +2284,28 @@ function renderStemUI(){
     +'<div class="row" style="justify-content:space-between;gap:6px"><label style="cursor:pointer;font-size:12px" onclick="setActiveStem(\''+g.id+'\')"><b style="color:#8A541F">组 '+(gi+1)+'</b>'+(active?' <span style="color:#8A541F">· 当前</span>':'')+' <span class="muted">'+g.boxIds.length+' 块题干 / '+ni+' 道小题</span></label>'
     +'<span class="row" style="gap:4px"><button class="sm" onclick="setActiveStem(\''+g.id+'\')">设为当前</button><button class="sm" onclick="addStemContinue(\''+g.id+'\')" title="设为当前组并开启框题干，翻到材料延续的下一页再拖一个框，即作为本组续框">＋ 加续框</button><button class="sm danger" onclick="clearStem(\''+g.id+'\')">删除</button></span></div>'
     +(g.img?'<img class="bigthumb" src="'+g.img+'" alt="共用题干" style="margin-top:5px">':'<div class="small muted">拼接中…</div>')
+    +(g.boxIds.length?'<div class="row" style="gap:4px;flex-wrap:wrap;margin-top:5px"><span class="muted" style="font-size:11px">本组 '+g.boxIds.length+' 块 · 去掉某块：</span>'+g.boxIds.map(function(bid,bi){return '<button class="sm" style="padding:1px 6px;font-size:11px" title="只去掉这一块题干，其余块和小题不受影响；去掉最后一块会删除本组" onclick="removeStemBox(\''+g.id+'\',\''+bid+'\')">第 '+(bi+1)+' 块 ×</button>'}).join('')+'</div>':'')
     +'<input data-stemlabel="'+g.id+'" value="'+esc(g.label||'')+'" placeholder="组名，如 资料分析·第70篇 / 一拖五·Passage1" style="width:100%;margin-top:5px;padding:4px 7px;border:1px solid #E8D8BC;border-radius:7px;font-size:12px">'
     +'</div>';
   }).join('')
   +'<div class="tiny muted" style="line-height:1.7">'
   +'<b>怎么用：</b>①点「框共用题干」→ 拖的框归入「当前组」（棕色）；②材料跨页：点某组的「＋ 加续框」→ 翻到下一页 → 再拖一个框，自动并到该组，拼成一张长题干；③更多篇目：点「＋ 新建题干组」，再逐组框材料；④每道小题在其条目「共用题干组」下拉里选归属。一拖五 = 1 组材料（可多块）+ 5 道小题。'
-  +'<br><span style="color:#A33">题干没标上/标漏？</span> 用「＋ 加续框」手动补框即可，不依赖自动识别。'
+  +'<br><span style="color:#A33">题干没标上/标漏？</span> 用「＋ 加续框」手动补框即可，不依赖自动识别；<b>框多了/框错地方？</b>点该组的「第 N 块 ×」单独去掉，其它块和小题不动。整组不要就点「删除」。'
   +'</div></div>';
  Array.prototype.forEach.call(host.querySelectorAll('[data-stemlabel]'),function(inp){inp.onchange=function(){renameStem(inp.getAttribute('data-stemlabel'),inp.value)}});
 }
 function newStemGroupUI(){newStemGroup('');toggleStemModeIfOff();renderStemUI()}
 function toggleStemModeIfOff(){if(!S.stemMode)toggleStemMode()}
+/* 单独去掉某组的一块题干：删框+删裁剪+从组剔除；最后一块则删整组；小题归属不受影响 */
+function removeStemBox(gid,bid){
+ var g=stemGroups().find(function(x){return x.id===gid});if(!g||g.boxIds.indexOf(bid)<0)return;
+ Object.keys(S.qBoxes).forEach(function(pg){S.qBoxes[pg]=(S.qBoxes[pg]||[]).filter(function(b){return b.id!==bid})});
+ delete S.qCrops[bid];
+ g.boxIds=g.boxIds.filter(function(id){return id!==bid});
+ if(!g.boxIds.length){stemGroups().splice(stemGroups().indexOf(g),1);if(S.activeStem===gid)S.activeStem=stemGroups().length?stemGroups()[0].id:''}
+ var jobs=[rebuildImages('q')];if(g.boxIds.length)jobs.push(rebuildStemImg(gid));
+ Promise.all(jobs).then(function(){setupBoxes('q');updateCount('q');renderStemUI();scheduleRender()});
+}
 /* 给指定组加续框：设为当前组 + 开启题干模式，用户翻到材料延续页再拖一个框即归入该组 */
 function addStemContinue(gid){
  setActiveStem(gid);
