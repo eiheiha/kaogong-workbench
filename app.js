@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v190';
+var APP_VER='v191';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -1558,10 +1558,53 @@ function dueMistakes(){var t=today(),out=[];ST.mistakes.forEach(function(m){var 
    逾期越久/错得越多/上次没过关 → 越优先；「到期」只作旧内容内部的加权，不再是今天推不推的开关，也不再滚「顺延雪球」。
    新内容=还没背过(reps=0 且无 rounds)，旧内容=背过；时段总量按 1:2 分给新/旧，不满一份的给新(ceil)。 */
 function isNewItem(o){return !(o&&(((o.srs&&o.srs.reps)||0)>0||((o.rounds||[]).length>0)))}
+/* ===== v191 复习排期防「复习高利贷」=====
+   旧问题：due 过期项永远留在待背池，逾期权重 over*2 无封顶 → 断更几天后再打开，
+   越老的题分数越高、永远霸占前排，待背池数字只增不减，心理上像还不清的债。
+   新机制（可用设置关）：
+   ① 逾期分封顶 OVER_CAP 天：断更 30 天和 7 天同分，老题不再无限加权。
+   ② 每日软上限 SRS_DAY_CAP：到期项按「压缩顺延」摊到未来几天 —— 超过软上限的部分，
+      每天最多顺延 DAY_CAP 项，避免一次全压到今天（也不改 srs 记录，只调展示用的 due）。
+   ③ 若开了「断更自动重排」，超过 GRACE 天没打开后，把过期 due 一次性摊到未来，
+      断更回来看到的不是一堆红字，而是按上限排好的队列。 */
+var SRS_OVER_CAP=7,SRS_DAY_CAP=5,SRS_GRACE_DAYS=3;
+function srsAntiEnabled(){return (ST.settings||{}).srsAnti!==false}
+function overdueDays(o,t){var d=(o.srs&&o.srs.due)||o.due||t;return d<t?Math.max(0,dayDiff(d,t)):0}
 function reciteScore(o,type,d,t){
- var late=d<=t,over=Math.max(0,dayDiff(d,t)),lap=(o.srs&&o.srs.lapses)||0,rep=(o.srs&&o.srs.reps)||0;
+ var late=d<=t,over=Math.min(Math.max(0,dayDiff(d,t)),SRS_OVER_CAP),lap=(o.srs&&o.srs.lapses)||0,rep=(o.srs&&o.srs.reps)||0;
  var extra=type==='note'?((o.links||[]).length?1:0):((o.reasons&&o.reasons.length>1)?3:0);
  return (late?100+over*2:0)+lap*8+(rep===0?6:0)+extra+ratingBoost(o);
+}
+/* v191：断更回来时把「过期due」一次性摊到未来，避免一堆红字 + 数字越滚越大。
+   只在距上次打开 ≥ GRACE 天时触发一次（记 lastOpen，避免同一天重复）。
+   做法：按逾期分排序，前 DAY_CAP 项留今天，其余每天 DAY_CAP 项顺延到未来，
+   并把顺延后的 due 写回 srs（interval/reps/lapses/rounds 全部不动，不丢复习历史）。 */
+function maybeRebaseOverdue(){
+ if(!srsAntiEnabled())return 0;
+ var t=today(),last=ST.srsLastOpen||'';
+ if(last&&dayDiff(last,t)<SRS_GRACE_DAYS)return 0;
+ var moved=0;
+ [['mistake',ST.mistakes||[]],['note',ST.notes||[]]].forEach(function(pair){
+  var kind=pair[0],list=pair[1].filter(function(o){return overdueDays(o,t)>0});
+  if(list.length<=SRS_DAY_CAP)return;
+  list.sort(function(a,b){return reciteScore(b,kind,(b.srs&&b.srs.due)||b.due||t,t)-reciteScore(a,kind,(a.srs&&a.srs.due)||a.due||t,t)});
+  list.forEach(function(o,i){
+   var day=Math.floor(i/SRS_DAY_CAP);
+   o.srs=o.srs||{};o.srs.due=addDays(t,day);o.due=o.srs.due;
+   if(day){o.srs.rebased=o.srs.rebased||0;o.srs.rebased++;moved++;}
+  });
+ });
+ ST.srsLastOpen=t;
+ if(moved)save();
+ return moved;
+}
+/* v191：今天真正到期的项数（due<=today），用于「今天到期 X 道」的温和提示，
+   替代过去只显示「待背池还有 N 道」造成的还债感。 */
+function dueTodayCount(kind){
+ var t=today(),n=0;
+ var list=kind==='note'?(ST.notes||[]):(ST.mistakes||[]);
+ list.forEach(function(o){var d=(o.srs&&o.srs.due)||o.due||t;if(d<=t)n++});
+ return n;
 }
 /* 统一待背池：全部未背完的项（不再只拿到期的），排除今天已完成/今天跳过，带新旧标记与优先级分数 */
 function recitePool(kind){
@@ -2211,7 +2254,7 @@ function reciteLinkGroupHTML(kind,hubAt,cnt,doneCnt,t2,rest,list){
  else{
   var items=list||[],nc=items.filter(function(x){return x.isNew}).length,oc=items.length-nc;
   body='<div class="tiny muted" style="padding:2px 0 6px;">今天背 <b>'+cnt+'</b> '+(isFlash?'道':'条')+'（新 '+nc+' · 旧 '+oc+'，约 1:2）· 已完成 <b>'+doneCnt+'</b>。<br>推送时段 '+at+'，逐条在上方「今日安排」。</div>';
-  if(rest)body+='<div class="tiny muted" style="padding:0 0 6px;">待背池还有 '+rest+' '+(isFlash?'道':'条')+'，按你的时段节奏明天接着来</div>';
+  if(rest)body+='<div class="tiny muted" style="padding:0 0 6px;">其余 '+rest+' '+(isFlash?'道':'条')+'已按每天上限摊到后面几天，不会全堆到今天，照自己的节奏来就行</div>';
   body+='<button class="btn wide" data-act="go-recite-kind" data-kind="'+(isFlash?'mistake':'note')+'">去背诵 →</button>';
  }
  return taskGroup('link-'+kind,title,icon,color,at+' · '+cnt+(isFlash?'道':'条')+' · '+doneCnt+'✓',body,true);
@@ -4864,6 +4907,8 @@ function renderMe(){
  h+='<div class="grid3" style="margin-bottom:10px"><div class="metric"><div class="l">套卷</div><div class="v">'+ST.papers.length+'</div></div><div class="metric"><div class="l">错题</div><div class="v">'+ST.mistakes.length+'</div></div><div class="metric"><div class="l">周期任务</div><div class="v">'+ST.habits.length+'</div></div></div>';
  h+='<div class="card"><div class="head"><h2>今日上限</h2><span class="small muted">每天最多复盘几道闪卡</span></div><div class="row"><input id="set-limit" type="number" value="'+esc(ST.settings.dailyLimit||5)+'" style="flex:1"><button class="btn primary" data-act="save-limit">保存</button></div></div>';
  h+='<div class="card"><div class="head"><h2>每日知识点上限</h2><span class="small muted">和错题的 5 道分开</span></div><div class="row"><input id="set-note-limit" type="number" value="'+esc(ST.settings.noteLimit||3)+'" style="flex:1"><button class="btn primary" data-act="save-note-limit">保存</button></div></div>';
+ var anti=srsAntiEnabled();
+ h+='<div class="card"><div class="head"><h2>复习防堆积</h2><button class="btn sm '+(anti?'primary':'')+'" data-act="toggle-srs-anti">'+(anti?'已开启':'已关闭')+'</button></div><div class="tiny muted">到期越久的题不再越排越前、永远还不清；超过每天上限的会摊到后面几天。断更 3 天以上再打开，过期的复习自动平摊，不会看到一大堆积压。不想自动调整可关掉，保持原样。当前：今天到期 '+dueTodayCount('mistake')+' 道错题 · '+dueTodayCount('note')+' 条知识点。</div></div>';
  h+='<div class="card"><div class="head"><h2>背诵耗时</h2><button class="btn sm" data-act="timing-sheet">看统计</button></div><div class="tiny muted">错题 / 知识点的典型耗时，自动剔除异常值。排课时按这个速度估算能背多少。</div></div>';
  h+='<div class="card"><div class="head"><h2>目标分数</h2><span class="small muted">成绩趋势参考线</span></div><div class="row"><input id="set-target" type="number" step="0.1" value="'+esc(ST.settings.target)+'" style="flex:1"><button class="btn primary" data-act="save-target">保存</button></div></div>';
  h+='<div class="card"><div class="head" style="margin-bottom:6px"><h2>70 / 75 / 80 分档标准</h2><button class="btn sm" data-act="tier-sheet">编辑</button></div><div class="tiny muted">记卷时选档自动预填计划正确数、用时和正确率。政治+常识合计 15 分钟。</div>'+['70','75','80'].map(function(k){var t=ST.tiers[k]||{};return '<div class="row"><span class="pill gray">'+k+' 档</span><span class="grow tiny muted">'+XC.map(function(m){return m.name.slice(0,2)+' '+(t[m.key]?t[m.key].c:'—')+'/'+m.total}).join('　')+'</span></div>'}).join('')+'</div>';
@@ -8655,6 +8700,7 @@ else if(a==='new-mistake'){UI.newImg='';UI.newAimg='';UI.newStem='';UI.rmImg=fal
  else if(a==='copy-prompt'){var pv=el.getAttribute('data-v'),ta=document.getElementById(pv==='affairs'?'pt-affairs':'pt-words');copyPrompt(pv,ta?ta.value:promptText(pv))}
  else if(a==='save-limit'){var lm=num(document.getElementById('set-limit').value);if(lm&&lm>0){ST.settings.dailyLimit=Math.round(lm);save();toast('上限已保存');renderMe()}}
  else if(a==='save-note-limit'){var nl=num(document.getElementById('set-note-limit').value);if(nl&&nl>0){ST.settings.noteLimit=Math.round(nl);save();toast('知识点上限已保存');renderMe()}}
+ else if(a==='toggle-srs-anti'){ST.settings=ST.settings||{};ST.settings.srsAnti=!srsAntiEnabled();save();toast(ST.settings.srsAnti?'复习防堆积已开启':'已关闭，复习恢复原样');renderMe()}
  else if(a==='save-backup-remind'){var br=num(document.getElementById('set-backup-remind').value);if(br!=null&&br>=0){ST.settings.backupRemindDays=Math.min(90,Math.round(br));save();toast(br>0?'备份提醒已设为每 '+ST.settings.backupRemindDays+' 天':'备份提醒已关闭');renderMe()}}
  else if(a==='backup-remind-off'){ST.settings.backupRemindDays=0;save();renderWork();toast('已关闭备份提醒，需开可到「我的 → 数据管理」设置')}
  else if(a==='tier-sheet'){tierSheet()}
@@ -8701,7 +8747,8 @@ window.addEventListener('scroll',function(){
  if(UI.tab!=='work'||WNAV_TICK)return;
  WNAV_TICK=true;requestAnimationFrame(function(){WNAV_TICK=false;workNavHighlight()});
 },{passive:true});
-load();applyVariantTotals();rolloverTasks();renderNav();render();initImgViewer();
+load();applyVariantTotals();rolloverTasks();UI.rebased=maybeRebaseOverdue();renderNav();render();initImgViewer();
+if(UI.rebased>0)setTimeout(function(){toast('断更的 '+UI.rebased+' 项复习已摊到后面几天，慢慢来 ✅')},500);
 if(window.innerWidth>820&&ST.sbCollapsed)document.body.classList.add('sb-collapsed');
 renderSidebar();
 if('serviceWorker' in navigator&&location.protocol!=='file:')window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js').catch(function(){})});
