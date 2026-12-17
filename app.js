@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v191';
+var APP_VER='v192';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -4284,6 +4284,54 @@ function trendCard(list){
  if(line)h+='<div class="tiny muted" style="margin-top:6px">橙色虚线是自定义目标 '+target+' 分；进面线按来源自动切换，改目标分数去「我的」。</div>';
  h+='</div>';return h;
 }
+/* ===== v192 考后复盘单：一套卷 → 结论 + 下一步三件事 + 错因 + 自己的复盘 =====
+   只基于已录入数据生成，不编数字；错因只统计本卷当天及前后 1 天录入的错题（宁缺毋滥）。 */
+function postExamReview(p){
+ if(!p||p.draft)return '';
+ var isX=p.type==='xingce',acts=[];
+ if(isX){
+  var mods=p.modules||{};
+  XC.forEach(function(m){
+   var d=mods[m.key]||{},r=pct(d.correct,d.total),rg=(r!=null&&d.planRate!=null)?r-d.planRate:null,gap=(d.time!=null&&d.planTime!=null)?+(d.time-d.planTime).toFixed(1):null;
+   if(rg!=null&&rg<-.15){var a=(ACTION_POOL[m.key]||[])[0]||'专项 30 题 + 错题归因';if(a.indexOf(m.name+' · ')===0)a=a.slice(m.name.length+3);acts.push({text:'补强 · '+m.name+'：'+fmtPct(r)+'（目标 '+fmtPct(d.planRate)+'）· '+a,mod:m.name,sev:-rg*100})}
+   if(gap!=null&&gap>5)acts.push({text:'节奏 · '+m.name+' 超时 '+gap+' 分，下次限 '+d.planTime+' 分到点停笔',mod:m.name,sev:gap*2});
+  });
+ }else{
+  var sl=[];SL.forEach(function(s){var d=(p.shenlun||{})[s.key]||{},r=pct(d.score,d.full);if(r!=null&&r<.6)sl.push(s.name)});
+  if(sl.length)acts.push({text:'补强 · 申论 '+sl.slice(0,2).join('、')+' 得分偏低：对照参考答案补要点，重写 1 遍',mod:'申论',sev:20});
+  acts.push({text:'节奏 · 申论整卷限时重做 1 次，每道题卡表记录用时',mod:'申论',sev:8});
+ }
+ acts.sort(function(a,b){return b.sev-a.sev});
+ var near=(ST.mistakes||[]).filter(function(m){
+  var d=m.baseDate||'';if(!d&&m.createdAt)d=new Date(m.createdAt).toISOString().slice(0,10);
+  return !!d&&Math.abs(dayDiff(d,p.date))<=1;
+ });
+ var cats={},codes={};
+ near.forEach(function(m){(reasonsOf(m)||[]).forEach(function(r){
+  var c=r.category||'未分类';cats[c]=(cats[c]||0)+1;
+  if(r.reasonCode)codes[r.reasonCode]=(codes[r.reasonCode]||0)+1;
+ })});
+ var ck=Object.keys(cats).sort(function(a,b){return cats[b]-cats[a]}).slice(0,2);
+ var topCode=Object.keys(codes).sort(function(a,b){return codes[b]-codes[a]})[0]||'';
+ UI.reviewActions=acts;
+ var fold=!!UI.reviewFold;
+ var h='<div class="card" style="margin-bottom:10px"><div class="head" style="margin-bottom:6px"><h2>考后复盘单</h2><button class="toggle" data-act="review-fold">'+(fold?'展开 ▾':'收起 ▴')+'</button></div>';
+ if(!fold){
+  var lead=acts.length?acts[0].text.replace(/^(补强|节奏) · /,'').split('：')[0]:'数据还少，补录正确数和用时后会生成复盘';
+  h+='<div class="note teal" style="margin-bottom:10px"><b>先动这一件：</b>'+esc(lead)+(acts.length>1?'　·　另有 '+(acts.length-1)+' 条待办':'')+'</div>';
+  if(!acts.length)h+='<div class="tiny muted" style="margin-bottom:8px">这套卷还没填出明显短板，模块正确数和用时填得越全，这张单越准。</div>';
+  acts.slice(0,3).forEach(function(x,i){
+   h+='<div class="row" style="padding:6px 0;border-top:.5px solid var(--line)"><span class="grow small">'+esc(x.text)+'</span><button class="btn sm primary" data-act="review-add" data-i="'+i+'">加任务</button></div>';
+  });
+  if(ck.length){
+   h+='<div class="tiny muted" style="margin:9px 0 4px">本卷前后 1 天录入的错题 '+near.length+' 道，主要错因：'+ck.map(function(c){return esc(c.replace(/^[一二三四]、/,'').replace(/（.*/,''))+' '+cats[c]+' 题'}).join(' · ')+'</div>';
+   if(topCode)h+='<div class="row" style="gap:6px"><button class="btn sm" data-act="weak-recite" data-code="'+esc(topCode)+'">去背这类</button></div>';
+  }
+  var rv=p.review||{};
+  h+='<div class="field" style="margin-top:10px"><label>我自己的复盘（下次怎么改，写一句就够）</label><textarea id="review-note-text" style="min-height:56px" placeholder="例：资料分析先做再检查，数量最后 10 分钟蒙完">'+esc(rv.text||'')+'</textarea><button class="btn sm primary" data-act="review-note-save" style="margin-top:6px">保存复盘</button>'+(rv.at?'<span class="tiny muted" style="margin-left:8px">上次 '+esc(cnDate(rv.at))+'</span>':'')+'</div>';
+ }
+ h+='</div>';return h;
+}
 function weakTaskCard(){
  if(UI.anaType!=='xingce')return '';
  var acc={},cnt={};
@@ -4464,6 +4512,7 @@ function renderAnalysis(){
  h+=weakTaskCard();
  if(!list.length){document.getElementById('page-analysis').innerHTML=h+'<div class="card"><div class="empty">这个筛选下还没有套卷</div></div>';return}
  h+='<div class="card"><label>选择套卷</label><select id="sel-paper">'+list.map(function(x){return '<option value="'+x.id+'" '+(p&&x.id===p.id?'selected':'')+'>'+esc(x.name)+' · '+cnDate(x.date)+'</option>'}).join('')+'</select></div>';
+ h+=postExamReview(p);
  if(p.type==='xingce'){
   var tt=0,tc=0,tm=0;XC.forEach(function(m){var d=p.modules[m.key]||{};if(d.total)tt+=d.total;if(d.correct!=null)tc+=d.correct;if(d.time!=null)tm+=d.time});
   h+='<div class="grid3" style="margin-bottom:10px"><div class="metric"><div class="l">分数</div><div class="v">'+fmtNum(p.score)+'</div></div><div class="metric"><div class="l">正确率</div><div class="v">'+fmtPct(pct(tc,tt))+'</div></div><div class="metric"><div class="l">用时</div><div class="v">'+(tm||'—')+'</div></div></div>';
@@ -8408,6 +8457,9 @@ else if(a==='schemes-sheet'){schemesSheet()}
  else if(a==='weak-task-add'){addTasks(['补强 · '+(el.getAttribute('data-code')||v)+'：专项 30 题 + 错题归因'])}
  else if(a==='ana-src'){UI.source=v;UI.anaPaper='';renderAnalysis()}
  else if(a==='toggle-sub-ana'){UI.subAna[v]=!UI.subAna[v];renderAnalysis()}
+ else if(a==='review-fold'){UI.reviewFold=!UI.reviewFold;renderAnalysis()}
+ else if(a==='review-add'){var ra=(UI.reviewActions||[])[+el.getAttribute('data-i')];if(ra)addTasks([ra.text])}
+ else if(a==='review-note-save'){var rp=getPaper(UI.anaPaper);if(!rp){toast('先选一套卷');return}var rta=document.getElementById('review-note-text');rp.review={text:(rta?rta.value:'').trim(),at:today()};save();toast('复盘已存到这套卷');renderAnalysis()}
  else if(a==='weak-add'){addTasks(['补强 · '+v+'：专项 30 题 + 错题归因'])}
  else if(a==='ana-compare-sheet'){compareSheet()}
  else if(a==='cmp-run'){compareRun()}
