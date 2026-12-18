@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v194';
+var APP_VER='v195';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -942,6 +942,10 @@ function reasonOptsFor(category,current){var ci=Math.max(0,CATS.indexOf(category
 function defaultReasonFor(category){var ci=Math.max(0,CATS.indexOf(category||CATS[0])),pre=String(ci+1),d=DICT.find(function(x){return x[0][0]===pre});return d?d[0]:''}
 function defaultFixFor(category){var ci=Math.max(0,CATS.indexOf(category||CATS[0])),pre=String(ci+1),d=DICT.find(function(x){return x[0]===pre+'.1'});return d?d[2]:''}
 function allReasonCodes(m){var rs=reasonsOf(m),out=[];rs.forEach(function(r){var c=r.reasonCode||'未分类';if(out.indexOf(c)<0)out.push(c)});return out.length?out:['未分类']}
+/* 错因代码 →「代码 文字」，内置 DICT 带出文案；自定义/未分类原样返回。给排行、热力图、待攻克展示用，避免只显示 1.2 这种看不懂的编号 */
+function reasonCodeText(code){var d=DICT.find(function(x){return x[0]===code});return d?(code+' '+d[1]):(code||'未分类')}
+/* 一级错因全称 → 短名：「一、知识盲区类（...）」→「知识盲区类」 */
+function catShort(cat){return cat?String(cat).replace(/^[一二三四五六七八九十]+、/,'').replace(/（.*/,''):''}
 function getPaper(id){return ST.papers.find(function(p){return p.id===id})||null}
 function getMistake(id){return ST.mistakes.find(function(m){return m.id===id})||null}
 var PROMPT_WORDS=[
@@ -4499,6 +4503,35 @@ function compareRun(){
 }
 /* ===== v162 错因排查（方案 B）：只统计已录入错题，不造错误率 ===== */
 /* 看一组错因下的具体题目（排行点题数 / 热力图点格子共用） */
+/* 点热力图错因代码 → 显示这条错因的完整文字 + 改正方法 + 关联错题 */
+function weakCodeInfoSheet(code){
+ var d=DICT.find(function(x){return x[0]===code});
+ var list=weakMistakes().filter(function(m){return allReasonCodes(m).indexOf(code)>=0});
+ var h='<h2>'+esc(code)+(d?' · '+esc(d[1]):' · 自定义错因')+'</h2>';
+ if(d){
+  var CN_NUM=['一','二','三','四','五','六','七','八','九','十'];
+  var ci=parseInt(String(code).split('.')[0],10)-1;
+  if(ci<0||ci>=CATS.length)ci=-1;
+  if(ci>=0)h+='<div class="tiny muted" style="margin-bottom:6px">归属：'+esc(catShort(CATS[ci]))+'</div>';
+  if(d[2])h+='<div class="note teal" style="margin:8px 0">改正方法：'+esc(d[2])+'</div>';
+ }else h+='<div class="tiny muted" style="margin-bottom:6px">这是你自己加的错因，没有内置解释。</div>';
+ h+='<div class="small" style="margin:10px 0 6px;font-weight:600">相关错题 '+list.length+' 道</div>';
+ if(!list.length)h+='<div class="empty" style="padding:12px">暂无错题</div>';
+ list.forEach(function(m){h+='<button class="qa" data-act="view-mistake" data-id="'+m.id+'"><span class="grow">'+esc(m.module||'')+(m.qNo?' 第'+m.qNo+'题':'')+'<span class="tiny muted" style="display:block">'+esc((m.content||m.answer||'').slice(0,40))+'</span></span></button>'});
+ showSheet(h);
+}
+/* 点热力图模块名 → 显示该模块错题，按错因聚合 */
+function weakModInfoSheet(mod){
+ var list=weakMistakes().filter(function(m){return (m.module||'未分模块')===mod});
+ var h='<h2>'+esc(mod)+'</h2><div class="tiny muted" style="margin-bottom:8px">共 '+list.length+' 道错题</div>';
+ if(!list.length)h+='<div class="empty" style="padding:12px">暂无错题</div>';
+ var byCode={};list.forEach(function(m){allReasonCodes(m).forEach(function(c){(byCode[c]=byCode[c]||[]).push(m)})});
+ Object.keys(byCode).forEach(function(c){
+  h+='<div class="small" style="margin:9px 0 4px;font-weight:600">'+esc(reasonCodeText(c))+' · '+byCode[c].length+' 题</div>';
+  byCode[c].forEach(function(m){h+='<button class="qa" data-act="view-mistake" data-id="'+m.id+'"><span class="grow">'+esc(m.subModule||m.module||'')+(m.qNo?' 第'+m.qNo+'题':'')+'</span></button>'});
+ });
+ showSheet(h);
+}
 function weakGroupSheet(code,mod){
  var list=weakMistakes().filter(function(m){
   if(code&&allReasonCodes(m).indexOf(code)<0)return false;
@@ -4560,7 +4593,7 @@ function weaknessCard(){
  if(tab==='rank'){
   h+='<div class="tiny muted" style="margin-bottom:6px">按复现度排序：题数多、跨来源多、最近又出现的排前面。点一行看这组题。</div>';
   groups.slice(0,12).forEach(function(o,i){
-   h+='<div class="row" style="padding:6px 0;border-top:.5px solid var(--line)"><span class="tiny muted" style="width:18px;flex:none;">'+(i+1)+'</span><span class="grow tiny"><b>'+esc(o.code)+'</b>'+(o.hasCat?' · '+esc(o.hasCat.split('、')[0]):'')+'<span class="tiny muted" style="display:block">'+o.srcN+' 个来源'+(o.last?' · 最近 '+cnDate(o.last):'')+'</span></span><button class="btn sm" data-act="weak-group" data-code="'+esc(o.code)+'">'+o.qty+' 题</button></div>';
+   h+='<div class="row" style="padding:6px 0;border-top:.5px solid var(--line)"><span class="tiny muted" style="width:18px;flex:none;">'+(i+1)+'</span><span class="grow tiny"><b>'+esc(reasonCodeText(o.code))+'</b>'+(o.hasCat?'<span class="tiny muted" style="display:block">'+esc(catShort(o.hasCat))+'</span>':'')+'<span class="tiny muted" style="display:block">'+o.srcN+' 个来源'+(o.last?' · 最近 '+cnDate(o.last):'')+'</span></span><button class="btn sm" data-act="weak-group" data-code="'+esc(o.code)+'">'+o.qty+' 题</button></div>';
   });
   h+='<div class="tiny muted" style="margin-top:8px">来源覆盖：'+Object.keys(srcSet).map(function(s){var n=list.filter(function(m){return (m.sourceType||'自由来')===s}).length;return esc(s)+' '+n}).join(' · ')+'。录入多的来源会被放大，看数时留意。</div>';
  }else if(tab==='heat'){
@@ -4570,9 +4603,9 @@ function weaknessCard(){
   mods.sort(function(a,b){return list.filter(function(m){return (m.module||'未分模块')===b}).length-list.filter(function(m){return (m.module||'未分模块')===a}).length});
   var cs=Object.keys(codes),cells={};
   list.forEach(function(m){var md=m.module||'未分模块';allReasonCodes(m).forEach(function(c){if(codes[c])cells[md+'|'+c]=(cells[md+'|'+c]||0)+1})});
-  h+='<div class="tiny muted" style="margin-bottom:6px">格内是已录错题数，颜色深浅=聚集程度，不是错误率。点格子看题。</div><div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:11px"><thead><tr><th style="text-align:left;padding:4px;color:var(--muted)">模块</th>'+cs.map(function(c){return '<th style="padding:4px;color:var(--muted)">'+esc(c)+'</th>'}).join('')+'</tr></thead><tbody>';
+  h+='<div class="tiny muted" style="margin-bottom:6px">格内是已录错题数，颜色深浅=聚集程度，不是错误率。点格子看题；点上方错因代码看具体含义，点左侧模块名看该模块错题。</div><div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:11px"><thead><tr><th style="text-align:left;padding:4px;color:var(--muted)">模块</th>'+cs.map(function(c){var d=DICT.find(function(x){return x[0]===c});return '<th style="padding:4px;color:var(--muted);white-space:nowrap"><button class="toggle" style="font-size:11px;color:var(--teal)" data-act="weak-code-info" data-c="'+esc(c)+'" title="'+(d?esc(d[1]):'自定义错因')+'">'+esc(c)+'</button></th>'}).join('')+'</tr></thead><tbody>';
   mods.slice(0,8).forEach(function(md){
-   h+='<tr><td style="padding:4px;border-top:.5px solid var(--line);word-break:break-all">'+esc(md)+'</td>'+cs.map(function(c){var n=cells[md+'|'+c]||0,bg=n>=4?'#AACDB6':n>=3?'#C6DFCD':n===2?'#DCEBE0':n===1?'#EDF4EE':'#F7F7F3';return '<td style="padding:4px;border-top:.5px solid var(--line);text-align:center;background:'+bg+'"><button class="toggle" data-act="weak-cell" data-s="'+esc(md)+'" data-c="'+esc(c)+'">'+(n||'·')+'</button></td>'}).join('')+'</tr>';
+   h+='<tr><td style="padding:4px;border-top:.5px solid var(--line);word-break:break-all;max-width:82px"><button class="toggle" style="font-size:11px;text-align:left;color:var(--teal)" data-act="weak-mod-info" data-s="'+esc(md)+'">'+esc(md)+'</button></td>'+cs.map(function(c){var n=cells[md+'|'+c]||0,bg=n>=4?'#AACDB6':n>=3?'#C6DFCD':n===2?'#DCEBE0':n===1?'#EDF4EE':'#F7F7F3';return '<td style="padding:4px;border-top:.5px solid var(--line);text-align:center;background:'+bg+'"><button class="toggle" data-act="weak-cell" data-s="'+esc(md)+'" data-c="'+esc(c)+'">'+(n||'·')+'</button></td>'}).join('')+'</tr>';
   });
   h+='</tbody></table></div><div class="tiny muted" style="margin-top:6px">一题多因会分别计入各格，格数之和可能大于题数。</div>';
  }else{
@@ -4580,7 +4613,7 @@ function weaknessCard(){
   h+='<div class="tiny muted" style="margin-bottom:6px">优先级 = 题数 + 还在复习队列 + 最近 7 天又出现。点「去背这组」把这一组错题送进背诵复习。</div>';
   todo.forEach(function(t,i){
    var o=t.o,inQ=o.ids.filter(function(id){var m=getMistake(id);return m&&isNewItem(m)}).length,recent=o.last&&dayDiff(o.last,today())<=7;
-   h+='<div style="border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-bottom:8px"><div class="row" style="justify-content:space-between"><b class="small">'+esc(o.code)+'</b><span class="tiny" style="color:var(--clay,#B97965)">优先 '+(i+1)+'</span></div><div class="tiny muted" style="margin:3px 0 7px">'+o.qty+' 题 · '+inQ+' 道待背'+(recent?' · 最近又错':'')+(o.last?' · '+cnDate(o.last):'')+'</div><div class="row" style="gap:6px"><button class="btn sm" data-act="weak-recite" data-code="'+esc(o.code)+'">去背这组</button><button class="btn sm plain" data-act="weak-task-add" data-code="'+esc(o.code)+'">加入今日</button></div></div>';
+   h+='<div style="border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-bottom:8px"><div class="row" style="justify-content:space-between"><b class="small">'+esc(reasonCodeText(o.code))+'</b><span class="tiny" style="color:var(--clay,#B97965)">优先 '+(i+1)+'</span></div><div class="tiny muted" style="margin:3px 0 7px">'+esc(catShort(o.hasCat))+(o.qty?' · ':'')+o.qty+' 题 · '+inQ+' 道待背'+(recent?' · 最近又错':'')+(o.last?' · '+cnDate(o.last):'')+'</div><div class="row" style="gap:6px"><button class="btn sm" data-act="weak-recite" data-code="'+esc(o.code)+'">去背这组</button><button class="btn sm plain" data-act="weak-task-add" data-code="'+esc(o.code)+'">加入今日</button></div></div>';
   });
   h+='<div class="tiny muted">口径说明：这里统计的是已录错题里的错因堆积，不代表做题错误率；录入多的错因会被放大。</div>';
  }
@@ -8601,6 +8634,8 @@ else if(a==='schemes-sheet'){schemesSheet()}
  else if(a==='weak-tab'){UI.weakTab=v;renderAnalysis()}
  else if(a==='weak-group'){weakGroupSheet(el.getAttribute('data-code'),null)}
  else if(a==='weak-cell'){weakGroupSheet(el.getAttribute('data-c'),el.getAttribute('data-s'))}
+ else if(a==='weak-code-info'){weakCodeInfoSheet(el.getAttribute('data-c'))}
+ else if(a==='weak-mod-info'){weakModInfoSheet(el.getAttribute('data-s'))}
  else if(a==='weak-recite'){weakRecite(el.getAttribute('data-code'))}
  else if(a==='weak-task-add'){addTasks(['补强 · '+(el.getAttribute('data-code')||v)+'：专项 30 题 + 错题归因'])}
  else if(a==='ana-src'){UI.source=v;UI.anaPaper='';renderAnalysis()}
