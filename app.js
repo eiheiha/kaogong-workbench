@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v199';
+var APP_VER='v201';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -5299,21 +5299,23 @@ function gameBodyHTML(){
    +'<button class="btn sm" data-act="gm-exchange" data-id="'+x.id+'"'+(can?'':' disabled')+'>'+x.cost+' XP</button></div>';
  });
  h+='</div><div class="tiny muted" style="margin:6px 0 0">兑换后券存这里，值守 APP 的罚单/放风票会直接用同一份券抵扣，不用手动传。</div>';
- // v199：账房（从守卫页迁来，归到备考成长这一层）
+ // v200：账房（精致版，和备考成长共用同一份银两 g.silver）
  h+='<div class="gm-sect">账房 · 罚单 · 放风票 <span>和值守罚单同一份</span></div>';
- h+='<div class="card" style="margin-bottom:10px"><div class="row"><div class="tiny muted">当前银两</div><div id="gm-led-balance" style="font-size:20px;font-family:Georgia,serif;color:#6A5C89;font-weight:600">--</div></div>'
-  +'<div class="row" style="margin-top:6px"><span class="tiny muted" id="gm-led-today">今日罚单 -- · 扣罚 -- 两</span><span class="tiny muted" id="gm-led-ticket">游戏票 --</span></div>'
-  +'<div id="gm-led-fines" class="tiny muted" style="margin-top:8px;line-height:1.7"></div>'
-  +'<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">'
-  +'<button class="btn sm" data-act="gm-led-share">分享罚单卡</button>'
-  +'<button class="btn sm" data-act="gm-buy" data-id="phone">刷手机30分 · 20两</button>'
-  +'<button class="btn sm" data-act="gm-buy" data-id="drama">看一集剧 · 35两</button>'
-  +'<button class="btn sm" data-act="gm-buy" data-id="game">打一局游戏 · 25两</button>'
-  +'<button class="btn sm" data-act="gm-ticket-return">归位打卡</button>'
-  +'</div><div class="tiny muted" style="margin-top:6px">赎票后计时，到点要拍照归位；没归位记罚单并停售当天游戏票。券在上面的「经验兑换」里换。</div></div>';
+ h+='<div class="gm-ledger">'
+  +'<div class="gl-top"><div class="gl-coin">◈</div><div class="gl-bal"><div class="gl-num" id="gm-led-balance">'+g.silver+'</div><div class="gl-cap">当前银两 · 与备考成长同一份</div></div><div class="gl-today" id="gm-led-today">今日罚单 --</div></div>'
+  +'<div class="gl-ticket" id="gm-led-ticket">游戏票 --</div>'
+  +'<div id="gm-led-fines" class="gl-fines">今天还没有罚单</div>'
+  +'<div class="gl-label">赎一张放风票 <span>计时结束要拍照归位</span></div>'
+  +'<div class="gm-xchg">'
+  +'<div class="gm-xrow"><div class="ei">📱</div><div class="en">刷手机 30 分<small>到点归位，超时记罚单</small></div><span class="own">20 两</span><button class="btn sm" data-act="gm-buy" data-id="phone">赎票</button></div>'
+  +'<div class="gm-xrow"><div class="ei">📺</div><div class="en">看一集剧<small>到点归位，超时记罚单</small></div><span class="own">35 两</span><button class="btn sm" data-act="gm-buy" data-id="drama">赎票</button></div>'
+  +'<div class="gm-xrow"><div class="ei">🎮</div><div class="en">打一局游戏<small>到点归位，超时记罚单</small></div><span class="own">25 两</span><button class="btn sm" data-act="gm-buy" data-id="game">赎票</button></div>'
+  +'</div><div class="gl-actions"><button class="btn sm" data-act="gm-ticket-return">归位打卡</button><button class="btn sm" data-act="gm-led-share">分享罚单卡</button><button class="btn sm" data-act="gm-led-reset">清空测试数据</button></div>'
+  +'<div class="tiny muted" style="margin:8px 2px 0">放风票用银两赎，计时到点要拍照归位；超时记罚单并停售当天游戏票。券在上面的「经验兑换」里换。</div>'
+  +'</div>';
  // v197：强制值守入口（合成后 APK 里跳到 guard.html）
  h+='<div class="gm-sect">监督值守 <span>到点自启 · 摄像头 · 到位打卡</span></div>';
- h+='<div class="card" style="margin-bottom:10px;background:linear-gradient(145deg,#EFEAF7,#F6EEF4);border-color:#E4DAF0"><div class="tiny muted" style="color:#8A7FA0;line-height:1.7">值守时段到点弹划不掉的通知，拍照销卯；摄像头盯着离席/瞌睡/低头；违规扣的银两和这里的账本是同一份。</div><button class="btn primary wide" style="margin-top:8px" data-act="go-guard">🛡 打开强制值守</button></div>';
+ h+='<div class="card" style="margin-bottom:10px;background:linear-gradient(145deg,#EFEAF7,#F6EEF4);border-color:#E4DAF0"><div class="tiny muted" style="color:#8A7FA0;line-height:1.7">值守时段到点弹划不掉的通知，拍照销卯；摄像头盯着离席/瞌睡/低头；违规扣的银两和这里的账本是同一份。这些功能需要安卓 APP 的系统权限，网页版用不了。</div><button class="btn primary wide" style="margin-top:8px" data-act="go-guard">🛡 了解强制值守</button></div>';
  h+='<div class="card" style="margin-top:12px"><div class="tiny muted">累计（只增不减）：总专注 '+g.totalFocus+' 分 · 总做题 '+g.totalQ+' · 累计罚单 '+g.totalFine+' 两。银两 / 经验 / 属性都存在本机，随备份一起导出。值守和备考成长共用这一份账本。</div></div>';
  return h;
 }
@@ -5325,11 +5327,17 @@ function refreshGameLedger(){
   if(!WG.getLedger)return;
   WG.getLedger().then(function(s){
    if(!s)return;
-   var b=document.getElementById('gm-led-balance');if(b)b.textContent=(s.balance!=null?s.balance:'--');
-   var t=document.getElementById('gm-led-today');if(t)t.textContent='今日罚单 '+(s.todayCount||0)+' · 扣罚 '+(s.todayFine||0)+' 两';
-   var tk=document.getElementById('gm-led-ticket');if(tk)tk.textContent='游戏票 '+(s.ticketBanned?'已停售':'可售');
+   /* v200：银两统一——以 g.silver 为唯一显示源；Java 累计扣款(totalDeduct)的增量同步扣到这里 */
+   var g=ST.game,deduct=s.totalDeduct||0,synced=g.ledgerDeduct||0;
+   if(deduct>synced){g.silver=Math.max(0,g.silver-(deduct-synced));g.ledgerDeduct=deduct;save()}
+   else if(deduct<synced){g.silver=g.silver+(synced-deduct);g.ledgerDeduct=deduct;save()} /* reset 后返还 */
+   // 两处银两显示同步成同一个数
+   var b=document.getElementById('gm-led-balance');if(b)b.textContent=g.silver;
+   var st=document.querySelector('.gm-stat.silver .v');if(st)st.textContent=g.silver;
+   var t=document.getElementById('gm-led-today');if(t)t.textContent=(s.todayCount||0)?('今日罚单 '+s.todayCount+' 次 · 扣 '+s.todayFine+' 两'):'今日无罚单';
+   var tk=document.getElementById('gm-led-ticket');if(tk)tk.innerHTML=(s.ticketBanned?'<span style="color:var(--red)">游戏票已停售</span>':'游戏票可售');
    var fl=document.getElementById('gm-led-fines');
-   if(fl){var arr=[];try{arr=JSON.parse(s.fines||'[]')}catch(e){};var day=new Date().toISOString().slice(0,10);var mine=arr.filter(function(x){return x.date===day}).slice(-3).reverse();fl.innerHTML=mine.length?mine.map(function(x){return (x.time||'')+' · '+(x.reason||'')+' -'+(x.amount||0)+'两'}).join('<br>'):'今天还没有罚单';}
+   if(fl){var arr=[];try{arr=JSON.parse(s.fines||'[]')}catch(e){};var day=new Date().toISOString().slice(0,10);var mine=arr.filter(function(x){return x.date===day}).slice(-3).reverse();fl.innerHTML=mine.length?mine.map(function(x){return '<div class="gl-fine-row"><span>'+(x.time||'')+' '+(x.reason||'')+'</span><b>-'+(x.amount||0)+'</b></div>'}).join(''):'今天还没有罚单';}
   }).catch(function(){});
  }catch(e){}
 }
@@ -8128,6 +8136,8 @@ function focusGo(){
  hideSheet();
  focusHUDCreate();
  UI.focus.tick=setInterval(focusTick,250);focusTick();
+ /* v201：APK 里开始专注自动开摄像头盯人（失败不影响计时） */
+ try{if(window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.WatchGuard&&window.Capacitor.Plugins.WatchGuard.openCameraWatch){window.Capacitor.Plugins.WatchGuard.openCameraWatch().catch(function(){})}}catch(e){}
 }
 /* v142 悬浮窗：默认停在右侧，拖动改位置（存 UI.fhPos），点时间开详情，暂停=休息正计时 */
 function focusHUDCreate(){
@@ -8230,6 +8240,8 @@ function focusPause(){
 }
 function focusFinish(){
  var f=UI.focus;if(!f)return;
+ /* v201：专注结束自动关摄像头值守界面 */
+ try{if(window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.WatchGuard&&window.Capacitor.Plugins.WatchGuard.closeCameraWatch){window.Capacitor.Plugins.WatchGuard.closeCameraWatch().catch(function(){})}}catch(e){}
  if(!f.paused)f.acc+=Math.floor((Date.now()-f.pausedAt)/1000);
  var s=Math.max(60,f.acc);if(f.tick)clearInterval(f.tick);
  if(UI.fdTick){clearInterval(UI.fdTick);UI.fdTick=null}
@@ -8404,6 +8416,11 @@ document.addEventListener('click',function(e){
  if(a==='me-settings-toggle'){UI.meSettingsOpen=!UI.meSettingsOpen;renderMe();return}
  if(a==='gm-exchange'){gmExchange(el.getAttribute('data-id'));return}
  if(a==='gm-led-share'){try{window.Capacitor.Plugins.WatchGuard.shareFineCard().then(function(){toast('已调起罚单卡片')}).catch(function(e){toast('失败：'+(e&&e.message||e))})}catch(e){toast('需 APK 环境')};return}
+ if(a==='gm-led-reset'){
+  if(!confirm('清空测试罚单和放风票记录？被扣的银两会返还。'))return;
+  try{window.Capacitor.Plugins.WatchGuard.resetLedger().then(function(){
+   ST.game.ledgerDeduct=0;save();refreshGameLedger();renderMe();toast('测试数据已清空，银两已返还')
+  }).catch(function(e){toast('失败：'+(e&&e.message||e))})}catch(e){toast('需 APK 环境')};return}
  if(a==='gm-buy'){try{window.Capacitor.Plugins.WatchGuard.buyTicket({type:el.getAttribute('data-id')}).then(function(r){toast(r&&r.ok?'赎票成功，开始计时':((r&&r.msg)||'赎票失败'));refreshGameLedger()}).catch(function(e){toast('失败：'+(e&&e.message||e))})}catch(e){toast('需 APK 环境')};return}
  if(a==='gm-ticket-return'){try{window.Capacitor.Plugins.WatchGuard.openSpotCapture({slot:'ticket'}).then(function(){toast('已打开归位打卡')}).catch(function(e){toast('失败：'+(e&&e.message||e))})}catch(e){toast('需 APK 环境')};return}
  if(a==='go-guard'){
@@ -9251,3 +9268,7 @@ if(UI.rebased>0)setTimeout(function(){toast('断更的 '+UI.rebased+' 项复习�
 if(window.innerWidth>820&&ST.sbCollapsed)document.body.classList.add('sb-collapsed');
 renderSidebar();
 if('serviceWorker' in navigator&&location.protocol!=='file:')window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js').catch(function(){})});
+/* v201：守卫页内嵌高度自适应——iframe 把内容高度报上来，跟着长高 */
+window.addEventListener('message',function(e){if(!e||!e.data||e.data.type!=='guard-h')return;var f=document.getElementById('guardEmbed');if(f&&e.data.h>0)f.style.height=e.data.h+'px'});
+/* v201：把顶层 Capacitor 桥注入内嵌守卫页，否则 iframe 里拿不到原生插件 */
+document.addEventListener('load',function(e){var f=e.target&&e.target.id==='guardEmbed'?e.target:document.getElementById('guardEmbed');if(f&&window.Capacitor){try{f.contentWindow.Capacitor=window.Capacitor}catch(err){}}},true);
