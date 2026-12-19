@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v201';
+var APP_VER='v202';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -8419,7 +8419,8 @@ document.addEventListener('click',function(e){
  if(a==='gm-led-reset'){
   if(!confirm('清空测试罚单和放风票记录？被扣的银两会返还。'))return;
   try{window.Capacitor.Plugins.WatchGuard.resetLedger().then(function(){
-   ST.game.ledgerDeduct=0;save();refreshGameLedger();renderMe();toast('测试数据已清空，银两已返还')
+   /* v202：不要提前把 ledgerDeduct 归零——留着让 refreshGameLedger 走 deduct<synced 分支把银两加回来 */
+   refreshGameLedger();renderMe();toast('测试数据已清空，银两已返还')
   }).catch(function(e){toast('失败：'+(e&&e.message||e))})}catch(e){toast('需 APK 环境')};return}
  if(a==='gm-buy'){try{window.Capacitor.Plugins.WatchGuard.buyTicket({type:el.getAttribute('data-id')}).then(function(r){toast(r&&r.ok?'赎票成功，开始计时':((r&&r.msg)||'赎票失败'));refreshGameLedger()}).catch(function(e){toast('失败：'+(e&&e.message||e))})}catch(e){toast('需 APK 环境')};return}
  if(a==='gm-ticket-return'){try{window.Capacitor.Plugins.WatchGuard.openSpotCapture({slot:'ticket'}).then(function(){toast('已打开归位打卡')}).catch(function(e){toast('失败：'+(e&&e.message||e))})}catch(e){toast('需 APK 环境')};return}
