@@ -26,6 +26,51 @@ h1,h2,h3,p{margin:0}h1{font-size:19px;font-weight:600;letter-spacing:-.2px}h2{fo
 .btn:active{opacity:.65}.btn.primary{background:var(--teal);border-color:var(--teal);color:#fff}.btn.wide{width:100%;padding:12px;font-size:14px}.btn.danger{color:var(--red);border-color:#F0CFCF}.btn.sm{padding:6px 10px;font-size:12px;border-radius:9px}
 input,select,textarea{width:100%;font-family:inherit;font-size:16px;color:var(--text);background:#fff;border:.5px solid var(--line);border-radius:10px;padding:10px 11px;outline:none}
 textarea{resize:vertical;min-height:62px;line-height:1.5}input:focus,select:focus,textarea:focus{border-color:#9DD9C4}
+/* ===== 游戏化备考 ===== */
+.gm-hero{display:flex;align-items:center;gap:12px;border-radius:16px;background:linear-gradient(145deg,#EFEAF7,#F6EEF4);border:.5px solid #E4DAF0;padding:14px 15px;margin-bottom:10px}
+.gm-avatar{width:48px;height:48px;border-radius:14px;background:linear-gradient(135deg,#D9CEEC,#F0D9E4);display:flex;align-items:center;justify-content:center;font-size:23px;flex:0 0 auto;position:relative}
+.gm-avatar .gm-lv{position:absolute;bottom:-4px;right:-4px;font-size:8px;background:#8B7CB4;color:#fff;border-radius:8px;padding:2px 5px;font-family:"Courier New",monospace}
+.gm-main{flex:1;min-width:0}
+.gm-name{font-size:14px;color:#6A5C89;font-weight:600}
+.gm-title{font-size:10.5px;color:#B0886A;margin-top:1px}
+.gm-xpbar{height:7px;border-radius:7px;background:#E4DCF0;margin-top:7px;overflow:hidden}
+.gm-xpbar i{display:block;height:100%;width:0;border-radius:7px;background:linear-gradient(90deg,#A99BD0,#8B7CB4);transition:width .4s}
+.gm-xpnum{font-size:9.5px;color:#9A8CB4;margin-top:4px;font-family:"Courier New",monospace}
+.gm-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin:10px 0}
+.gm-stat{border-radius:12px;background:#FBF9FD;border:.5px solid #EFEAF6;padding:9px 4px;text-align:center}
+.gm-stat .v{font-size:16px;font-weight:600;color:#6A5C89;font-family:Georgia,serif}
+.gm-stat .l{font-size:9px;color:#A69DB5;margin-top:2px}
+.gm-stat.silver .v{color:#A98B57}.gm-stat.streak .v{color:#C78A6B}.gm-stat.hp .v{color:#B0756B}
+.gm-sect{font-size:10.5px;color:#9A93A6;letter-spacing:1px;margin:14px 0 8px;display:flex;justify-content:space-between}
+.gm-sect span{color:#B0A594;letter-spacing:0}
+.gm-attrs{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+.gm-attr{border-radius:11px;background:#FBF9FD;border:.5px solid #EFECF3;padding:8px 9px}
+.gm-attr .t{font-size:10px;color:#8A8496;display:flex;justify-content:space-between}
+.gm-attr .t b{color:#6A5C89;font-family:"Courier New",monospace;font-size:10.5px}
+.gm-attr .b{height:4px;border-radius:4px;background:#F0ECF5;margin-top:6px;overflow:hidden}
+.gm-attr .b i{display:block;height:100%;border-radius:4px;background:#B4A5D2;transition:width .4s}
+.gm-daily{border-radius:14px;background:linear-gradient(145deg,#F6F1E9,#FBF7F0);border:.5px solid #EEE2CE;padding:13px 14px}
+.gm-daily.done{background:linear-gradient(145deg,#EEF3EA,#F6F9F2);border-color:#DDE8D6}
+.gm-daily .top{display:flex;justify-content:space-between;align-items:center}
+.gm-daily .t{font-size:11px;color:#8A7250;font-weight:600}
+.gm-daily.done .t{color:#6E8A64}
+.gm-daily .st{font-size:9px;color:#B0A594}
+.gm-daily .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin-top:9px}
+.gm-daily .cell{border-radius:9px;background:#fff;border:.5px solid #F0E8DA;padding:7px 5px;text-align:center}
+.gm-daily .cell.on{border-color:#CFE0C9;background:#F6FAF3}
+.gm-daily .cell .v{font-size:13px;font-family:Georgia,serif;color:#8A7250}
+.gm-daily .cell.on .v{color:#6E8A64}
+.gm-daily .cell .l{font-size:8.5px;color:#B0A594;margin-top:2px}
+.gm-ladder{display:flex;gap:5px;margin-top:9px}
+.gm-ladder .ld{flex:1;text-align:center;font-size:8px;color:#B0A594;border-top:2px solid #EBE2D2;padding-top:5px}
+.gm-ladder .ld.reached{color:#8A7250;border-top-color:#C9A87A}
+.gm-task{display:flex;align-items:center;gap:9px;padding:9px 10px;border-radius:12px;border:.5px solid #EFECF3;background:#fff;margin-bottom:7px}
+.gm-task.done{opacity:.5;background:#F8F6FA}
+.gm-task .ico{width:26px;height:26px;border-radius:9px;background:#F3EEFA;display:flex;align-items:center;justify-content:center;font-size:13px;color:#8B7CB4;flex:0 0 auto}
+.gm-task .nm{font-size:11.5px;color:#5C5568;flex:1;min-width:0}
+.gm-task .nm small{display:block;font-size:9px;color:#A69DB5;margin-top:2px}
+.gm-task .pay{font-size:9.5px;color:#8A8496;white-space:nowrap}
+.gm-task .pay b{color:#7D6BA5;font-family:Georgia,serif}
 /* 答案解析：保留换行 + 竖式分数 + 表格 */
 .ans-rich{white-space:pre-wrap;line-height:1.7}
 .ans-rich table{border-collapse:collapse;width:100%;margin:7px 0;font-size:12px;background:#fff}
@@ -313,6 +358,7 @@ body.sb-collapsed #main{margin-left:0}
 <main id="main">
 <div id="app">
 <section class="page on" id="page-work"></section>
+<section class="page" id="page-game"></section>
 <section class="page" id="page-add"></section>
 <section class="page" id="page-exam"></section>
 <section class="page" id="page-analysis"></section>

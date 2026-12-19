@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v195';
+var APP_VER='v196';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -597,7 +597,7 @@ function workOrderSheet(){
  showSheet(h);
 }
 /* ============ 左侧竖排侧边栏（分组 / 最近 / 新建任务） ============ */
-var SB_PAGES=[['work','工作台','🏠'],['add','记卷','✍️'],['analysis','分析','📈'],['mistakes','错题','📕'],['recite','背诵','🔁'],['notes','知识','📚'],['me','我的','⚙️']];
+var SB_PAGES=[['work','工作台','🏠'],['game','备考成长','🌱'],['add','记卷','✍️'],['analysis','分析','📈'],['mistakes','错题','📕'],['recite','背诵','🔁'],['notes','知识','📚'],['me','我的','⚙️']];
 function sbRecent(){return Array.isArray(ST.sbRecent)?ST.sbRecent:[]}
 function sbPushRecent(kind,id){
  var r=sbRecent().filter(function(x){return !(x.k===kind&&x.id===id)});
@@ -907,6 +907,17 @@ function normalize(){
  /* v122：分档标准细化到细分模块（如判断→图形推理/定义判断）。老档只有模块级 c/t，细分缺省留空。
     subs 结构：ST.tiers[k][moduleKey].subs[subKey]={c:正确数,t:用时}；另存 rate/t 供练习册按正确率预填。 */
  ['70','75','80'].forEach(function(k){var t=ST.tiers[k]=ST.tiers[k]||{};XC.forEach(function(m){var d=t[m.key]=t[m.key]||{};if(!d.subs||typeof d.subs!=='object'||Array.isArray(d.subs))d.subs={};if(d.c==null)d.c=null;if(d.t==null)d.t=null})});
+ /* v196：游戏化备考数据（等级/经验/银两/人设/属性/每日打卡/连签）。老数据缺字段时补默认，不覆盖已有进度。 */
+ ST.game=ST.game||{};
+ var g=ST.game;
+ if(g.lv==null)g.lv=1;if(g.xp==null)g.xp=0;if(g.xpMax==null)g.xpMax=100;
+ if(g.silver==null)g.silver=1000;if(g.hp==null)g.hp=100;
+ if(g.bestStreak==null)g.bestStreak=0;if(g.totalFocus==null)g.totalFocus=0;if(g.totalQ==null)g.totalQ=0;if(g.totalFine==null)g.totalFine=0;
+ if(!g.attrs||typeof g.attrs!=='object'||Array.isArray(g.attrs))g.attrs={言语:30,判断:30,资料:30,常识:30,申论:30,恒心:50};
+ ['言语','判断','资料','常识','申论','恒心'].forEach(function(a){if(g.attrs[a]==null)g.attrs[a]=30});
+ if(!g.day||typeof g.day!=='object'||Array.isArray(g.day))g.day={date:'',signed:false,fullBonus:false,doneCount:0};
+ if(!g.chainClaimed||!Array.isArray(g.chainClaimed))g.chainClaimed=[];
+ if(!g.claimedTasks||typeof g.claimedTasks!=='object'||Array.isArray(g.claimedTasks))g.claimedTasks={};
  ST.mistakes=ST.mistakes||[];ST.notes=ST.notes||[];ST.tasks=ST.tasks||[];ST.studyPlan=ST.studyPlan||null;ST.habits=ST.habits||[];ST.countdowns=ST.countdowns||[];ST.resources=ST.resources||[];ST.materials=ST.materials||[];ST.courses=ST.courses||[];ST.schedule=ST.schedule||defaultSchedule();ST.prefs=ST.prefs||defaultPrefs();ST.dayPlan=ST.dayPlan||{};ST.scheduleSchemes=ST.scheduleSchemes||[];ST.milestones=ST.milestones||[];ST.taskDone=ST.taskDone||{};ST.weekFocus=ST.weekFocus||{};ST.fixedDone=ST.fixedDone||{};ST.sbRecent=ST.sbRecent||[];ST.typeColors=ST.typeColors||defaultTypeColors();ST.cardFold=ST.cardFold||{};ST.aiNeeds=ST.aiNeeds||{daily:'',focus:'',rest:'',extra:''};ST.recitePlans=ST.recitePlans||[];ST.focusLog=ST.focusLog||[];ST.focusHabits=ST.focusHabits||[{id:'fh1',name:'早起'},{id:'fh2',name:'阅读'},{id:'fh3',name:'运动'}];ST.focusHabitLog=ST.focusHabitLog||{};
  if(!ST.scheduleSchemes.length)ST.scheduleSchemes.push({id:uid(),name:'默认方案',days:[],enabled:true,fixed:JSON.parse(JSON.stringify(ST.schedule.fixed||defaultSchedule().fixed))});
  ST.scheduleSchemes.forEach(function(sc){if(sc.enabled==null)sc.enabled=true;sc.days=sc.days||[];sc.fixed=sc.fixed||[]});
@@ -1627,7 +1638,7 @@ function renderNav(){
  var items=[['work','工作台','M3 10.5 12 3l9 7.5V21H3z'],['add','记卷','M12 5v14M5 12h14'],['analysis','分析','M4 20V10M10 20V4M16 20v-7M22 20H2'],['mistakes','错题','M6 3h9l4 4v14H6zM15 3v5h4M9 12h7M9 16h7'],['recite','背诵','M4 4h7v16H4zM13 4h7v16h-7zM6 8h3M15 8h3'],['notes','知识','M4 5h16v14H4zM8 9h8M8 13h6'],['me','我的','M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4 3.6-6 8-6s8 2 8 6']];
  document.getElementById('nav').innerHTML=items.map(function(it){return '<button class="'+(UI.tab===it[0]?'on':'')+'" data-tab="'+it[0]+'"><svg viewBox="0 0 24 24"><path d="'+it[2]+'"/></svg>'+it[1]+'</button>'}).join('');
 }
-function render(){({work:renderWork,add:renderAdd,exam:renderExam,analysis:renderAnalysis,mistakes:renderMistakes,recite:renderRecite,notes:renderNotes,me:renderMe}[UI.tab]||function(){})()}
+function render(){({work:renderWork,game:renderGame,add:renderAdd,exam:renderExam,analysis:renderAnalysis,mistakes:renderMistakes,recite:renderRecite,notes:renderNotes,me:renderMe}[UI.tab]||function(){})()}
 
 function idbOpen(){return new Promise(function(res,rej){
  if(!window.indexedDB){rej(new Error('当前环境不支持本地存储，请通过 http/https 打开页面'));return}
@@ -1930,12 +1941,105 @@ function rateNote(id,rating){
  if(UI.noteIdx>=q.length){hideSheet();toast('知识点复盘完成 · '+info.tip+(wk?' · '+wk:''));go('work')}
  else{UI.noteRevealed=false;noteFlash(q[UI.noteIdx].n.id);var msg=q[UI.noteIdx].reheat?'未过关，已回炉到本轮末尾'+(wk?' · '+wk:''):wk;if(msg)toast(msg)}
 }
+/* ===== v196 游戏化备考 ===== */
+var GM_SUBJ_COEF={申论:1.5,数量:1.3,资料:1.2,判断:1.2,言语:1.0,常识:0.9};
+var GM_KIND_COEF={normal:1.0,course:0.9,recite:0.8,early:1.2,mock:1.3};
+var GM_TITLES=[
+ {lv:1,name:'备考新人',sub:'启程·初次提笔',avatar:'📖'},
+ {lv:3,name:'勤学书生',sub:'渐入佳境',avatar:'✏️'},
+ {lv:6,name:'刷题能手',sub:'手感正热',avatar:'📝'},
+ {lv:10,name:'笔试达人',sub:'稳操胜券',avatar:'🎓'},
+ {lv:15,name:'面试准将',sub:'临门一脚',avatar:'⚔️'},
+ {lv:21,name:'上岸状元',sub:'金榜题名',avatar:'👑'}
+];
+var GM_CHAIN=[3,7,14,21];
+function gmTitleOf(lv){var cur=GM_TITLES[0];for(var i=0;i<GM_TITLES.length;i++){if(lv>=GM_TITLES[i].lv)cur=GM_TITLES[i]}return cur}
+function gmNextTitle(lv){for(var i=0;i<GM_TITLES.length;i++){if(GM_TITLES[i].lv>lv)return GM_TITLES[i]}return null}
+/* 任务定价：est 分钟 × 科目系数 × 类型系数。task 可能是 AI 计划任务(带 est/ref/text) 或手动任务。 */
+function gmPrice(task){
+ task=task||{};
+ var est=Math.max(5,num(task.est)||20);
+ var text=String(task.text||task.name||'');
+ var subj='言语';
+ if(/申论|作文/.test(text))subj='申论';
+ else if(/数量/.test(text))subj='数量';
+ else if(/资料/.test(text))subj='资料';
+ else if(/判断|图推|图形|逻辑判断/.test(text))subj='判断';
+ else if(/常识|时政|政治/.test(text))subj='常识';
+ var sc=GM_SUBJ_COEF[subj]||1.0,kc=1.0;
+ var ref=task.ref||{},src=String(ref.type||task.source||'');
+ if(/course|网课|课/.test(src))kc=GM_KIND_COEF.course;
+ else if(/material|资料|背诵/.test(src))kc=GM_KIND_COEF.recite;
+ return {xp:Math.round(est*sc*kc),silver:Math.round(est*0.6*sc*kc),est:est,subj:subj,sc:sc,kc:kc};
+}
+function gmAddXp(n){
+ var g=ST.game;g.xp+=n;
+ while(g.xp>=g.xpMax){g.xp-=g.xpMax;g.lv++;g.xpMax=Math.round(g.xpMax*1.25);g.hp=100;toast('🎉 升级！Lv.'+g.lv+' '+gmTitleOf(g.lv).name+' · 精力回满')}
+ return g.lv;
+}
+function gmAddAttr(name,n){var g=ST.game;if(!(name in g.attrs))return;g.attrs[name]=Math.min(100,g.attrs[name]+n)}
+function gmEnsureDay(){
+ var g=ST.game,d=today();
+ if(g.day.date!==d){g.day={date:d,signed:false,fullBonus:false,doneCount:0}}
+ return g.day;
+}
+/* 打卡完成的游戏化结算：同一任务 key 只结算一次（用 claimedTasks 记日期）。 */
+function gmSettle(k,task,undo){
+ var g=ST.game,day=gmEnsureDay(),ck=k+'@'+today();
+ if(!undo){
+  if(g.claimedTasks[ck])return;          // 防重复：同一任务当天只结算一次
+  var p=gmPrice(task);
+  g.claimedTasks[ck]={xp:p.xp,silver:p.silver,attr:p.subj};
+  gmAddXp(p.xp);g.silver+=p.silver;gmAddAttr(p.subj,2);
+  day.doneCount++;
+  /* 签到奖：当天首次打卡，记进 day 供撤销时回退 */
+  if(!day.signed){day.signed=true;day.signXP=10;day.signSilver=5;gmAddXp(10);g.silver+=5}
+  var total=(ST.tasks||[]).filter(function(t){return String(t.date||'')===today()}).length;
+  if(!day.fullBonus&&total>0&&day.doneCount>=total){
+   day.fullBonus=true;day.fullXP=30;day.fullSilver=20;gmAddXp(30);g.silver+=20;g.hp=Math.min(100,g.hp+15);toast('🏅 今日全勤 +30XP +20两')
+  }
+  var chain=gmStreakDays();g.bestStreak=Math.max(g.bestStreak,chain);
+  GM_CHAIN.forEach(function(d){if(chain>=d&&g.chainClaimed.indexOf(d)<0){g.chainClaimed.push(d);g.silver+=d*5;toast('🔥 连签 '+d+' 天 +'+(d*5)+'两')}});
+ }else{
+  var rec=g.claimedTasks[ck];if(!rec)return;
+  // 回退本次任务收益（XP 直接减，不跨级回退等级；避免反复勾选刷分）
+  g.xp=Math.max(0,g.xp-rec.xp);g.silver=Math.max(0,g.silver-rec.silver);
+  if(rec.attr in g.attrs)g.attrs[rec.attr]=Math.max(0,g.attrs[rec.attr]-2);
+  day.doneCount=Math.max(0,day.doneCount-1);
+  // 回退全勤奖（如果是这次触发的）
+  if(day.fullBonus&&day.doneCount<((ST.tasks||[]).filter(function(t){return String(t.date||'')===today()}).length)){
+   g.xp=Math.max(0,g.xp-(day.fullXP||0));g.silver=Math.max(0,g.silver-(day.fullSilver||0));
+   day.fullBonus=false;day.fullXP=0;day.fullSilver=0;
+  }
+  // 回退签到奖（如果是这次触发的、且当天再无已完成打卡）
+  if(day.signed&&day.doneCount===0){
+   g.xp=Math.max(0,g.xp-(day.signXP||0));g.silver=Math.max(0,g.silver-(day.signSilver||0));
+   day.signed=false;day.signXP=0;day.signSilver=0;
+  }
+  delete g.claimedTasks[ck];
+ }
+ save();
+}
+function gmOnTaskDone(k,task){gmSettle(k,task,false)}
+function gmOnTaskUndone(k){gmSettle(k,null,true)}
+function gmStreakDays(){
+ var d=ST.taskDone||{},n=0,cur=new Date();
+ for(var i=0;i<400;i++){
+  var key=fmtDate(cur),has=false;
+  var row=d[key];
+  if(row&&Object.keys(row).length)has=true;
+  if(!has){if(i===0){cur.setDate(cur.getDate()-1);continue}break}
+  n++;cur.setDate(cur.getDate()-1);
+ }
+ return n;
+}
+function fmtDate(d){return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2)}
 function doneKey(t){return ST.taskDone[t]||(ST.taskDone[t]={})}
 function partOf(t,k){var v=doneKey(t)[k];if(!v)return 0;if(v===true)return 100;if(typeof v==='number')return Math.max(0,Math.min(100,v));if(v.p!=null)return Math.max(0,Math.min(100,v.p));return 100}
 function doneScore(t,k){return partOf(t,k)/100}
 function isDone(t,k){return partOf(t,k)>=100}
-function toggleDone(t,k){var d=doneKey(t);if(d[k])delete d[k];else d[k]=true;syncRefDone(k,!!d[k]);(ST.materials||[]).forEach(syncMaterialProgressFromTasks);save()}
-function setPart(t,k,p){var d=doneKey(t);if(p<=0)delete d[k];else if(p>=100)d[k]=true;else d[k]={p:Math.round(p)};syncRefDone(k,p>=100);save()}
+function toggleDone(t,k){var d=doneKey(t);var wasDone=!!d[k];if(wasDone)delete d[k];else d[k]=true;syncRefDone(k,!!d[k]);(ST.materials||[]).forEach(syncMaterialProgressFromTasks);try{if(wasDone)gmOnTaskUndone(k);else gmOnTaskDone(k,taskByDoneKey(k))}catch(e){}save()}
+function setPart(t,k,p){var d=doneKey(t);var wasFull=partOf(t,k)>=100;if(p<=0)delete d[k];else if(p>=100)d[k]=true;else d[k]={p:Math.round(p)};syncRefDone(k,p>=100);var nowFull=partOf(t,k)>=100;try{if(!wasFull&&nowFull)gmOnTaskDone(k,taskByDoneKey(k));else if(wasFull&&!nowFull)gmOnTaskUndone(k)}catch(e){}save()}
 /* 今日任务 / 今日安排打勾 → 引用到的网课讲次、资料专题同步打卡；取消勾则还原本次自动改动。
    只动「这次由打卡自动改的」那一项：用户之前手动打过勾的进度不会被取消任务时抹掉。 */
 function taskByDoneKey(k){
@@ -5117,9 +5221,49 @@ function loadStemImg(m,imgId){
  idbGet(m.stemImgId).then(function(src){var el=document.getElementById(imgId);if(el&&src)el.src=src}).catch(function(){});
 }
 
+function renderGame(){
+ var g=ST.game,t=gmTitleOf(g.lv),nt=gmNextTitle(g.lv),day=gmEnsureDay();
+ var h='<div class="head"><h1>备考成长</h1><button class="btn sm" data-act="game-help">规则</button></div>';
+ h+='<div class="gm-hero"><div class="gm-avatar"><span>'+t.avatar+'</span><span class="gm-lv">Lv.'+g.lv+'</span></div><div class="gm-main">'
+   +'<div class="gm-name">备考者 · Lv.'+g.lv+'</div>'
+   +'<div class="gm-title">'+esc(t.name)+' · '+esc(t.sub)+'</div>'
+   +'<div class="gm-xpbar"><i style="width:'+Math.round(g.xp/g.xpMax*100)+'%"></i></div>'
+   +'<div class="gm-xpnum">XP '+g.xp+' / '+g.xpMax+'　'+(nt?('下一称号 Lv.'+nt.lv+' '+nt.name):'已达最高称号')+'</div>'
+   +'</div></div>';
+ h+='<div class="gm-stats"><div class="gm-stat silver"><div class="v">'+g.silver+'</div><div class="l">银两</div></div>'
+   +'<div class="gm-stat streak"><div class="v">'+gmStreakDays()+'</div><div class="l">连签天</div></div>'
+   +'<div class="gm-stat hp"><div class="v">'+g.hp+'</div><div class="l">精力</div></div>'
+   +'<div class="gm-stat"><div class="v">'+g.bestStreak+'</div><div class="l">最佳连签</div></div></div>';
+ // 每日打卡
+ var totalToday=(ST.tasks||[]).filter(function(x){return String(x.date||'')===today()}).length;
+ h+='<div class="gm-sect">今日打卡 <span>'+day.doneCount+' / '+totalToday+' 任务</span></div>';
+ h+='<div class="gm-daily'+(day.fullBonus?' done':'')+'"><div class="top"><div class="t">'+(day.fullBonus?'今日全勤 · 已达标':(day.signed?'今日已签到':'今日签到 · 未打卡'))+'</div><div class="st">完成 '+day.doneCount+' / '+totalToday+'</div></div>'
+   +'<div class="grid"><div class="cell'+(day.signed?' on':'')+'"><div class="v">+10</div><div class="l">签到奖 XP</div></div>'
+   +'<div class="cell'+(day.fullBonus?' on':'')+'"><div class="v">+30</div><div class="l">全勤奖 XP</div></div>'
+   +'<div class="cell"><div class="v">'+gmStreakDays()+'</div><div class="l">连签天</div></div></div>'
+   +'<div class="gm-ladder">'+GM_CHAIN.map(function(d){return '<div class="ld'+(gmStreakDays()>=d?' reached':'')+'">连'+d+'天 +'+(d*5)+'两</div>'}).join('')+'</div></div>';
+ // 属性
+ h+='<div class="gm-sect">六维属性 <span>按任务科目提升</span></div><div class="gm-attrs">';
+ ['言语','判断','资料','常识','申论','恒心'].forEach(function(a){
+  h+='<div class="gm-attr"><div class="t">'+a+' <b>'+g.attrs[a]+'</b></div><div class="b"><i style="width:'+g.attrs[a]+'%"></i></div></div>';
+ });
+ h+='</div>';
+ // 今日任务定价一览
+ var tl=(ST.tasks||[]).filter(function(x){return String(x.date||'')===today()});
+ h+='<div class="gm-sect">今日任务定价 <span>按 est 自动算</span></div>';
+ if(!tl.length){h+='<div class="tiny muted">今天还没有任务。去「工作台」导入 AI 计划或加任务后，这里会按每条的预计分钟自动算经验银两。</div>'}
+ else{tl.forEach(function(t){
+  var p=gmPrice(t),key=doneKey(today()),isd=!!key[String(t.id)];
+  h+='<div class="gm-task'+(isd?' done':'')+'"><div class="ico">📌</div><div class="nm">'+esc(t.text||'任务')+'<small>'+p.est+'分 · '+p.subj+' → +'+p.xp+'XP +'+p.silver+'两</small></div><div class="pay">'+(isd?'✓':'待打卡')+'</div></div>';
+ })}
+ h+='<div class="card" style="margin-top:12px"><div class="tiny muted">累计（只增不减）：总专注 '+g.totalFocus+' 分 · 总做题 '+g.totalQ+' · 累计罚单 '+g.totalFine+' 两。银两 / 经验 / 属性都存在本机，随备份一起导出。值守 APK 的罚单通过导入包并回这里（待打通）。</div></div>';
+ document.getElementById('page-game').innerHTML=h;
+}
 function renderMe(){
  var h='<div class="head"><h1>我的</h1></div>';
  h+='<div class="grid3" style="margin-bottom:10px"><div class="metric"><div class="l">套卷</div><div class="v">'+ST.papers.length+'</div></div><div class="metric"><div class="l">错题</div><div class="v">'+ST.mistakes.length+'</div></div><div class="metric"><div class="l">周期任务</div><div class="v">'+ST.habits.length+'</div></div></div>';
+ var _gt=gmTitleOf(ST.game.lv);
+ h+='<div class="card" style="margin-bottom:10px;background:linear-gradient(145deg,#EFEAF7,#F6EEF4);border-color:#E4DAF0"><div class="head" style="margin-bottom:6px"><h2 style="color:#6A5C89">🌱 备考成长 · '+_gt.avatar+' '+esc(_gt.name)+' Lv.'+ST.game.lv+'</h2><button class="btn sm primary" data-act="go-game">进入</button></div><div class="tiny muted" style="color:#8A7FA0">XP '+ST.game.xp+'/'+ST.game.xpMax+' · 银两 '+ST.game.silver+' · 连签 '+gmStreakDays()+' 天。完成任务自动赚经验银两、升级换称号。</div></div>';
  h+='<div class="card"><div class="head"><h2>今日上限</h2><span class="small muted">每天最多复盘几道闪卡</span></div><div class="row"><input id="set-limit" type="number" value="'+esc(ST.settings.dailyLimit||5)+'" style="flex:1"><button class="btn primary" data-act="save-limit">保存</button></div></div>';
  h+='<div class="card"><div class="head"><h2>每日知识点上限</h2><span class="small muted">和错题的 5 道分开</span></div><div class="row"><input id="set-note-limit" type="number" value="'+esc(ST.settings.noteLimit||3)+'" style="flex:1"><button class="btn primary" data-act="save-note-limit">保存</button></div></div>';
  var anti=srsAntiEnabled();
@@ -8173,6 +8317,12 @@ document.addEventListener('click',function(e){
  var el=e.target.closest('[data-act]');if(!el)return;
  var a=el.getAttribute('data-act'),id=el.getAttribute('data-id'),v=el.getAttribute('data-v');
  if(!guardViewEdit(a))return;
+ if(a==='go-game'){go('game');return}
+ if(a==='game-help'){showSheet('<h2>备考成长 · 规则</h2><div class="note" style="margin-bottom:10px;line-height:1.9">'
+  +'<b>赚经验/银两：</b>工作台任务打卡即可，按每条任务的预计分钟（est）自动算，不用手填。基础每1分钟=1XP+0.6两；申论×1.5、数量×1.3、资料/判断×1.2、言语×1.0、常识×0.9；网课×0.9、背诵×0.8。<br>'
+  +'<b>升级/人设：</b>攒够经验升级，称号和头像随等级进阶：备考新人→勤学书生→刷题能手→笔试达人→面试准将→上岸状元。<br>'
+  +'<b>每日打卡：</b>当天首次打卡+10XP+5两；全部任务打完+30XP+20两；连签3/7/14/21天各有额外奖励（漏一天次日补上不断链）。<br>'
+  +'<b>诚实边界：</b>这些数字都存在你手机本地，能手动改；约束力来自"看得见的成长"，不靠数字本身。值守 APK 的罚单后续通过导入包并进银两账本。</div><button class="btn wide" data-act="sheet-close">知道了</button>');return}
  if(a==='overflow-toggle'){UI.overflowOpen=!UI.overflowOpen;renderWork();return}
  if(a==='overdue-sheet'){overdueSheet();return}
  if(a==='rolled-sheet'){rolledSheet();return}
