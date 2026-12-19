@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v205';
+var APP_VER='v206';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -37,12 +37,28 @@ function setTargetOfType(type,track,val){
  var tk=track||activeTrack();ST.settings.targets[tk]=ST.settings.targets[tk]||{};
  ST.settings.targets[tk][type]=val;
 }
+/* v206 申论卷种：A省市级 / B县乡 / C行政执法。陕西申论按职位层级分别命题，
+   三卷题型重心不同。只切「练什么题型 / 方法速查 / 练习任务池」；资料池共用不动。 */
+var SL_PAPERS={
+ A:{name:'省市级',en:'A卷',focus:'综合分析 + 应用文',topics:['综合分析（词句理解）','应用文（发言稿/公开信）','归纳概括','提出对策','文章写作'],
+    pool:['申论 · 综合分析（词句理解）真题 1 题 + 拆逻辑','申论 · 应用文（发言稿/公开信）1 题 + 对格式','申论 · 归纳概括真题 1 题（300 字内）','申论 · 提出对策真题 1 题 + 对照要点','申论 · 文章写作提纲 1 篇（列 5 段要点）','申论 · 小题 3 道限时练','申论 · 省市级整卷限时作答 + 批改'],
+    method:'申论 A 卷（省市级）：材料宏观、站位要高。重头是综合分析（词句理解，按「解释含义→多角度分析→得出结论」答）和应用文（发言稿/经验交流/公开信，格式 + 身份别写错）；大作文 40 分、800–1200 字。概括找准问题/成效条理写清。'},
+ B:{name:'县乡级',en:'B卷',focus:'概括 + 问题对策 + 发言提纲',topics:['概括归纳','概括做法','问题+对策','贯彻执行（发言提纲/简报）','文章写作'],
+    pool:['申论 · 概括做法真题 1 题（案例型材料）','申论 · 概括经验真题 1 题 + 标得分点','申论 · 问题+对策真题 1 题 + 对照要点','申论 · 贯彻执行（发言提纲/工作简报）1 题','申论 · 文章写作提纲 1 篇','申论 · 小题 3 道限时练','申论 · 县乡级整卷限时作答 + 批改'],
+    method:'申论 B 卷（县乡级）：材料多是鲜活案例（产业/基层治理），重细节提炼。固定五题模式「概括 2 题 + 问题对策 + 发言提纲/简报 + 作文」；概括要逐条摘准做法成效，对策须针对材料里的具体问题，发言提纲重格式和条理，大作文 40–60 分。'},
+ C:{name:'行政执法',en:'C卷',focus:'概括 + 问题对策 + 依法办事',topics:['归纳概括','问题+对策','应用文（说明/方案）','文章写作'],
+    pool:['申论 · 概括举措真题 1 题（执法材料）','申论 · 问题+建议真题 1 题 + 对照要点','申论 · 应用文（澄清说明/工作方案）1 题','申论 · 文章写作提纲 1 篇','申论 · 小题 3 道限时练','申论 · 执法卷整卷限时作答 + 批改'],
+    method:'申论 C 卷（行政执法）：不考词句理解型综合分析，改考依法办事 + 公共服务。材料围绕法治化营商环境、柔性执法、数字执法、执法监督，身份常是执法机关工作人员；作答要有法治视角、措施合法合规。应用文常是澄清说明/案例介绍/监督卡，大作文 40 分、800–1000 字。'}
+};
+function shenlunPaper(){return (ST&&ST.examCfg&&ST.examCfg.shenlunPaper)||'A'}
+function slPaperCfg(){return SL_PAPERS[shenlunPaper()]||SL_PAPERS.A}
+function switchShenlunPaper(p){ST=ST||{};ST.examCfg=ST.examCfg||{};ST.examCfg.shenlunPaper=p;if(SL_PAPERS[p])ST.examCfg.shenlunVariant=p==='A'?'guokao':'shaanxi'}
 var SL=[{key:'summary',name:'归纳概括'},{key:'analysisq',name:'综合分析'},{key:'proposal',name:'提出对策'},{key:'execute',name:'贯彻执行'},{key:'essay',name:'大作文'}];
 /* ===== v193 考试品类配置层：通用框架，科目/模块树可配（考公默认，老数据自动兼容） =====
    XC/SL 继续作为考公默认常量供旧逻辑使用；自定义科目走 subjectModules() 等函数，互不干扰。 */
 var BUILTIN_KIND={id:'gongkao',name:'考公',subjects:[
  {key:'xingce',name:'行测',mode:'mcq',examMin:120,modules:XC.map(function(m){return {key:m.key,name:m.name,total:m.total,subs:(m.subs||[]).map(function(s){return {key:s.key,name:s.name,total:s.total}})}})},
- {key:'shenlun',name:'申论',mode:'subjective',examMin:150,modules:SL.map(function(s){return {key:s.key,name:s.name,total:0,subs:[]}})}
+ {key:'shenlun',name:'申论',mode:'subjective',examMin:180,modules:SL.map(function(s){return {key:s.key,name:s.name,total:0,subs:[]}})}
 ]};
 /* v194 考研预置骨架：通用四科（政治/英语/数学/专业课），模块 + 计划/行动/方法/档位四张表一起预置。
    所有 key 用固定字符串（不用时间戳），保证计划/档位表能对上；用户可在配置里改名改题量。 */
@@ -105,8 +121,8 @@ function uidKey(name){return String(name||'').replace(/[^A-Za-z0-9\u4e00-\u9fa5]
    kindHasTables() 判断当前品类是否带自己的计划/档位表。 */
 function kindHasTables(){var k=activeKind();return !!(k&&k.id!=='gongkao'&&(k.planTpl||k.tiers||k.actions||k.methods))}
 function kindTpl(stage){var k=activeKind();return (k.planTpl&&k.planTpl[stage])||PLAN_TPL[stage]||{}}
-function kindAction(mod){var k=activeKind();return (k.actions&&k.actions[mod])||ACTION_POOL[mod]||ACTION_POOL.common||['专项练习 + 错题归因']}
-function kindMethod(k){var kk=activeKind();return (kk.methods&&kk.methods[k])||WHOLE_METHODS[k]||''}
+function kindAction(mod){var k=activeKind();if(mod==='shenlun'&&!(k.actions&&k.actions.shenlun))return slPaperCfg().pool;return (k.actions&&k.actions[mod])||ACTION_POOL[mod]||ACTION_POOL.common||['专项练习 + 错题归因']}
+function kindMethod(k){var kk=activeKind();if(k==='shenlun'&&!(kk.methods&&kk.methods.shenlun))return slPaperCfg().method;return (kk.methods&&kk.methods[k])||WHOLE_METHODS[k]||''}
 function kindTierGet(tier){var k=activeKind();return (k.tiers&&k.tiers[tier])||ST.tiers[tier]||TIER_DEF[tier]||TIER_DEF['70']}
 function kindTierSet(tier,data){var k=activeKind();if(kindHasTables()){k.tiers=k.tiers||{};k.tiers[tier]=data}else{ST.tiers[tier]=data}}
 function planModsFor(subjKey){/* 计划生成用：当前科目模块（考研按科目单独排） */var list=subjectModules(subjKey);return list.length?list:XC}
@@ -3024,7 +3040,7 @@ function planBuildWhole(cfg){
  var rpMistakes=(ST.mistakes||[]).filter(function(m){return m&&m.content}).slice(0,80);
  var rpNotes=(ST.notes||[]).filter(function(n){return n&&n.kind!=='word'&&n.kind!=='affair'&&n.term}).slice(0,80);
  var rpRecite=(ST.milestones||[]).slice(0,20);
- var SL_TOPICS=['概括归纳','提出对策','综合分析','贯彻执行（公文）','文章写作'];
+ var SL_TOPICS=slPaperCfg().topics;
  var COMMON_TOPICS=['近一年时政要闻','重要会议与政策文件','科技 / 文史高频','重大成果与热点','法律与国情'];
  for(var d=0;d<D;d++){
   var date=addDays(start,d),slot=0,st=stageRange.find(function(s){return date>=s.from&&date<=s.to})||stageRange[stageRange.length-1];
@@ -4273,7 +4289,7 @@ var EXAM_MODS={xingce:XC.map(function(x){return {key:x.key,name:x.name}}),shenlu
 var AUDIO_PROFILE={
  xingce:{skip:1817,examMin:120,start:'30:17',end:'2:30:17',pre:[[619,'播报考场规则'],[1217,'启封试卷'],[1517,'分发试卷及草稿纸']],marks:[[1800,'还剩 90 分钟'],[6300,'还剩 15 分钟']]},
  shenlun_guokao:{skip:1807,examMin:180,start:'30:07',end:'3:30:07',pre:[[607,'播报考场规则'],[1207,'启封试卷'],[1507,'分发试卷及草稿纸']],marks:[[1800,'还剩 150 分钟'],[9900,'还剩 15 分钟']]},
- shenlun_shaanxi:{skip:1807,examMin:150,start:'30:07',end:'3:00:07',pre:[[607,'播报考场规则'],[1207,'启封试卷'],[1507,'分发试卷及草稿纸']],marks:[[1800,'还剩 120 分钟'],[8100,'还剩 15 分钟']]}
+ shenlun_shaanxi:{skip:1807,examMin:180,start:'30:07',end:'3:30:07',pre:[[607,'播报考场规则'],[1207,'启封试卷'],[1507,'分发试卷及草稿纸']],marks:[[1800,'还剩 150 分钟'],[9900,'还剩 15 分钟']]}
 };
 function audioProfile(type){return type==='xingce'?AUDIO_PROFILE.xingce:AUDIO_PROFILE['shenlun_'+shenlunVariant()]}
 function examDef(){return UI.exam||null}
@@ -4867,7 +4883,8 @@ function renderAnalysis(){
  var dr=draftPapers().length;
  var h='<div class="head"><h1>分析</h1><span class="small muted">共 '+list.length+' 套卷'+(dr?' · '+dr+' 套待补录':'')+'</span></div>';
  var at=activeTrack();
- h+='<div class="card" style="margin-bottom:10px;padding:10px 12px"><div class="row" style="align-items:center;gap:8px"><span class="tiny muted" style="flex:none">当前备考</span><div class="seg" style="flex:1;margin:0"><button class="'+(at==='guokao'?'on':'')+'" data-act="track-switch" data-v="guokao">国考</button><button class="'+(at==='shaanxi'?'on':'')+'" data-act="track-switch" data-v="shaanxi">陕西省考</button></div></div><div class="tiny muted" style="margin-top:7px">切换只改题量 / 时长 / 目标线；卷库、错题、资料库全部共用，不会隐藏。目标线：行测 '+targetOfType('xingce')+' · 申论 '+targetOfType('shenlun')+'</div></div>';
+ var sp=shenlunPaper(),spc=slPaperCfg();
+ h+='<div class="card" style="margin-bottom:10px;padding:10px 12px"><div class="row" style="align-items:center;gap:8px"><span class="tiny muted" style="flex:none">当前备考</span><div class="seg" style="flex:1;margin:0"><button class="'+(at==='guokao'?'on':'')+'" data-act="track-switch" data-v="guokao">国考</button><button class="'+(at==='shaanxi'?'on':'')+'" data-act="track-switch" data-v="shaanxi">陕西省考</button></div></div><div class="row" style="align-items:center;gap:8px;margin-top:8px"><span class="tiny muted" style="flex:none">申论卷种</span><div class="seg" style="flex:1;margin:0"><button class="'+(sp==='A'?'on':'')+'" data-act="sl-paper" data-v="A">A 省市级</button><button class="'+(sp==='B'?'on':'')+'" data-act="sl-paper" data-v="B">B 县乡</button><button class="'+(sp==='C'?'on':'')+'" data-act="sl-paper" data-v="C">C 执法</button></div></div><div class="tiny muted" style="margin-top:7px">切换只改题量 / 时长 / 目标线 / 申论练什么题型；卷库、错题、资料库全部共用，不会隐藏。目标线：行测 '+targetOfType('xingce')+' · 申论 '+targetOfType('shenlun')+'<br>当前申论（'+spc.en+'·'+spc.name+'）重心：'+spc.focus+'</div></div>';
  h+='<div class="seg" style="margin-bottom:10px"><button class="on" data-act="ana-mode" data-v="paper">📄 套卷</button><button data-act="ana-mode" data-v="practice">📘 练习册</button></div>';
  h+='<div class="seg" style="margin-bottom:10px">'+activeSubjects().map(function(s){return '<button class="'+(UI.anaType===s.key?'on':'')+'" data-act="ana-type" data-v="'+esc(s.key)+'">'+esc(s.name)+'</button>'}).join('')+'</div>';
  h+='<div class="chips"><button class="chip '+(UI.source==='全部'?'on':'')+'" data-act="ana-src" data-v="全部">全部</button>'+SOURCES.map(function(s){return '<button class="chip '+(UI.source===s?'on':'')+'" data-act="ana-src" data-v="'+s+'">'+s+'</button>'}).join('')+'</div>';
@@ -9302,6 +9319,7 @@ else if(a==='new-mistake'){UI.newImg='';UI.newAimg='';UI.newStem='';UI.rmImg=fal
  else if(a==='open-link'){var ln=ST.notes.find(function(x){return x.id===id}).links[parseInt(el.getAttribute('data-i'),10)];if(ln.type==='mistake'){mistakeDetail(ln.id)}else{hideSheet();go('work');setTimeout(function(){manageCourse(ln.id)},50)}}
  else if(a==='save-targets'){['guokao','shaanxi'].forEach(function(tk){['xingce','shenlun'].forEach(function(tp){var inp=document.getElementById('set-target-'+tk+'-'+tp);if(inp){var nv=num(inp.value);if(nv!=null)setTargetOfType(tp,tk,nv)}})});save();toast('两套目标分已保存');renderMe()}
  else if(a==='track-switch'){switchTrack(v);save();applyVariantTotals();render();toast('已切到'+trackName(v)+'：题量/时长/目标线已更新，资料全部保留')}
+ else if(a==='sl-paper'){switchShenlunPaper(v);save();render();toast('申论切到'+slPaperCfg().en+'·'+slPaperCfg().name+'：练习池/方法已更新，资料全部保留')}
  else if(a==='copy-tool-url'){var ti=document.getElementById('tool-url');if(ti){try{ti.select();document.execCommand('copy');toast('地址已复制')}catch(e){toast('请长按地址手动复制')}}}
  else if(a==='export-library'){exportLibrary()}
  else if(a==='prompt-sheet'){aiNeedsSheet('prompts')}
