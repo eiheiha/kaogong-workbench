@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v197';
+var APP_VER='v199';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -5249,17 +5249,17 @@ function loadStemImg(m,imgId){
  idbGet(m.stemImgId).then(function(src){var el=document.getElementById(imgId);if(el&&src)el.src=src}).catch(function(){});
 }
 
-function renderGame(){
+function gameBodyHTML(){
  var g=ST.game;
  if(!g.props||typeof g.props!=='object')g.props={fine:0,time:0};  // 容错：外部旧备份可能缺 props
  if(g.props.fine==null)g.props.fine=0;if(g.props.time==null)g.props.time=0;
  var t=gmTitleOf(g.lv),nt=gmNextTitle(g.lv),day=gmEnsureDay();
- var h='<div class="head"><h1>备考成长</h1><button class="btn sm" data-act="game-help">规则</button></div>';
+ var h='';
  h+='<div class="gm-hero"><div class="gm-avatar"><span>'+t.avatar+'</span><span class="gm-lv">Lv.'+g.lv+'</span></div><div class="gm-main">'
    +'<div class="gm-name">备考者 · Lv.'+g.lv+'</div>'
    +'<div class="gm-title">'+esc(t.name)+' · '+esc(t.sub)+'</div>'
    +'<div class="gm-xpbar"><i style="width:'+Math.round(g.xp/g.xpMax*100)+'%"></i></div>'
-   +'<div class="gm-xpnum">XP '+g.xp+' / '+g.xpMax+'　'+(nt?('下一称号 Lv.'+nt.lv+' '+nt.name):'已达最高称号')+'</div>'
+   +'<div class="gm-xpnum">XP '+g.xp+' / '+g.xpMax+'　'+(nt?('距「'+nt.name+'」还差 '+(nt.lv-g.lv)+' 级（Lv.'+nt.lv+'）'):'已达最高称号')+'</div>'
    +'<div class="gm-bonus">💰 等级加成：任务银两 ×'+gmLvBonus().toFixed(2)+(gmLvBonus()>1?' · 升级就涨收益':' · 升到 Lv.3 开始涨')+'</div>'
    +'</div></div>';
  h+='<div class="gm-stats"><div class="gm-stat silver"><div class="v">'+g.silver+'</div><div class="l">银两</div></div>'
@@ -5299,17 +5299,52 @@ function renderGame(){
    +'<button class="btn sm" data-act="gm-exchange" data-id="'+x.id+'"'+(can?'':' disabled')+'>'+x.cost+' XP</button></div>';
  });
  h+='</div><div class="tiny muted" style="margin:6px 0 0">兑换后券存这里，值守 APP 的罚单/放风票会直接用同一份券抵扣，不用手动传。</div>';
+ // v199：账房（从守卫页迁来，归到备考成长这一层）
+ h+='<div class="gm-sect">账房 · 罚单 · 放风票 <span>和值守罚单同一份</span></div>';
+ h+='<div class="card" style="margin-bottom:10px"><div class="row"><div class="tiny muted">当前银两</div><div id="gm-led-balance" style="font-size:20px;font-family:Georgia,serif;color:#6A5C89;font-weight:600">--</div></div>'
+  +'<div class="row" style="margin-top:6px"><span class="tiny muted" id="gm-led-today">今日罚单 -- · 扣罚 -- 两</span><span class="tiny muted" id="gm-led-ticket">游戏票 --</span></div>'
+  +'<div id="gm-led-fines" class="tiny muted" style="margin-top:8px;line-height:1.7"></div>'
+  +'<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">'
+  +'<button class="btn sm" data-act="gm-led-share">分享罚单卡</button>'
+  +'<button class="btn sm" data-act="gm-buy" data-id="phone">刷手机30分 · 20两</button>'
+  +'<button class="btn sm" data-act="gm-buy" data-id="drama">看一集剧 · 35两</button>'
+  +'<button class="btn sm" data-act="gm-buy" data-id="game">打一局游戏 · 25两</button>'
+  +'<button class="btn sm" data-act="gm-ticket-return">归位打卡</button>'
+  +'</div><div class="tiny muted" style="margin-top:6px">赎票后计时，到点要拍照归位；没归位记罚单并停售当天游戏票。券在上面的「经验兑换」里换。</div></div>';
  // v197：强制值守入口（合成后 APK 里跳到 guard.html）
  h+='<div class="gm-sect">监督值守 <span>到点自启 · 摄像头 · 到位打卡</span></div>';
- h+='<div class="card" style="margin-bottom:10px;background:linear-gradient(145deg,#EFEAF7,#F6EEF4);border-color:#E4DAF0"><div class="tiny muted" style="color:#8A7FA0;line-height:1.7">早起 / 下午 / 晚间到点弹划不掉的通知，拍照连人销卯；摄像头盯着离席/瞌睡/低头；违规扣的银两和这里的账本是同一份。</div><button class="btn primary wide" style="margin-top:8px" data-act="go-guard">🛡 打开强制值守</button></div>';
+ h+='<div class="card" style="margin-bottom:10px;background:linear-gradient(145deg,#EFEAF7,#F6EEF4);border-color:#E4DAF0"><div class="tiny muted" style="color:#8A7FA0;line-height:1.7">值守时段到点弹划不掉的通知，拍照销卯；摄像头盯着离席/瞌睡/低头；违规扣的银两和这里的账本是同一份。</div><button class="btn primary wide" style="margin-top:8px" data-act="go-guard">🛡 打开强制值守</button></div>';
  h+='<div class="card" style="margin-top:12px"><div class="tiny muted">累计（只增不减）：总专注 '+g.totalFocus+' 分 · 总做题 '+g.totalQ+' · 累计罚单 '+g.totalFine+' 两。银两 / 经验 / 属性都存在本机，随备份一起导出。值守和备考成长共用这一份账本。</div></div>';
- document.getElementById('page-game').innerHTML=h;
+ return h;
+}
+/* v199：账房数据异步填充（APK 里走原生插件，网页版留空不影响） */
+function refreshGameLedger(){
+ try{
+  if(!(window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.WatchGuard))return;
+  var WG=window.Capacitor.Plugins.WatchGuard;
+  if(!WG.getLedger)return;
+  WG.getLedger().then(function(s){
+   if(!s)return;
+   var b=document.getElementById('gm-led-balance');if(b)b.textContent=(s.balance!=null?s.balance:'--');
+   var t=document.getElementById('gm-led-today');if(t)t.textContent='今日罚单 '+(s.todayCount||0)+' · 扣罚 '+(s.todayFine||0)+' 两';
+   var tk=document.getElementById('gm-led-ticket');if(tk)tk.textContent='游戏票 '+(s.ticketBanned?'已停售':'可售');
+   var fl=document.getElementById('gm-led-fines');
+   if(fl){var arr=[];try{arr=JSON.parse(s.fines||'[]')}catch(e){};var day=new Date().toISOString().slice(0,10);var mine=arr.filter(function(x){return x.date===day}).slice(-3).reverse();fl.innerHTML=mine.length?mine.map(function(x){return (x.time||'')+' · '+(x.reason||'')+' -'+(x.amount||0)+'两'}).join('<br>'):'今天还没有罚单';}
+  }).catch(function(){});
+ }catch(e){}
+}
+function renderGame(){
+ document.getElementById('page-game').innerHTML='<div class="head"><h1>备考成长</h1><button class="btn sm" data-act="game-help">规则</button></div>'+gameBodyHTML();
+ refreshGameLedger();
 }
 function renderMe(){
  var h='<div class="head"><h1>我的</h1></div>';
  h+='<div class="grid3" style="margin-bottom:10px"><div class="metric"><div class="l">套卷</div><div class="v">'+ST.papers.length+'</div></div><div class="metric"><div class="l">错题</div><div class="v">'+ST.mistakes.length+'</div></div><div class="metric"><div class="l">周期任务</div><div class="v">'+ST.habits.length+'</div></div></div>';
- var _gt=gmTitleOf(ST.game.lv);
- h+='<div class="card" style="margin-bottom:10px;background:linear-gradient(145deg,#EFEAF7,#F6EEF4);border-color:#E4DAF0"><div class="head" style="margin-bottom:6px"><h2 style="color:#6A5C89">🌱 备考成长 · '+_gt.avatar+' '+esc(_gt.name)+' Lv.'+ST.game.lv+'</h2><button class="btn sm primary" data-act="go-game">进入</button></div><div class="tiny muted" style="color:#8A7FA0">XP '+ST.game.xp+'/'+ST.game.xpMax+' · 银两 '+ST.game.silver+' · 连签 '+gmStreakDays()+' 天。完成任务自动赚经验银两、升级换称号。</div></div>';
+ h+='<div class="head" style="margin:14px 0 8px"><h2 style="color:#6A5C89">🌱 备考成长</h2><button class="btn sm" data-act="game-help">规则</button></div>';
+ h+=gameBodyHTML();
+ var sopen=!!UI.meSettingsOpen;
+ h+='<div class="card" style="margin-top:14px"><div class="head" style="margin-bottom:0"><h2>⚙ 设置</h2><button class="btn sm" data-act="me-settings-toggle">'+(sopen?'收起 ▲':'展开 ▼')+'</button></div>';
+ h+='<div id="me-settings-body" style="'+(sopen?'':'display:none;')+'margin-top:12px">';
  h+='<div class="card"><div class="head"><h2>今日上限</h2><span class="small muted">每天最多复盘几道闪卡</span></div><div class="row"><input id="set-limit" type="number" value="'+esc(ST.settings.dailyLimit||5)+'" style="flex:1"><button class="btn primary" data-act="save-limit">保存</button></div></div>';
  h+='<div class="card"><div class="head"><h2>每日知识点上限</h2><span class="small muted">和错题的 5 道分开</span></div><div class="row"><input id="set-note-limit" type="number" value="'+esc(ST.settings.noteLimit||3)+'" style="flex:1"><button class="btn primary" data-act="save-note-limit">保存</button></div></div>';
  var anti=srsAntiEnabled();
@@ -5326,9 +5361,11 @@ h+='<div class="card"><h2 style="margin-bottom:9px">数据管理 / 云备份</h2
 h+='<div class="card"><h2 style="margin-bottom:8px;">电脑端 PDF 框选工具</h2><div class="note blue" style="margin-bottom:10px">电脑上打开下面的地址，上传题目 PDF 和答案 PDF，用鼠标拖框选题目 → 导出框选包 JSON → 回到「错题本 → 导入框选包」传到手机。手机屏幕小，批量录题用电脑更省力。</div><div class="row"><input id="tool-url" readonly value="https://eiheiha.github.io/kaogong-workbench/pdf-tool.html" style="flex:1;font-size:12px" onclick="this.select()"><button class="btn primary" data-act="copy-tool-url">复制</button></div><button class="btn sm" data-act="export-library" style="margin-top:10px;">导出套卷 + 知识点 + 资料/练习册给电脑</button><div class="tiny muted" style="margin-top:6px;">导出的 JSON 在电脑工具页顶部导入：套卷、资料库书名都能作为新题默认来源，知识点可关联错题，练习册专题正确率在电脑端也能查看。</div></div>';
 
  h+='<div class="card"><h2 style="margin-bottom:8px;">让 AI 帮我做词表 / 时政考点</h2><div class="note" style="margin-bottom:10px">这里存着两段提示词，复制给任意 AI 就能按统一格式生成词表或考点，回来一键导入。不用再翻文档、也不怕忘。</div><button class="btn primary wide" data-act="word-import-sheet">导入词表</button><button class="btn wide" data-act="affair-import-sheet" style="margin-top:8px;">导入时政 / 内置考点（8 条）</button><button class="btn wide" data-act="prompt-sheet" style="margin-top:8px;">打开提示词（可一键复制）</button></div>';
+ h+='</div></div>'; // 收起设置折叠区
 
- h+='<div class="small muted" style="text-align:center;padding:8px 0 20px">考公工作台 · 本地离线版 '+APP_VER+'</div>';
+ h+='<div class="small muted" style="text-align:center;padding:8px 0 20px">考公罗盘 · 本地离线版 '+APP_VER+'</div>';
  document.getElementById('page-me').innerHTML=h;
+ refreshGameLedger();
 }
 
 function generateList(text){
@@ -8364,17 +8401,21 @@ document.addEventListener('click',function(e){
  var a=el.getAttribute('data-act'),id=el.getAttribute('data-id'),v=el.getAttribute('data-v');
  if(!guardViewEdit(a))return;
  if(a==='go-game'){go('game');return}
+ if(a==='me-settings-toggle'){UI.meSettingsOpen=!UI.meSettingsOpen;renderMe();return}
  if(a==='gm-exchange'){gmExchange(el.getAttribute('data-id'));return}
+ if(a==='gm-led-share'){try{window.Capacitor.Plugins.WatchGuard.shareFineCard().then(function(){toast('已调起罚单卡片')}).catch(function(e){toast('失败：'+(e&&e.message||e))})}catch(e){toast('需 APK 环境')};return}
+ if(a==='gm-buy'){try{window.Capacitor.Plugins.WatchGuard.buyTicket({type:el.getAttribute('data-id')}).then(function(r){toast(r&&r.ok?'赎票成功，开始计时':((r&&r.msg)||'赎票失败'));refreshGameLedger()}).catch(function(e){toast('失败：'+(e&&e.message||e))})}catch(e){toast('需 APK 环境')};return}
+ if(a==='gm-ticket-return'){try{window.Capacitor.Plugins.WatchGuard.openSpotCapture({slot:'ticket'}).then(function(){toast('已打开归位打卡')}).catch(function(e){toast('失败：'+(e&&e.message||e))})}catch(e){toast('需 APK 环境')};return}
  if(a==='go-guard'){
-  /* 合成版：APK 里跳到同目录的 guard.html；网页版提示去装 APK */
-  if(window.Capacitor&&window.Capacitor.Plugins){location.href='guard.html'}
+  /* 合成版：APK 里跳到同目录的 guard.html，记下来源页签供返回；网页版提示去装 APK */
+  if(window.Capacitor&&window.Capacitor.Plugins){try{localStorage.setItem('kg_guard_from',UI.tab||'me')}catch(e){};location.href='guard.html'}
   else{showSheet('<h2>强制值守在 APP 里</h2><div class="note" style="line-height:1.8">强制值守（到点自启、摄像头识别、到位打卡、罚单）需要安卓 APP 的系统权限，网页版用不了。请装「考公值守」APP，在「备考成长 → 强制值守」里打开。</div><button class="btn wide" data-act="sheet-close">知道了</button>')}
   return;
  }
  if(a==='game-help'){showSheet('<h2>备考成长 · 规则</h2><div class="note" style="margin-bottom:10px;line-height:1.9">'
   +'<b>赚经验/银两：</b>工作台任务打卡即可，按每条任务的预计分钟（est）自动算，不用手填。基础每1分钟=1XP+0.6两；申论×1.5、数量×1.3、资料/判断×1.2、言语×1.0、常识×0.9；网课×0.9、背诵×0.8。<br>'
   +'<b>等级加成：</b>经验攒够升级，等级越高任务银两收益越高（Lv.3 ×1.1 起，最高 ×2.6）——升级换的不只是称号，是真金白银。<br>'
-  +'<b>人设：</b>称号和头像随等级进阶：备考新人→勤学书生→刷题能手→笔试达人→面试准将→上岸状元。<br>'
+  +'<b>等级与称号：</b>等级从 Lv.1 一级一级升到 Lv.21，每级都要升、不跳级；称号只有 6 个，在 Lv.1/3/6/10/15/21 才换：备考新人→勤学书生→刷题能手→笔试达人→面试准将→上岸状元。所以「距下一称号还差 N 级」说的是换称号，不是跳级。每升一级所需经验：Lv1→2 要 100，之后每级 ×1.25 取整，满级累计约 34224 XP。<br>'
   +'<b>每日打卡：</b>当天首次打卡+10XP+5两；全部任务打完+30XP+20两；连签3/7/14/21天各有额外奖励（漏一天次日补上不断链）。<br>'
   +'<b>经验兑换：</b>经验能换「免罚券」（120XP，抵 APK 下一次罚单）和「加时券」（80XP，放风票+10分钟）。券和备考账本、值守罚单是同一份，不用手动传。<br>'
   +'<b>诚实边界：</b>这些数字都存在你手机本地，能手动改；约束力来自"看得见的成长"+监督人看凭据，不靠数字本身。</div><button class="btn wide" data-act="sheet-close">知道了</button>');return}
@@ -9202,7 +9243,10 @@ window.addEventListener('scroll',function(){
  if(UI.tab!=='work'||WNAV_TICK)return;
  WNAV_TICK=true;requestAnimationFrame(function(){WNAV_TICK=false;workNavHighlight()});
 },{passive:true});
-load();ensureKinds();applyVariantTotals();rolloverTasks();UI.rebased=maybeRebaseOverdue();renderNav();render();initImgViewer();
+load();ensureKinds();applyVariantTotals();rolloverTasks();UI.rebased=maybeRebaseOverdue();
+/* 从守卫页返回时带 ?tab=xxx，恢复到来源页签 */
+try{var _q=new URLSearchParams(location.search).get('tab');if(_q&&['work','game','add','analysis','mistakes','recite','notes','me'].indexOf(_q)>=0){UI.tab=_q;document.querySelectorAll('.page').forEach(function(el){el.classList.remove('on')});var _pg=document.getElementById('page-'+_q);if(_pg)_pg.classList.add('on')}}catch(e){}
+renderNav();render();initImgViewer();
 if(UI.rebased>0)setTimeout(function(){toast('断更的 '+UI.rebased+' 项复习已摊到后面几天，慢慢来 ✅')},500);
 if(window.innerWidth>820&&ST.sbCollapsed)document.body.classList.add('sb-collapsed');
 renderSidebar();
