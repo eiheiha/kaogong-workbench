@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v196';
+var APP_VER='v197';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -918,6 +918,9 @@ function normalize(){
  if(!g.day||typeof g.day!=='object'||Array.isArray(g.day))g.day={date:'',signed:false,fullBonus:false,doneCount:0};
  if(!g.chainClaimed||!Array.isArray(g.chainClaimed))g.chainClaimed=[];
  if(!g.claimedTasks||typeof g.claimedTasks!=='object'||Array.isArray(g.claimedTasks))g.claimedTasks={};
+ /* v197：经验兑换的券（免罚券/加时券）+ 等级加成。券存在工作台，APK 守卫通过插件读写同一份 localStorage。 */
+ if(!g.props||typeof g.props!=='object'||Array.isArray(g.props))g.props={fine:0,time:0};
+ if(g.props.fine==null)g.props.fine=0;if(g.props.time==null)g.props.time=0;
  ST.mistakes=ST.mistakes||[];ST.notes=ST.notes||[];ST.tasks=ST.tasks||[];ST.studyPlan=ST.studyPlan||null;ST.habits=ST.habits||[];ST.countdowns=ST.countdowns||[];ST.resources=ST.resources||[];ST.materials=ST.materials||[];ST.courses=ST.courses||[];ST.schedule=ST.schedule||defaultSchedule();ST.prefs=ST.prefs||defaultPrefs();ST.dayPlan=ST.dayPlan||{};ST.scheduleSchemes=ST.scheduleSchemes||[];ST.milestones=ST.milestones||[];ST.taskDone=ST.taskDone||{};ST.weekFocus=ST.weekFocus||{};ST.fixedDone=ST.fixedDone||{};ST.sbRecent=ST.sbRecent||[];ST.typeColors=ST.typeColors||defaultTypeColors();ST.cardFold=ST.cardFold||{};ST.aiNeeds=ST.aiNeeds||{daily:'',focus:'',rest:'',extra:''};ST.recitePlans=ST.recitePlans||[];ST.focusLog=ST.focusLog||[];ST.focusHabits=ST.focusHabits||[{id:'fh1',name:'早起'},{id:'fh2',name:'阅读'},{id:'fh3',name:'运动'}];ST.focusHabitLog=ST.focusHabitLog||{};
  if(!ST.scheduleSchemes.length)ST.scheduleSchemes.push({id:uid(),name:'默认方案',days:[],enabled:true,fixed:JSON.parse(JSON.stringify(ST.schedule.fixed||defaultSchedule().fixed))});
  ST.scheduleSchemes.forEach(function(sc){if(sc.enabled==null)sc.enabled=true;sc.days=sc.days||[];sc.fixed=sc.fixed||[]});
@@ -1953,6 +1956,11 @@ var GM_TITLES=[
  {lv:21,name:'上岸状元',sub:'金榜题名',avatar:'👑'}
 ];
 var GM_CHAIN=[3,7,14,21];
+/* v197：等级加成——升级让任务银两收益变高（经验→升级→真金白银，正循环） */
+var GM_LV_BONUS=[0,1.0,1.0,1.1,1.1,1.2,1.2,1.3,1.3,1.4,1.5,1.6,1.7,1.8,1.9,2.0,2.1,2.2,2.3,2.4,2.5,2.6];
+function gmLvBonus(){return GM_LV_BONUS[Math.min(ST.game.lv,GM_LV_BONUS.length-1)]||1.0}
+/* v197：经验兑换道具定义 */
+var GM_EXCHANGES=[{id:'fine',icon:'🛡',name:'免罚券',cost:120,desc:'抵消 APK 下一次罚单'},{id:'time',icon:'⏱',name:'加时券',cost:80,desc:'下次放风票 +10 分钟'}];
 function gmTitleOf(lv){var cur=GM_TITLES[0];for(var i=0;i<GM_TITLES.length;i++){if(lv>=GM_TITLES[i].lv)cur=GM_TITLES[i]}return cur}
 function gmNextTitle(lv){for(var i=0;i<GM_TITLES.length;i++){if(GM_TITLES[i].lv>lv)return GM_TITLES[i]}return null}
 /* 任务定价：est 分钟 × 科目系数 × 类型系数。task 可能是 AI 计划任务(带 est/ref/text) 或手动任务。 */
@@ -1989,8 +1997,9 @@ function gmSettle(k,task,undo){
  if(!undo){
   if(g.claimedTasks[ck])return;          // 防重复：同一任务当天只结算一次
   var p=gmPrice(task);
-  g.claimedTasks[ck]={xp:p.xp,silver:p.silver,attr:p.subj};
-  gmAddXp(p.xp);g.silver+=p.silver;gmAddAttr(p.subj,2);
+  var got=Math.round(p.silver*gmLvBonus());   // v197：等级加成后的实际银两
+  g.claimedTasks[ck]={xp:p.xp,silver:got,attr:p.subj};
+  gmAddXp(p.xp);g.silver+=got;gmAddAttr(p.subj,2);
   day.doneCount++;
   /* 签到奖：当天首次打卡，记进 day 供撤销时回退 */
   if(!day.signed){day.signed=true;day.signXP=10;day.signSilver=5;gmAddXp(10);g.silver+=5}
@@ -2022,6 +2031,25 @@ function gmSettle(k,task,undo){
 }
 function gmOnTaskDone(k,task){gmSettle(k,task,false)}
 function gmOnTaskUndone(k){gmSettle(k,null,true)}
+/* v197：用经验兑换道具（券存 ST.game.props，APK 守卫通过插件读写同一份） */
+function gmExchange(id){
+ var x=null;for(var i=0;i<GM_EXCHANGES.length;i++){if(GM_EXCHANGES[i].id===id)x=GM_EXCHANGES[i]}
+ if(!x)return;
+ var g=ST.game;
+ if(!g.props||typeof g.props!=='object')g.props={fine:0,time:0};
+ if(g.xp<x.cost){toast('经验不够（需 '+x.cost+' XP）');return}
+ g.xp-=x.cost;g.props[id]=(g.props[id]||0)+1;
+ toast('💱 用 '+x.cost+' XP 换了「'+x.name+'」· 持有 '+g.props[id]);
+ save();renderGame();gmPushProps();
+}
+/* v197：把券推给守卫账本（网页版无原生插件则跳过） */
+function gmPushProps(){
+ try{
+  if(window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.WatchGuard&&window.Capacitor.Plugins.WatchGuard.syncProps){
+   window.Capacitor.Plugins.WatchGuard.syncProps({fine:ST.game.props.fine||0,time:ST.game.props.time||0}).catch(function(){});
+  }
+ }catch(e){}
+}
 function gmStreakDays(){
  var d=ST.taskDone||{},n=0,cur=new Date();
  for(var i=0;i<400;i++){
@@ -5222,13 +5250,17 @@ function loadStemImg(m,imgId){
 }
 
 function renderGame(){
- var g=ST.game,t=gmTitleOf(g.lv),nt=gmNextTitle(g.lv),day=gmEnsureDay();
+ var g=ST.game;
+ if(!g.props||typeof g.props!=='object')g.props={fine:0,time:0};  // 容错：外部旧备份可能缺 props
+ if(g.props.fine==null)g.props.fine=0;if(g.props.time==null)g.props.time=0;
+ var t=gmTitleOf(g.lv),nt=gmNextTitle(g.lv),day=gmEnsureDay();
  var h='<div class="head"><h1>备考成长</h1><button class="btn sm" data-act="game-help">规则</button></div>';
  h+='<div class="gm-hero"><div class="gm-avatar"><span>'+t.avatar+'</span><span class="gm-lv">Lv.'+g.lv+'</span></div><div class="gm-main">'
    +'<div class="gm-name">备考者 · Lv.'+g.lv+'</div>'
    +'<div class="gm-title">'+esc(t.name)+' · '+esc(t.sub)+'</div>'
    +'<div class="gm-xpbar"><i style="width:'+Math.round(g.xp/g.xpMax*100)+'%"></i></div>'
    +'<div class="gm-xpnum">XP '+g.xp+' / '+g.xpMax+'　'+(nt?('下一称号 Lv.'+nt.lv+' '+nt.name):'已达最高称号')+'</div>'
+   +'<div class="gm-bonus">💰 等级加成：任务银两 ×'+gmLvBonus().toFixed(2)+(gmLvBonus()>1?' · 升级就涨收益':' · 升到 Lv.3 开始涨')+'</div>'
    +'</div></div>';
  h+='<div class="gm-stats"><div class="gm-stat silver"><div class="v">'+g.silver+'</div><div class="l">银两</div></div>'
    +'<div class="gm-stat streak"><div class="v">'+gmStreakDays()+'</div><div class="l">连签天</div></div>'
@@ -5253,10 +5285,24 @@ function renderGame(){
  h+='<div class="gm-sect">今日任务定价 <span>按 est 自动算</span></div>';
  if(!tl.length){h+='<div class="tiny muted">今天还没有任务。去「工作台」导入 AI 计划或加任务后，这里会按每条的预计分钟自动算经验银两。</div>'}
  else{tl.forEach(function(t){
-  var p=gmPrice(t),key=doneKey(today()),isd=!!key[String(t.id)];
-  h+='<div class="gm-task'+(isd?' done':'')+'"><div class="ico">📌</div><div class="nm">'+esc(t.text||'任务')+'<small>'+p.est+'分 · '+p.subj+' → +'+p.xp+'XP +'+p.silver+'两</small></div><div class="pay">'+(isd?'✓':'待打卡')+'</div></div>';
+  var p=gmPrice(t),key=doneKey(today()),isd=!!key[String(t.id)],got=Math.round(p.silver*gmLvBonus());
+  var btag=got!==p.silver?('（×'+gmLvBonus()+'）'):'';
+  h+='<div class="gm-task'+(isd?' done':'')+'"><div class="ico">📌</div><div class="nm">'+esc(t.text||'任务')+'<small>'+p.est+'分 · '+p.subj+' → +'+p.xp+'XP +'+got+'两'+btag+'</small></div><div class="pay">'+(isd?'✓':'待打卡')+'</div></div>';
  })}
- h+='<div class="card" style="margin-top:12px"><div class="tiny muted">累计（只增不减）：总专注 '+g.totalFocus+' 分 · 总做题 '+g.totalQ+' · 累计罚单 '+g.totalFine+' 两。银两 / 经验 / 属性都存在本机，随备份一起导出。值守 APK 的罚单通过导入包并回这里（待打通）。</div></div>';
+ // v197：经验兑换（把经验变成能花的钱）
+ h+='<div class="gm-sect">经验兑换 <span>用 XP 换道具</span></div>';
+ h+='<div class="gm-xchg">';
+ GM_EXCHANGES.forEach(function(x){
+  var can=g.xp>=x.cost;
+  h+='<div class="gm-xrow"><div class="ei">'+x.icon+'</div><div class="en">'+x.name+'<small>'+x.desc+'</small></div>'
+   +'<span class="own">持 '+(g.props[x.id]||0)+'</span>'
+   +'<button class="btn sm" data-act="gm-exchange" data-id="'+x.id+'"'+(can?'':' disabled')+'>'+x.cost+' XP</button></div>';
+ });
+ h+='</div><div class="tiny muted" style="margin:6px 0 0">兑换后券存这里，值守 APP 的罚单/放风票会直接用同一份券抵扣，不用手动传。</div>';
+ // v197：强制值守入口（合成后 APK 里跳到 guard.html）
+ h+='<div class="gm-sect">监督值守 <span>到点自启 · 摄像头 · 到位打卡</span></div>';
+ h+='<div class="card" style="margin-bottom:10px;background:linear-gradient(145deg,#EFEAF7,#F6EEF4);border-color:#E4DAF0"><div class="tiny muted" style="color:#8A7FA0;line-height:1.7">早起 / 下午 / 晚间到点弹划不掉的通知，拍照连人销卯；摄像头盯着离席/瞌睡/低头；违规扣的银两和这里的账本是同一份。</div><button class="btn primary wide" style="margin-top:8px" data-act="go-guard">🛡 打开强制值守</button></div>';
+ h+='<div class="card" style="margin-top:12px"><div class="tiny muted">累计（只增不减）：总专注 '+g.totalFocus+' 分 · 总做题 '+g.totalQ+' · 累计罚单 '+g.totalFine+' 两。银两 / 经验 / 属性都存在本机，随备份一起导出。值守和备考成长共用这一份账本。</div></div>';
  document.getElementById('page-game').innerHTML=h;
 }
 function renderMe(){
@@ -8318,11 +8364,20 @@ document.addEventListener('click',function(e){
  var a=el.getAttribute('data-act'),id=el.getAttribute('data-id'),v=el.getAttribute('data-v');
  if(!guardViewEdit(a))return;
  if(a==='go-game'){go('game');return}
+ if(a==='gm-exchange'){gmExchange(el.getAttribute('data-id'));return}
+ if(a==='go-guard'){
+  /* 合成版：APK 里跳到同目录的 guard.html；网页版提示去装 APK */
+  if(window.Capacitor&&window.Capacitor.Plugins){location.href='guard.html'}
+  else{showSheet('<h2>强制值守在 APP 里</h2><div class="note" style="line-height:1.8">强制值守（到点自启、摄像头识别、到位打卡、罚单）需要安卓 APP 的系统权限，网页版用不了。请装「考公值守」APP，在「备考成长 → 强制值守」里打开。</div><button class="btn wide" data-act="sheet-close">知道了</button>')}
+  return;
+ }
  if(a==='game-help'){showSheet('<h2>备考成长 · 规则</h2><div class="note" style="margin-bottom:10px;line-height:1.9">'
   +'<b>赚经验/银两：</b>工作台任务打卡即可，按每条任务的预计分钟（est）自动算，不用手填。基础每1分钟=1XP+0.6两；申论×1.5、数量×1.3、资料/判断×1.2、言语×1.0、常识×0.9；网课×0.9、背诵×0.8。<br>'
-  +'<b>升级/人设：</b>攒够经验升级，称号和头像随等级进阶：备考新人→勤学书生→刷题能手→笔试达人→面试准将→上岸状元。<br>'
+  +'<b>等级加成：</b>经验攒够升级，等级越高任务银两收益越高（Lv.3 ×1.1 起，最高 ×2.6）——升级换的不只是称号，是真金白银。<br>'
+  +'<b>人设：</b>称号和头像随等级进阶：备考新人→勤学书生→刷题能手→笔试达人→面试准将→上岸状元。<br>'
   +'<b>每日打卡：</b>当天首次打卡+10XP+5两；全部任务打完+30XP+20两；连签3/7/14/21天各有额外奖励（漏一天次日补上不断链）。<br>'
-  +'<b>诚实边界：</b>这些数字都存在你手机本地，能手动改；约束力来自"看得见的成长"，不靠数字本身。值守 APK 的罚单后续通过导入包并进银两账本。</div><button class="btn wide" data-act="sheet-close">知道了</button>');return}
+  +'<b>经验兑换：</b>经验能换「免罚券」（120XP，抵 APK 下一次罚单）和「加时券」（80XP，放风票+10分钟）。券和备考账本、值守罚单是同一份，不用手动传。<br>'
+  +'<b>诚实边界：</b>这些数字都存在你手机本地，能手动改；约束力来自"看得见的成长"+监督人看凭据，不靠数字本身。</div><button class="btn wide" data-act="sheet-close">知道了</button>');return}
  if(a==='overflow-toggle'){UI.overflowOpen=!UI.overflowOpen;renderWork();return}
  if(a==='overdue-sheet'){overdueSheet();return}
  if(a==='rolled-sheet'){rolledSheet();return}
