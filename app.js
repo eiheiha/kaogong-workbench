@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v202';
+var APP_VER='v203';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -845,6 +845,36 @@ function pct(a,b){return (a>0&&b>0)?a/b:null}
 function fmtPct(v){return v==null?'—':Math.round(v*100)+'%'}
 function fmtNum(v,d){if(v==null)return '—';return Number(v).toFixed(d==null?1:d)}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(ST))}catch(e){toast('保存失败，本地空间可能已满')}}
+/* ===== v203：操作记录台（轻量撤销，只覆盖删了找不回的几类） ===== */
+var UNDO_KINDS={task:'tasks',mistake:'mistakes',note:'notes',habit:'habits',scheme:'scheduleSchemes',plan:'studyPlan',course:'courses',material:'materials'};
+function undoPush(label,kind,items){
+ try{
+  if(!Array.isArray(ST.undoLog))ST.undoLog=[];
+  if(!items||!items.length)return;
+  ST.undoLog.unshift({id:uid(),label:String(label||'删除'),kind:kind,items:JSON.parse(JSON.stringify(items)),time:Date.now()});
+  ST.undoLog=ST.undoLog.slice(0,20);save();
+ }catch(e){}
+}
+function undoRestore(id){
+ var rec=(ST.undoLog||[]).find(function(x){return x.id===id});if(!rec){toast('记录已过期');return}
+ var field=UNDO_KINDS[rec.kind];if(!field){toast('该类暂不支持撤销');return}
+ try{
+  if(rec.kind==='plan'){ST.studyPlan=rec.items[0];}
+  else{
+   if(!Array.isArray(ST[field]))ST[field]=[];
+   var have={};ST[field].forEach(function(x){if(x&&x.id)have[String(x.id)]=1});
+   (rec.items||[]).forEach(function(it){if(!it)return;if(it.id&&have[String(it.id)])return;ST[field].push(JSON.parse(JSON.stringify(it)));if(it.id)have[String(it.id)]=1});
+  }
+  ST.undoLog=ST.undoLog.filter(function(x){return x.id!==id});save();
+  if(typeof renderMe==='function'&&UI.tab==='me')renderMe();
+  if(typeof renderWork==='function'&&UI.tab==='work')renderWork();
+  if(typeof renderMistakes==='function'&&UI.tab==='mistakes')renderMistakes();
+  if(typeof renderNotes==='function'&&UI.tab==='notes')renderNotes();
+  toast('已恢复 '+((rec.items||[]).length)+' 项');
+ }catch(e){toast('撤销失败：'+(e&&e.message||e))}
+}
+function undoClear(){ST.undoLog=[];save();if(typeof renderMe==='function')renderMe();toast('操作记录已清空')}
+function undoAge(ts){var m=Math.floor((Date.now()-ts)/60000);if(m<1)return'刚刚';if(m<60)return m+'分钟前';var h=Math.floor(m/60);if(h<24)return h+'小时前';return Math.floor(h/24)+'天前'}
 function blankData(){return {version:12,tiers:JSON.parse(JSON.stringify(TIER_DEF)),tier:'70',papers:[],mistakes:[],notes:[],tasks:[],habits:[],countdowns:[],resources:[],materials:[],courses:[],practiceLogs:[],srcTypes:DEFAULT_SRC_TYPES.slice(),scheduleSchemes:[],milestones:[],taskDone:{},settings:{target:70,dailyLimit:5,noteLimit:3}}}
 function makeRounds(base){return ROUND_GAP.map(function(g,i){return {date:addDays(base,g),status:'待复习'}})}
 function seedPaper(){
@@ -946,6 +976,8 @@ function normalize(){
  });
  /* v122：练习册正确率记录 {id,materialId,topicId,materialName,topicName,total,correct,tier,planRate,note,date,createdAt} */
  ST.practiceLogs=ST.practiceLogs||[];ST.practiceLogs=ST.practiceLogs.filter(function(x){return x&&typeof x==='object'&&!Array.isArray(x)});
+ /* v203：操作撤销记录台（只存被删对象，最多 20 条） */
+ if(!Array.isArray(ST.undoLog))ST.undoLog=[];ST.undoLog=ST.undoLog.slice(0,20);
  ST.practiceLogs.forEach(function(x){x.total=num(x.total);x.correct=num(x.correct);x.date=x.date||today();x.tier=x.tier||ST.tier||'70';x.planRate=x.planRate==null?null:num(x.planRate)});
  /* v120 曾把回看写成 ST.tasks 排程任务；v121 起回看是「完成即消失」的待办，直接由 c.reviews 驱动，清掉旧任务避免占时间轴 */
  ST.tasks=ST.tasks.filter(function(x){return !(x.ref&&x.ref.type==='review')});
@@ -1959,6 +1991,17 @@ var GM_CHAIN=[3,7,14,21];
 /* v197：等级加成——升级让任务银两收益变高（经验→升级→真金白银，正循环） */
 var GM_LV_BONUS=[0,1.0,1.0,1.1,1.1,1.2,1.2,1.3,1.3,1.4,1.5,1.6,1.7,1.8,1.9,2.0,2.1,2.2,2.3,2.4,2.5,2.6];
 function gmLvBonus(){return GM_LV_BONUS[Math.min(ST.game.lv,GM_LV_BONUS.length-1)]||1.0}
+/* v203：等级路线数据——列出 6 个称号节点的真实权益（银两倍率），不含不存在的功能解锁 */
+function gmLevelRoadmap(){
+ var out=[],xpMax=100,acc=0;
+ for(var lv=1;lv<=21;lv++){
+  var ti=null;for(var i=0;i<GM_TITLES.length;i++){if(GM_TITLES[i].lv===lv)ti=GM_TITLES[i]}
+  var bonus=GM_LV_BONUS[lv]||1.0;
+  if(ti||lv===21)out.push({lv:lv,name:ti?ti.name:'',sub:ti?ti.sub:'',avatar:ti?ti.avatar:'',bonus:bonus,xp:acc});
+  if(lv<21)acc+=xpMax,xpMax=Math.round(xpMax*1.25);
+ }
+ return out;
+}
 /* v197：经验兑换道具定义 */
 var GM_EXCHANGES=[{id:'fine',icon:'🛡',name:'免罚券',cost:120,desc:'抵消 APK 下一次罚单'},{id:'time',icon:'⏱',name:'加时券',cost:80,desc:'下次放风票 +10 分钟'}];
 function gmTitleOf(lv){var cur=GM_TITLES[0];for(var i=0;i<GM_TITLES.length;i++){if(lv>=GM_TITLES[i].lv)cur=GM_TITLES[i]}return cur}
@@ -5262,6 +5305,26 @@ function gameBodyHTML(){
    +'<div class="gm-xpnum">XP '+g.xp+' / '+g.xpMax+'　'+(nt?('距「'+nt.name+'」还差 '+(nt.lv-g.lv)+' 级（Lv.'+nt.lv+'）'):'已达最高称号')+'</div>'
    +'<div class="gm-bonus">💰 等级加成：任务银两 ×'+gmLvBonus().toFixed(2)+(gmLvBonus()>1?' · 升级就涨收益':' · 升到 Lv.3 开始涨')+'</div>'
    +'</div></div>';
+ /* v203：等级路线图——真实权益（银两加成），看得见的进步空间 */
+ (function(){
+  var road=gmLevelRoadmap(),lv=g.lv,nx=null;
+  for(var i=0;i<road.length;i++){if(road[i].lv>lv){nx=road[i];break}}
+  h+='<div class="card" style="margin-bottom:10px"><div class="head" style="margin-bottom:6px"><h2>🗺 等级路线 · 21 级</h2><button class="btn sm" data-act="gm-road-toggle">'+(UI.gmRoadOpen?'收起 ▲':'展开 ▼')+'</button></div>';
+  h+='<div class="tiny muted" style="line-height:1.7">当前 Lv.'+lv+' 银两 ×'+gmLvBonus().toFixed(2)+(nx?('　→　Lv.'+nx.lv+'「'+esc(nx.name)+'」×'+nx.bonus.toFixed(2)+'（累计 '+nx.xp+' XP）'):'　·　已到满级')+'。等级只影响任务银两收益和称号，不锁任何功能——升级就涨收益、回满精力。</div>';
+  if(UI.gmRoadOpen){
+   h+='<div style="margin-top:10px">';
+   road.forEach(function(r){
+    var reached=lv>=r.lv,cur=(r.lv===lv),next=(nx&&r.lv===nx.lv);
+    h+='<div class="gm-road-row'+(reached?' reached':'')+(cur?' cur':'')+(next?' next':'')+'">'
+     +'<span class="gm-road-av">'+r.avatar+'</span>'
+     +'<div class="gm-road-mid"><div class="gm-road-t">Lv.'+r.lv+' '+esc(r.name)+(cur?' · 你在这':'')+(next?' · 下一个':'')+'</div>'
+     +'<div class="gm-road-s">'+esc(r.sub)+' · 累计 '+r.xp+' XP</div></div>'
+     +'<span class="gm-road-b">×'+r.bonus.toFixed(2)+'</span></div>';
+   });
+   h+='<div class="tiny muted" style="margin-top:8px">称号只在 Lv.1/3/6/10/15/21 更换；银两加成从 Lv.3 起每级递增，满级 ×2.60。经验来自任务打卡：每分钟约 1 XP（按科目系数浮动）。</div></div>';
+  }
+  h+='</div>';
+ })();
  h+='<div class="gm-stats"><div class="gm-stat silver"><div class="v">'+g.silver+'</div><div class="l">银两</div></div>'
    +'<div class="gm-stat streak"><div class="v">'+gmStreakDays()+'</div><div class="l">连签天</div></div>'
    +'<div class="gm-stat hp"><div class="v">'+g.hp+'</div><div class="l">精力</div></div>'
@@ -5371,6 +5434,17 @@ h+='<div class="card"><h2 style="margin-bottom:8px;">电脑端 PDF 框选工具<
  h+='<div class="card"><h2 style="margin-bottom:8px;">让 AI 帮我做词表 / 时政考点</h2><div class="note" style="margin-bottom:10px">这里存着两段提示词，复制给任意 AI 就能按统一格式生成词表或考点，回来一键导入。不用再翻文档、也不怕忘。</div><button class="btn primary wide" data-act="word-import-sheet">导入词表</button><button class="btn wide" data-act="affair-import-sheet" style="margin-top:8px;">导入时政 / 内置考点（8 条）</button><button class="btn wide" data-act="prompt-sheet" style="margin-top:8px;">打开提示词（可一键复制）</button></div>';
  h+='</div></div>'; // 收起设置折叠区
 
+ /* v203：操作记录台——最近删除可撤销，只显示有记录时 */
+ var ul=ST.undoLog||[];
+ if(ul.length){
+  h+='<div class="card" style="margin-top:14px"><div class="head" style="margin-bottom:8px"><h2>↩ 操作记录台</h2><button class="btn sm" data-act="undo-clear">清空记录</button></div>'
+   +'<div class="tiny muted" style="margin-bottom:8px">误删的任务 / 错题 / 知识点 / 网课资料，点「撤销」放回。最多留最近 20 条，重启还在。</div>';
+  ul.slice(0,8).forEach(function(r){
+   h+='<div class="row" style="align-items:center;gap:8px;padding:7px 0;border-top:1px solid var(--line)"><div class="grow"><div class="small" style="font-weight:600">'+esc(r.label)+'</div><div class="tiny muted">'+undoAge(r.time)+' · '+((r.items||[]).length)+' 项</div></div><button class="btn sm primary" data-act="undo-restore" data-id="'+esc(r.id)+'">撤销</button></div>';
+  });
+  if(ul.length>8)h+='<div class="tiny muted" style="margin-top:6px">还有 '+(ul.length-8)+' 条更早记录…</div>';
+  h+='</div>';
+ }
  h+='<div class="small muted" style="text-align:center;padding:8px 0 20px">考公罗盘 · 本地离线版 '+APP_VER+'</div>';
  document.getElementById('page-me').innerHTML=h;
  refreshGameLedger();
@@ -8414,6 +8488,9 @@ document.addEventListener('click',function(e){
  if(!guardViewEdit(a))return;
  if(a==='go-game'){go('game');return}
  if(a==='me-settings-toggle'){UI.meSettingsOpen=!UI.meSettingsOpen;renderMe();return}
+ if(a==='gm-road-toggle'){UI.gmRoadOpen=!UI.gmRoadOpen;if(UI.tab==='me')renderMe();else renderGame();return}
+ if(a==='undo-restore'){undoRestore(id);return}
+ if(a==='undo-clear'){confirmBox('清空所有撤销记录？已删的项目不会再留在记录里。',function(){undoClear()});return}
  if(a==='gm-exchange'){gmExchange(el.getAttribute('data-id'));return}
  if(a==='gm-led-share'){try{window.Capacitor.Plugins.WatchGuard.shareFineCard().then(function(){toast('已调起罚单卡片')}).catch(function(e){toast('失败：'+(e&&e.message||e))})}catch(e){toast('需 APK 环境')};return}
  if(a==='gm-led-reset'){
@@ -8540,7 +8617,7 @@ document.addEventListener('click',function(e){
  else if(a==='clean-sel-all'){UI.cleanSel={};ST.tasks.forEach(function(x){UI.cleanSel[x.id]=true});batchCleanSheet()}
  else if(a==='clean-sel-none'){UI.cleanSel={};batchCleanSheet()}
  else if(a==='clean-invert'){UI.cleanSel=UI.cleanSel||{};ST.tasks.forEach(function(x){UI.cleanSel[x.id]=!UI.cleanSel[x.id]});batchCleanSheet()}
- else if(a==='clean-group-del'){var gk=el.getAttribute('data-g'),grp=taskGroupedBySource().find(function(g){return g.key===gk});confirmBox('删除「'+(gk||'该组')+'」整组 '+((grp&&grp.list.length)||0)+' 项任务？打卡记录一起移除，不可恢复。',function(){ST.tasks=ST.tasks.filter(function(x){return taskSourceKey(x)!==gk});UI.cleanSel={};save();batchCleanSheet();toast('已删除 '+((grp&&grp.list.length)||0)+' 项')})}
+ else if(a==='clean-group-del'){var gk=el.getAttribute('data-g'),grp=taskGroupedBySource().find(function(g){return g.key===gk});confirmBox('删除「'+(gk||'该组')+'」整组 '+((grp&&grp.list.length)||0)+' 项任务？打卡记录一起移除，不可恢复。',function(){var delG=ST.tasks.filter(function(x){return taskSourceKey(x)!==gk?false:true});if(delG.length)undoPush('删整组任务（'+delG.length+'项）','task',delG);ST.tasks=ST.tasks.filter(function(x){return taskSourceKey(x)!==gk});UI.cleanSel={};save();batchCleanSheet();toast('已删除 '+((grp&&grp.list.length)||0)+' 项')})}
  else if(a==='clean-apply'){var ids=Object.keys(UI.cleanSel||{}).filter(function(k){return UI.cleanSel[k]});if(!ids.length){toast('还没勾选任务');return}confirmBox('删除选中的 '+ids.length+' 项任务？打卡记录一起移除，不可恢复。',function(){ST.tasks=ST.tasks.filter(function(x){return ids.indexOf(x.id)<0});UI.cleanSel={};save();hideSheet();renderWork();toast('已删除 '+ids.length+' 项')})}
  else if(a==='plan-generate'){
   var target=document.getElementById('pl-target').value;
@@ -8573,8 +8650,8 @@ document.addEventListener('click',function(e){
  else if(a==='plan-ms-sheet'){planMilestoneSheet()}
  else if(a==='plan-save-goal'){planSaveGoal(parseInt(el.getAttribute('data-i'),10)||0)}
  else if(a==='plan-resync'){planResync()}
- else if(a==='plan-del'){confirmBox('删除整套备考计划？已生成的任务会一起移除，手动任务和打卡记录不受影响。',function(){var pid=ST.studyPlan&&ST.studyPlan.id;ST.tasks=ST.tasks.filter(function(x){return x.planId!==pid});ST.studyPlan=null;save();renderWork();toast('计划已删除')})}
- else if(a==='del-task'){ST.tasks=ST.tasks.filter(function(x){return x.id!==id});save();renderWork()}
+ else if(a==='plan-del'){confirmBox('删除整套备考计划？已生成的任务会一起移除，手动任务和打卡记录不受影响。',function(){var pid=ST.studyPlan&&ST.studyPlan.id;var delTasks=ST.tasks.filter(function(x){return x.planId!==pid});if(delTasks.length)undoPush('删整套计划（'+delTasks.length+'任务）','task',delTasks);ST.tasks=ST.tasks.filter(function(x){return x.planId!==pid});ST.studyPlan=null;save();renderWork();toast('计划已删除')})}
+ else if(a==='del-task'){var d=ST.tasks.find(function(x){return x.id===id});if(d)undoPush('删任务「'+String(d.text||'').slice(0,12)+'」','task',[d]);ST.tasks=ST.tasks.filter(function(x){return x.id!==id});save();renderWork()}
  else if(a==='import-sheet'){importSheet()}
  else if(a==='save-import-tasks'){var it=collectList();if(!it.length){toast('没有任务');return}addTasks(it)}
  else if(a==='manual-task-sheet'){showSheet('<h2>添加今日任务</h2><div class="field"><label>任务内容</label><input id="mt-text" placeholder="如：整理资料分析公式"></div><button class="btn primary wide" data-act="save-manual-task">添加</button>')}
@@ -8684,6 +8761,7 @@ else if(a==='schemes-sheet'){schemesSheet()}
  else if(a==='del-scheme'){
   if(ST.scheduleSchemes.length<=1){toast('至少保留一套方案');return}
   var willDel=ST.scheduleSchemes.find(function(x){return x.id===id});
+  if(willDel)undoPush('删方案「'+String(willDel.name||'').slice(0,12)+'」','scheme',[willDel]);
   ST.scheduleSchemes=ST.scheduleSchemes.filter(function(x){return x.id!==id});
   if(UI.fixedScheme===id)UI.fixedScheme=ST.scheduleSchemes[0].id;
   save();hideSheet();schemesSheet();toast('已删除「'+(willDel?willDel.name:'方案')+'」');return;
@@ -8736,7 +8814,7 @@ else if(a==='schemes-sheet'){schemesSheet()}
  else if(a==='habit-type'){UI.habitDraft=UI.habitDraft||{name:'',type:'daily',values:[]};UI.habitDraft.name=document.getElementById('h-name').value;UI.habitDraft.type=v;habitSheet()}
  else if(a==='habit-val'){UI.habitDraft=UI.habitDraft||{name:'',type:'weekly',values:[]};UI.habitDraft.name=document.getElementById('h-name').value;var n=parseInt(v,10),ix=UI.habitDraft.values.indexOf(n);if(ix>=0)UI.habitDraft.values.splice(ix,1);else UI.habitDraft.values.push(n);habitSheet()}
  else if(a==='save-habit'){var d=UI.habitDraft||{name:'',type:'daily',values:[]};d.name=document.getElementById('h-name').value.trim();if(!d.name){toast('请填任务名称');return}if(d.type!=='daily'&&!d.values.length){toast('请至少选一个时间点');return}if(d.id){var hi=ST.habits.findIndex(function(x){return x.id===d.id});ST.habits[hi]=d}else{d.id=uid();ST.habits.push(d)}UI.habitDraft=null;save();hideSheet();renderWork();toast('已保存')}
- else if(a==='del-habit'){confirmBox('删除这个周期任务？',function(){ST.habits=ST.habits.filter(function(x){return x.id!==id});save();hideSheet();renderWork()})}
+ else if(a==='del-habit'){confirmBox('删除这个周期任务？',function(){var d=ST.habits.find(function(x){return x.id===id});if(d)undoPush('删周期任务「'+String(d.name||'').slice(0,12)+'」','habit',[d]);ST.habits=ST.habits.filter(function(x){return x.id!==id});save();hideSheet();renderWork()})}
  else if(a==='countdown-sheet'){UI.editCountdown=null;countdownSheet()}
  else if(a==='countdown-edit'){UI.editCountdown=id;countdownSheet()}
  else if(a==='save-countdown'){
@@ -8966,8 +9044,8 @@ else if(a==='schemes-sheet'){schemesSheet()}
   var dk=UI.batchDelKind,dids=Object.keys(UI.batchDelPick||{}).filter(function(k){return UI.batchDelPick[k]});
   if(!dids.length){toast('还没勾选');return}
   confirmBox('删除选中的 '+dids.length+(dk==='courses'?' 门网课？':' 份资料？'),function(){
-   if(dk==='courses')ST.courses=ST.courses.filter(function(x){return dids.indexOf(x.id)<0});
-   else ST.materials=ST.materials.filter(function(x){return dids.indexOf(x.id)<0});
+   if(dk==='courses'){var dB=ST.courses.filter(function(x){return dids.indexOf(x.id)>=0});if(dB.length)undoPush('批量删网课（'+dB.length+'门）','course',dB);ST.courses=ST.courses.filter(function(x){return dids.indexOf(x.id)<0});}
+   else{var dM=ST.materials.filter(function(x){return dids.indexOf(x.id)>=0});if(dM.length)undoPush('批量删资料（'+dM.length+'份）','material',dM);ST.materials=ST.materials.filter(function(x){return dids.indexOf(x.id)<0});}
    save();hideSheet();renderWork();toast('已删除 '+dids.length+' 项');
   });return;
  }
@@ -9076,7 +9154,7 @@ else if(a==='new-mistake'){UI.newImg='';UI.newAimg='';UI.newStem='';UI.rmImg=fal
  else if(a==='remove-mistake-note-link'){UI.editNoteLinks.splice(parseInt(el.getAttribute('data-i'),10),1);if(typeof renderNoteLinks==='function')renderNoteLinks()}
  else if(a==='crop-apply'){var cvx=document.getElementById('crop-canvas'),cbx=cvx&&cvx.parentElement;if(cbx&&cbx._apply)cbx._apply()}
  else if(a==='crop-reset'){var cvr=document.getElementById('crop-canvas'),crx=cvr&&cvr.parentElement;if(crx&&crx._reset)crx._reset()}
- else if(a==='del-mistake'){confirmBox('删除这道错题？',function(){var m=getMistake(id);if(m&&m.imgId)idbDel(m.imgId).catch(function(){});if(m&&m.answerImgId)idbDel(m.answerImgId).catch(function(){});if(m)String(m.answer||'').replace(/〔图:([^〕]+)〕/g,function(_,k){idbDel(imKey(k)).catch(function(){});return ''});if(m&&m.understandImgId)idbDel(m.understandImgId).catch(function(){});if(m&&m.stemImgId&&!ST.mistakes.some(function(x){return x.id!==id&&x.stemImgId===m.stemImgId}))idbDel(m.stemImgId).catch(function(){});ST.mistakes=ST.mistakes.filter(function(x){return x.id!==id});save();renderMistakes()})}
+ else if(a==='del-mistake'){confirmBox('删除这道错题？',function(){var m=getMistake(id);if(m&&m.imgId)idbDel(m.imgId).catch(function(){});if(m&&m.answerImgId)idbDel(m.answerImgId).catch(function(){});if(m)String(m.answer||'').replace(/〔图:([^〕]+)〕/g,function(_,k){idbDel(imKey(k)).catch(function(){});return ''});if(m&&m.understandImgId)idbDel(m.understandImgId).catch(function(){});if(m&&m.stemImgId&&!ST.mistakes.some(function(x){return x.id!==id&&x.stemImgId===m.stemImgId}))idbDel(m.stemImgId).catch(function(){});if(m)undoPush('删错题（图片不保留）','mistake',[m]);ST.mistakes=ST.mistakes.filter(function(x){return x.id!==id});save();renderMistakes()})}
  else if(a==='review5-sheet'){review5Sheet(id)}
  else if(a==='review5-save'){review5Save(id)}
  else if(a==='open-mind'){mindSheet(id)}
@@ -9150,7 +9228,7 @@ else if(a==='new-mistake'){UI.newImg='';UI.newAimg='';UI.newStem='';UI.rmImg=fal
  else if(a==='open-mistake-note'){var onid=el.getAttribute('data-nid');if(onid){hideSheet();UI.noteList=[{n:ST.notes.find(function(x){return x.id===onid})}].filter(function(x){return x.n});UI.noteIdx=0;noteFlash(onid)}}
  else if(a==='new-note'){noteForm(null,null)}
  else if(a==='edit-note'){noteForm(ST.notes.find(function(x){return x.id===id}),null)}
- else if(a==='del-note'){confirmBox('删除这条知识点？',function(){ST.notes=ST.notes.filter(function(x){return x.id!==id});save();renderNotes()})}
+ else if(a==='del-note'){confirmBox('删除这条知识点？',function(){var d=ST.notes.find(function(x){return x.id===id});if(d)undoPush('删知识点「'+String(d.term||'').slice(0,12)+'」','note',[d]);ST.notes=ST.notes.filter(function(x){return x.id!==id});save();renderNotes()})}
  else if(a==='note-from-mistake'){var nm=getMistake(id);noteForm(null,{type:'mistake',id:id,label:linkLabel({type:'mistake',id:id})})}
  else if(a==='note-from-rewatch'){var nc=ST.courses.find(function(x){return x.id===id}),nr=nc.reviews.find(function(x){return x.id===el.getAttribute('data-rid')});noteForm(null,{type:'course',id:id,lesson:nr.lesson,position:nr.position,label:linkLabel({type:'course',id:id,lesson:nr.lesson,position:nr.position})})}
  else if(a==='remove-note-link'){syncNoteDraft();UI.noteDraft.links.splice(parseInt(el.getAttribute('data-i'),10),1);renderNoteSheet()}
