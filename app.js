@@ -1017,8 +1017,12 @@ function normalize(){
  ST.practiceLogs=ST.practiceLogs||[];ST.practiceLogs=ST.practiceLogs.filter(function(x){return x&&typeof x==='object'&&!Array.isArray(x)});
  /* v203：操作撤销记录台（只存被删对象，最多 20 条） */
  if(!Array.isArray(ST.undoLog))ST.undoLog=[];ST.undoLog=ST.undoLog.slice(0,20);
- /* v220：「怎么用好这个 APP」用户自定义补充（随备份同步） */
- if(ST.guideCustom==null)ST.guideCustom='';
+ /* v220：「怎么用好这个 APP」整份清单可编辑（随备份同步）。null=用默认；字符串=用户版本。老 guideCustom 内容并入。 */
+ if(ST.guideText==null){
+  if(ST.guideCustom&&String(ST.guideCustom).trim())ST.guideText=guideDefaultText()+'\n【我的补充】\n'+ST.guideCustom;
+  else ST.guideText='';
+ }
+ delete ST.guideCustom;
  ST.practiceLogs.forEach(function(x){x.total=num(x.total);x.correct=num(x.correct);x.date=x.date||today();x.tier=x.tier||ST.tier||'70';x.planRate=x.planRate==null?null:num(x.planRate)});
  /* v120 曾把回看写成 ST.tasks 排程任务；v121 起回看是「完成即消失」的待办，直接由 c.reviews 驱动，清掉旧任务避免占时间轴 */
  ST.tasks=ST.tasks.filter(function(x){return !(x.ref&&x.ref.type==='review')});
@@ -5769,32 +5773,55 @@ function syncCardHTML(){
  h+='<div class="tiny muted" style="margin-top:7px">自动同步：改动后约1.5秒上传，每30秒拉取一次、切回前台也拉取。手机记、电脑看，双向自动。覆盖前会留本地备份。</div>';
  return h;
 }
-/* v219：使用清单——日/周/月怎么走，一页看清。默认收起，点标题展开。 */
+/* v219：使用清单——日/周/月怎么走，一页看清。默认收起，点标题展开。
+   v220：整份清单可编辑（不限补充）。用【小节标题】分行，展示时渲染成小标题。 */
+function guideDefaultText(){return '核心：每天走三阶段闭环 → 每周全真模考 → 每月看阶段达成。值守账本和游戏化是套在外面的监督层，不用单独管。\n'
+ +'【每天 · 三阶段闭环】\n'
+ +'① 打开「工作台 → 今日安排」，按时间轴逐条做、逐条勾。\n'
+ +'② 每讲网课分三条：资料预习 → 网课(点▶直达) → 复盘归因，三条都勾才算闭环。\n'
+ +'③ 限时训练到点停笔 →「记卷」记用时/正确率 → 上午复盘归类错因。\n'
+ +'④ 错题当天录进「错题」页（带考频/难度/错因）→「背诵」页设明日复习。\n'
+ +'⑤ 勾选自动联动资料进度、算游戏化银两、更新日周月目标。\n'
+ +'【每周 · 模考—复盘】\n'
+ +'周六下午、晚间休息；周日全真模考（9:00–11:00 行测涂卡计时 + 申论限时手写）。\n'
+ +'考完到「记卷」记分 → 看「日/周/月目标」本周达成（行测分/申论分/六模块正确率/闭环组数/刷题量/模考套数）。\n'
+ +'「分析」页热力图找薄弱：≥10 题且正确率<60% 的，一键加入今日任务；定下周重点。\n'
+ +'【每月 · 阶段推进】\n'
+ +'看「当前阶段」卡片：基础 40% → 强化 35% → 冲刺 25%，冲刺期换真题全真模考。\n'
+ +'核对月指标：行测/申论分、闭环组数、资料专题已搞定数、错题录入数。\n'
+ +'月末把资料专题标「已搞定」、用知识脑图梳理、导出一次备份。\n'
+ +'【手机 / 电脑分工】\n'
+ +'手机：随身带，看安排、背诵、录错题、拍照认勾；APK 的摄像头值守最全。\n'
+ +'电脑：坐下用，看/打印资料、分析热力图、周日模考计时；09:00/14:00/19:30 值守窗口自动弹，离席罚单进账房。\n'
+ +'两边靠 GitHub 私有仓库自动同步，改完等几秒即可。\n'
+ +'目标线 210（行测115 + 申论95）；APP 目标卡片按陕西 300 分制显示，看分差时对照这两个数。';}
+var GUIDE_COLORS=['teal','blue','purple','amber','rose','teal'];
+function guideRenderText(txt){
+ var lines=String(txt||'').split(/\r?\n/),h='',sec=0;
+ lines.forEach(function(ln){
+  var s=String(ln).trim();
+  if(!s)return;
+  var m=s.match(/^【(.+)】$/);
+  if(m){h+='<div class="tiny" style="font-weight:600;color:var('+(GUIDE_COLORS[sec%GUIDE_COLORS.length])+');margin:'+(sec?'12':'8')+'px 0 3px">'+esc(m[1])+'</div>';sec++;return}
+  if(sec===0){h+='<div class="note teal" style="margin-bottom:8px">'+esc(s)+'</div>';return}
+  h+='<div class="tiny muted" style="line-height:1.75">'+esc(s)+'</div>';
+ });
+ return h||'<div class="tiny muted">（空）</div>';
+}
 function usageGuideHTML(){
- var open=!!UI.meGuideOpen;
- var edit=!!UI.meGuideEdit;
- var h='<div class="card" style="margin-bottom:10px"><div class="head" style="margin-bottom:0"><h2 style="color:#6A5C89">🧭 怎么用好这个 APP</h2><span style="display:flex;gap:6px"><button class="btn sm" data-act="me-guide-edit">'+(edit?'取消':'✎ 补充')+'</button><button class="btn sm" data-act="me-guide-toggle">'+(open?'收起 ▲':'展开 ▼')+'</button></span></div>';
+ var open=!!UI.meGuideOpen,edit=!!UI.meGuideEdit;
+ var customized=ST.guideText!=null&&String(ST.guideText).trim()!=='';
+ var h='<div class="card" style="margin-bottom:10px"><div class="head" style="margin-bottom:0"><h2 style="color:#6A5C89">🧭 怎么用好这个 APP</h2><span style="display:flex;gap:6px"><button class="btn sm" data-act="me-guide-edit">'+(edit?'完成':'✎ 编辑')+'</button><button class="btn sm" data-act="me-guide-toggle">'+(open?'收起 ▲':'展开 ▼')+'</button></span></div>';
  h+='<div style="'+((open||edit)?'':'display:none;')+'margin-top:10px">';
  if(edit){
-  h+='<div class="note blue" style="margin-bottom:8px">写下你自己的用法提醒，比如「打印认勾：手机放外面、电脑打开值守」。保存后跟着备份一起同步。</div>';
-  h+='<textarea id="guide-custom" rows="7" placeholder="在这里补充你的使用心得、专属流程……" style="width:100%;box-sizing:border-box;line-height:1.7;resize:vertical">'+esc(ST.guideCustom||'')+'</textarea>';
-  h+='<div class="row" style="margin-top:8px"><button class="btn primary grow" data-act="me-guide-save">保存补充</button><button class="btn" data-act="me-guide-clear">清空</button></div>';
+  h+='<div class="note blue" style="margin-bottom:8px">整份清单都能改：直接改文字、删条目、加你自己的流程。小节用【标题】单独成行。保存后完全按你的版本显示，随备份同步。</div>';
+  h+='<textarea id="guide-custom" rows="20" placeholder="写下你的用法清单……" style="width:100%;box-sizing:border-box;line-height:1.7;resize:vertical">'+esc((ST.guideText!=null&&String(ST.guideText).trim())?ST.guideText:guideDefaultText())+'</textarea>';
+  h+='<div class="row" style="margin-top:8px"><button class="btn primary grow" data-act="me-guide-save">保存</button><button class="btn" data-act="me-guide-reset">恢复默认</button></div>';
   h+='</div></div>';
   return h;
  }
- h+='<div class="note teal" style="margin-bottom:10px">核心：<b>每天走三阶段闭环 → 每周全真模考 → 每月看阶段达成</b>。值守账本和游戏化是套在外面的监督层，不用单独管。</div>';
- h+='<div class="tiny" style="font-weight:600;color:var(--teal);margin:8px 0 3px">每天 · 三阶段闭环</div>';
- h+='<div class="tiny muted" style="line-height:1.75">① 打开「工作台 → 今日安排」，按时间轴逐条做、逐条勾。<br>② 每讲网课分三条：<b>资料预习 → 网课(点▶直达) → 复盘归因</b>，三条都勾才算闭环。<br>③ 限时训练到点停笔 →「记卷」记用时/正确率 → 上午复盘归类错因。<br>④ 错题当天录进「错题」页（带考频/难度/错因）→「背诵」页设明日复习。<br>⑤ 勾选自动联动资料进度、算游戏化银两、更新日周月目标。</div>';
- h+='<div class="tiny" style="font-weight:600;color:var(--blue);margin:12px 0 3px">每周 · 模考—复盘</div>';
- h+='<div class="tiny muted" style="line-height:1.75">周六下午、晚间休息；<b>周日全真模考</b>（9:00–11:00 行测涂卡计时 + 申论限时手写）。<br>考完到「记卷」记分 → 看「日/周/月目标」本周达成（行测分/申论分/六模块正确率/闭环组数/刷题量/模考套数）。<br>「分析」页热力图找薄弱：≥10 题且正确率&lt;60% 的，一键加入今日任务；定下周重点。</div>';
- h+='<div class="tiny" style="font-weight:600;color:var(--purple);margin:12px 0 3px">每月 · 阶段推进</div>';
- h+='<div class="tiny muted" style="line-height:1.75">看「当前阶段」卡片：基础 40% → 强化 35% → 冲刺 25%，冲刺期换真题全真模考。<br>核对月指标：行测/申论分、闭环组数、资料专题已搞定数、错题录入数。<br>月末把资料专题标「已搞定」、用知识脑图梳理、导出一次备份。</div>';
- h+='<div class="tiny" style="font-weight:600;color:var(--amber);margin:12px 0 3px">手机 / 电脑分工</div>';
- h+='<div class="tiny muted" style="line-height:1.75"><b>手机</b>：随身带，看安排、背诵、录错题、拍照认勾；APK 的摄像头值守最全。<br><b>电脑</b>：坐下用，看/打印资料、分析热力图、周日模考计时；09:00/14:00/19:30 值守窗口自动弹，离席罚单进账房。<br>两边靠 GitHub 私有仓库自动同步，改完等几秒即可。<br>目标线 <b>210（行测115 + 申论95）</b>；APP 目标卡片按陕西 300 分制显示，看分差时对照这两个数。</div>';
- if(ST.guideCustom&&String(ST.guideCustom).trim()){
-  h+='<div class="tiny" style="font-weight:600;color:var(--amber);margin:12px 0 3px">✎ 我的补充</div>';
-  h+='<div class="note" style="margin:0;line-height:1.75;white-space:pre-wrap">'+esc(ST.guideCustom)+'</div>';
- }
+ h+=guideRenderText(customized?ST.guideText:guideDefaultText());
+ if(customized)h+='<div class="tiny muted" style="margin-top:8px">已按你编辑的版本显示 · 点「✎ 编辑」可继续改或恢复默认</div>';
  h+='</div></div>';
  return h;
 }
@@ -8929,8 +8956,8 @@ document.addEventListener('click',function(e){
  if(a==='me-settings-toggle'){UI.meSettingsOpen=!UI.meSettingsOpen;renderMe();return}
  if(a==='me-guide-toggle'){UI.meGuideOpen=!UI.meGuideOpen;renderMe();return}
  if(a==='me-guide-edit'){UI.meGuideEdit=!UI.meGuideEdit;UI.meGuideOpen=true;renderMe();return}
- if(a==='me-guide-save'){var ta=document.getElementById('guide-custom');ST.guideCustom=ta?ta.value:'';save();UI.meGuideEdit=false;UI.meGuideOpen=true;renderMe();toast('已保存补充，会随备份同步');return}
- if(a==='me-guide-clear'){confirmBox('清空你写的补充内容？',function(){ST.guideCustom='';save();UI.meGuideEdit=false;renderMe();toast('已清空补充')});return}
+ if(a==='me-guide-save'){var ta=document.getElementById('guide-custom');ST.guideText=ta?ta.value:'';save();UI.meGuideEdit=false;UI.meGuideOpen=true;renderMe();toast('清单已保存，会随备份同步');return}
+ if(a==='me-guide-reset'){confirmBox('恢复成默认清单？你编辑的版本会被覆盖。',function(){ST.guideText='';save();UI.meGuideEdit=false;UI.meGuideOpen=true;renderMe();toast('已恢复默认清单')});return}
  if(a==='sync-toggle'){if(!window.SYNC||!SYNC.available)return toast('当前环境未配置云同步');if(SYNC.enabled){SYNC.autoOff();toast('已关闭自动同步')}else{SYNC.autoOn();toast('已开启自动同步');SYNC.pull(false).catch(function(){})}renderMe();return}
  if(a==='sync-push'){if(!window.SYNC||!SYNC.available)return toast('当前环境未配置云同步');toast('正在上传…');SYNC.push('手动').then(function(){toast('已上传到云端');renderMe()}).catch(function(e){toast('上传失败：'+(e.message||e))});return}
  if(a==='sync-pull'){if(!window.SYNC||!SYNC.available)return toast('当前环境未配置云同步');toast('正在拉取…');SYNC.pull(true).then(function(r){toast(r&&r.changed?'已拉取最新数据':'云端没有更新');renderMe()}).catch(function(e){toast('拉取失败：'+(e.message||e))});return}
