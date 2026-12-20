@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v213';
+var APP_VER='v214';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -4371,9 +4371,17 @@ function renderWorkInner(){
   var logBtn=(ro||r.recite)?'':'<button class="toggle" data-act="log-time" data-key="'+esc(r.key)+'">记耗时</button>';
   var slotMin=num(r.dispEst)||num(r.est)||num(r.end-r.start)||0;  /* 预填用这段安排的规定时长，背诵时段 est=0 时取时段长 */
   var focusBtn=ro?'<button class="toggle" data-act="task-focus" data-key="'+esc(r.key)+'" data-label="'+esc(r.label)+'">⏱ 开始专注</button>':'<button class="toggle" data-act="task-focus" data-key="'+esc(r.key)+'" data-est="'+slotMin+'" data-label="'+esc(r.label)+'">⏱ 开始专注</button>';
+  /* 时间轴行的一键打开网课：时间轴是独立渲染，不走 taskRow，这里单独补按钮 */
+  var tcourseBtn='';
+  if(!ro&&window.KG_COURSE_LINKS){
+   var tfx=taskByKey(r.key),tcn='';
+   if(tfx&&tfx.ref&&tfx.ref.type==='course'){var tco=(ST.courses||[]).find(function(y){return y.id===tfx.ref.id});tcn=tco?tco.name:''}
+   var tcp=window.KG_COURSE_LINKS.pick((r.hi||'')+' '+(r.label||'')+' '+(r.label0||''),tcn);
+   if(tcp)tcourseBtn='<button class="toggle" data-act="open-course" data-code="'+esc(tcp.code)+'" title="'+esc(tcp.name+(tcp.note?' · '+tcp.note:''))+'">▶ 网课</button>';
+  }
   var pvBtn=r.preview?'<button class="toggle" data-act="preview-topics" data-key="'+esc(r.key)+'">看 '+r.preview.total+' 篇</button>':'';
   var pvBar=r.preview?('<div class="bar" style="margin-top:6px;height:5px;"><i style="width:'+Math.round(r.preview.done/r.preview.total*100)+'%;background:#1D9E75;"></i></div><div class="tiny muted" style="margin-top:2px;">资料已搞定 '+r.preview.done+' / '+r.preview.total+'</div>'):'';
-  parts.arrange+='<div style="display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-top:.5px solid #EFEFE9;"><span class="tiny muted" style="width:44px;flex:none;">'+fmtMin(r.start)+'</span><div style="flex:1;border-left:3px solid '+color+';padding-left:9px;min-width:0;"><div style="display:flex;justify-content:space-between;gap:6px;align-items:center;"><span class="check '+(dn?'on':'')+'" data-act="plan-done" data-key="'+esc(r.key)+'">'+(dn?'✓':'')+'</span>'+taskTitleHTML(r,dn)+logBtn+rbtn+'</div><div class="tiny muted">'+fmtMin(r.start)+' – '+fmtMin(r.end)+' · '+fmtSpan(r.dispEst!=null?r.dispEst:r.est)+' · '+(r.recite?'背诵':typeName(r.type))+(r.source?' · 来自'+esc(r.source):'')+(act!=null?' · 实际 '+fmtSpan(act):' · 未记耗时')+(pvBtn?' · '+pvBtn:'')+(focusBtn?' · '+focusBtn:'')+'</div>'+pvBar+'</div></div>';
+  parts.arrange+='<div style="display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-top:.5px solid #EFEFE9;"><span class="tiny muted" style="width:44px;flex:none;">'+fmtMin(r.start)+'</span><div style="flex:1;border-left:3px solid '+color+';padding-left:9px;min-width:0;"><div style="display:flex;justify-content:space-between;gap:6px;align-items:center;"><span class="check '+(dn?'on':'')+'" data-act="plan-done" data-key="'+esc(r.key)+'">'+(dn?'✓':'')+'</span>'+taskTitleHTML(r,dn)+logBtn+rbtn+'</div><div class="tiny muted">'+fmtMin(r.start)+' – '+fmtMin(r.end)+' · '+fmtSpan(r.dispEst!=null?r.dispEst:r.est)+' · '+(r.recite?'背诵':typeName(r.type))+(r.source?' · 来自'+esc(r.source):'')+(act!=null?' · 实际 '+fmtSpan(act):' · 未记耗时')+(pvBtn?' · '+pvBtn:'')+(focusBtn?' · '+focusBtn:'')+(tcourseBtn?' · '+tcourseBtn:'')+'</div>'+pvBar+'</div></div>';
  });
  if(!rows.length){
   parts.arrange+='<div class="empty" style="padding:14px;">'+(ro?cnDate(t)+' 还没有安排':'今天没有可排的任务')+'</div>';
