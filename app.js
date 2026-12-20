@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v206';
+var APP_VER='v207';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -2527,6 +2527,51 @@ function rolledSheet(){
  h+='<button class="btn wide" data-act="rolled-restore-all" style="margin-top:12px">全部还原到原定日（'+list.length+' 项）</button>';
  showSheet(h);
 }
+/* v207：阶段卡片数据（口径=执行手册v3，与已导入的84天计划 stage_of 边界一致） */
+var STAGE_PLAN=[
+ {id:'warm',name:'启动预热',from:'2026-12-20',to:'2026-12-26',days:7,
+  tasks:['用值守APK把作息掰回来：23点前睡、早起三道闸','把政治理论马原欠账列出来，排进早自习','整理书桌/打印资料，进入备考状态'],
+  goal:'验收：作息稳定（连续3天不熬夜），马原欠账清单成型'},
+ {id:'base',name:'阶段1 · 启动打底',from:'2026-12-27',to:'2027-01-17',days:22,
+  tasks:['行测主攻资料/判断/言语：听课学方法 + 基础题','数量只碰高频10类，不硬啃','申论跟课搭框架，多看参考答案学找点','马原 + 法律欠账收口（1月中前）'],
+  goal:'验收：判断正确率 ≥65%；套卷 ≥65 分'},
+ {id:'strong',name:'阶段2 · 分模块强化',from:'2027-01-18',to:'2027-02-14',days:28,
+  tasks:['撞上公告+报名：留2天处理选岗/报名','分模块刷题提量，固化做题顺序','申论每种题型动手，一天3道小题','错题本只记题干+最优解，每周集中复盘'],
+  goal:'验收：套卷 ≥75 分；申论小题采点率 ≥70%'},
+ {id:'sprint',name:'阶段3 · 套卷冲刺',from:'2027-02-15',to:'2027-03-13',days:27,
+  tasks:['每天9–11严格计时做陕西真题，到点停笔','近5年陕西/联考真题优先，预留涂卡','错题分粗心/漏洞/怪题，总结联考偏好','考前7天只做错题+背诵清单，不刷新题'],
+  goal:'验收：套卷稳定 ≥105 分（行测）；总分摸到 210'}
+];
+var STAGE_MODULES=[
+ ['资料分析','20','65%','78%','85%','高照默写表+花生600题'],
+ ['判断推理','30','51%','68%','78%','薛睿逻辑+聂佳定义+图推'],
+ ['言语理解','35','50%','65%','72%','欣说言语+花生片段600+成语1000词'],
+ ['政治理论','15','50%','60%','67%','四海马原背诵+超哥早自习'],
+ ['常识判断','10','20%','50%','60%','只学法律：小黑法律+宪法民法典'],
+ ['数量关系','10','50%','选做','30%','只做高频10类，其余蒙']
+];
+function stageCard(){
+ var t=today(),cur=null;
+ for(var i=0;i<STAGE_PLAN.length;i++){if(t>=STAGE_PLAN[i].from&&t<=STAGE_PLAN[i].to){cur=STAGE_PLAN[i];break}}
+ if(!cur)cur=t<'2026-12-20'?STAGE_PLAN[0]:STAGE_PLAN[STAGE_PLAN.length-1];
+ var left=dayDiff(t,cur.to),totalD=cur.days,pass=Math.max(0,Math.min(totalD,totalD-left));
+ var pct=Math.round(pass/totalD*100);
+ var h='<div class="card"><div class="head" style="margin-bottom:8px"><h2>当前阶段 · '+esc(cur.name)+'</h2><span class="pill '+(left<=7?'amber':'teal')+'">'+(left>0?'剩 '+left+' 天':'已结束')+'</span></div>';
+ h+='<div class="tiny muted" style="margin-bottom:9px">'+cnDate(cur.from)+' – '+cnDate(cur.to)+' · 共 '+totalD+' 天 · 已过 '+pass+' 天（'+pct+'%）</div>';
+ h+='<div style="height:6px;border-radius:4px;background:#F1EFE8;overflow:hidden;margin-bottom:11px"><div style="height:100%;width:'+pct+'%;background:var(--teal);border-radius:4px"></div></div>';
+ h+='<div class="tiny" style="font-weight:600;margin-bottom:5px;">本阶段任务</div>';
+ cur.tasks.forEach(function(x,i){h+='<div class="row" style="padding:3px 0;gap:7px;align-items:flex-start;"><span class="pill gray" style="width:17px;height:17px;min-width:17px;padding:0;border-radius:50%;text-align:center;line-height:17px;font-size:10px;">'+(i+1)+'</span><span class="tiny grow">'+esc(x)+'</span></div>'});
+ h+='<div class="note teal" style="margin-top:10px">'+esc(cur.goal)+'</div>';
+ var open=!!(UI.stageModOpen);
+ h+='<button class="btn wide" data-act="stage-mod-toggle" style="margin-top:9px;">'+(open?'收起':'展开')+'分模块目标（从 51.1 到 115） '+(open?'▴':'▾')+'</button>';
+ if(open){
+  h+='<div class="tblwrap" style="margin-top:8px"><table class="tiny" style="width:100%;border-collapse:collapse;"><thead><tr><th>模块</th><th>题量</th><th>基线</th><th>阶段1</th><th>考前</th><th>策略</th></tr></thead><tbody>';
+  STAGE_MODULES.forEach(function(m){h+='<tr><td>'+esc(m[0])+'</td><td>'+m[1]+'</td><td>'+m[2]+'</td><td>'+m[3]+'</td><td>'+m[4]+'</td><td>'+esc(m[5])+'</td></tr>'});
+  h+='</tbody></table></div><div class="tiny muted" style="margin-top:6px;">加权估算 ≈ 行测 105–115 分，申论按 95 分容错，210 是可够的中枢。</div>';
+ }
+ h+='</div>';
+ return h;
+}
 function weekCard(){
  var t=today(),ws=addDays(t,-((weekday(t)+6)%7)),days=[],total=0,done=0;
  for(var i=0;i<7;i++){
@@ -2535,7 +2580,7 @@ function weekCard(){
   total+=list.length;done+=dn;days.push({date:d,n:list.length,done:dn,pct:list.length?Math.round(dn/list.length*100):0,today:d===t});
  }
  var pending=overdueTasks().length;
- var h='<div class="card"><div class="head" style="margin-bottom:8px"><h2>本周打卡</h2><span class="small muted">完成 '+(+done.toFixed(1))+' / '+total+' · '+(total?Math.round(done/total*100):0)+'%</span></div>';
+ var h=stageCard()+'<div class="card"><div class="head" style="margin-bottom:8px"><h2>本周打卡</h2><span class="small muted">完成 '+(+done.toFixed(1))+' / '+total+' · '+(total?Math.round(done/total*100):0)+'%</span></div>';
  h+='<div class="tiny muted" style="margin-bottom:8px">只统计清单和计划任务；闪卡、习惯这类每天自动刷新的不计入历史。</div>';
  days.forEach(function(x){
   var dt=new Date(x.date+'T00:00:00'),wd=['日','一','二','三','四','五','六'][dt.getDay()];
@@ -8561,6 +8606,7 @@ document.addEventListener('click',function(e){
   +'<b>每日打卡：</b>当天首次打卡+10XP+5两；全部任务打完+30XP+20两；连签3/7/14/21天各有额外奖励（漏一天次日补上不断链）。<br>'
   +'<b>经验兑换：</b>经验能换「免罚券」（120XP，抵 APK 下一次罚单）和「加时券」（80XP，放风票+10分钟）。券和备考账本、值守罚单是同一份，不用手动传。<br>'
   +'<b>诚实边界：</b>这些数字都存在你手机本地，能手动改；约束力来自"看得见的成长"+监督人看凭据，不靠数字本身。</div><button class="btn wide" data-act="sheet-close">知道了</button>');return}
+ if(a==='stage-mod-toggle'){UI.stageModOpen=!UI.stageModOpen;renderWork();return}
  if(a==='overflow-toggle'){UI.overflowOpen=!UI.overflowOpen;renderWork();return}
  if(a==='overdue-sheet'){overdueSheet();return}
  if(a==='rolled-sheet'){rolledSheet();return}
