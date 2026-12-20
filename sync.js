@@ -29,19 +29,40 @@ function req(path,opt){
  return fetch(API+path,{method:opt.method||'GET',headers:h,body:opt.body?JSON.stringify(opt.body):undefined,cache:'no-store'})
   .then(function(r){if(!r.ok)return r.text().then(function(t){throw new Error('HTTP '+r.status+' '+t.slice(0,120))});return r.status===204?null:r.json()});
 }
-function b64(s){return btoa(unescape(encodeURIComponent(s)))}
-function unb64(s){return decodeURIComponent(escape(atob(s)))}
+/* gzip 压缩：821KB 中文 JSON 压缩后约 150KB，base64 后远低于 GitHub Contents API 1MB 限制 */
+function gzipBytes(s){return new Promise(function(res,rej){
+ if(typeof CompressionStream==='undefined'){rej(new Error('浏览器不支持压缩'));return}
+ var cs=new CompressionStream('gzip'),w=cs.writable.getWriter();
+ w.write(new TextEncoder().encode(s)).then(function(){return w.close()}).catch(rej);
+ var chunks=[],rd=cs.readable.getReader();
+ (function pump(){rd.read().then(function(r){if(r.done){res(new Blob(chunks));return}chunks.push(r.value);pump()}).catch(rej)})();
+})}
+function gunzipText(blob){return new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).text()}
+function bytesToB64(bytes){return new Promise(function(res){var r=new FileReader();r.onload=function(){res(String(r.result).split(',')[1])};r.readAsDataURL(new Blob([bytes]))})}
+function b64ToBytes(b64){var bin=atob(b64.replace(/\s/g,'')),a=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i);return a}
 
+/* getFile 返回解压后的明文；putFile 把明文 gzip 后写入 */
 function getFile(path){
  return req('/repos/'+CFG.owner+'/'+CFG.repo+'/contents/'+encodeURIComponent(path))
-  .then(function(o){return {content:o.content?unb64(o.content.replace(/\s/g,'')):null,sha:o.sha}})
+  .then(function(o){
+   var sha=o.sha,raw=o.content||'';
+   if(!raw)return {content:null,sha:sha};
+   var bytes=b64ToBytes(raw.replace(/\s/g,''));
+   /* 先试明文 UTF-8；解不开或不是 JSON 就按 gzip 解 */
+   var plain;
+   try{plain=new TextDecoder('utf-8',{fatal:true}).decode(bytes)}catch(e){plain=null}
+   if(plain&&/^\s*\{/.test(plain))return {content:plain,sha:sha};
+   return gunzipText(new Blob([bytes])).then(function(t){return {content:t,sha:sha}});
+  })
   .catch(function(e){if(/404/.test(e.message))return null;throw e});
 }
 function putFile(path,text,msg){
- return getFile(path).then(function(cur){
-  var body={message:msg||'sync '+Date.now(),content:b64(text)};
-  if(cur&&cur.sha)body.sha=cur.sha;
-  return req('/repos/'+CFG.owner+'/'+CFG.repo+'/contents/'+encodeURIComponent(path),{method:'PUT',body:body});
+ return gzipBytes(text).then(bytesToB64).then(function(payload){
+  return getFile(path).then(function(cur){
+   var body={message:msg||'sync '+Date.now(),content:payload};
+   if(cur&&cur.sha)body.sha=cur.sha;
+   return req('/repos/'+CFG.owner+'/'+CFG.repo+'/contents/'+encodeURIComponent(path),{method:'PUT',body:body});
+  });
  });
 }
 
