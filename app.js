@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v209';
+var APP_VER='v210';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -2683,6 +2683,69 @@ function stageCard(){
  h+='</div>';
  return h;
 }
+/* ===== v210 打印清单：按阶段列「什么时候打印哪份资料」，绑定网盘编号 + 本地 PDF，可勾选已打印 =====
+   打印是电脑端的事，APP 只负责提醒「这周/这个阶段该打印什么、去哪儿找」，不假装能直接打印。 */
+var PRINT_ITEMS=[
+ // 启动预热 12/21–12/26：马原背诵 + 申论规范词 + 高频成语，先打常用的
+ {id:'p01',stage:'warm',code:'12 四海政治背诵清单',file:'28-31_四海政治背诵清单(创新理论/方针政策).pdf',dir:'01-资料PDF',copies:'1套',pri:'先打',why:'早自习马原/政治配套，天天背'},
+ {id:'p02',stage:'warm',code:'08 忠政申论规范词',file:'13-15_上岸村忠政·申论真题规范词(10组).pdf',dir:'01-资料PDF',copies:'1套',pri:'先打',why:'申论采点每天攒规范词'},
+ {id:'p03',stage:'warm',code:'11 花生成语1000词',file:'24-27_花生十三·高频成语实词1000词(上下册+答案).pdf',dir:'01-资料PDF',copies:'上册先打',pri:'先打',why:'言语每日积累，上册优先'},
+ {id:'p04',stage:'warm',code:'01 高照资料默写表',file:'01_2027年高照资料分析默写表-空白版.pdf',dir:'01-资料PDF',copies:'10份',pri:'先打',why:'资料分析公式默写，反复写'},
+ {id:'p05',stage:'warm',code:'02 高照数量公式表',file:'02_高照老师｜2027年数量关系公式默写表.pdf',dir:'01-资料PDF',copies:'10份',pri:'先打',why:'数量高频公式默写'},
+ // 基础期 12/27–1/17：五科600题题本，随网课进度打
+ {id:'p06',stage:'base',code:'04 花生资料600题本',file:'05-06_资料分析600题-题本(1-6/7-12).pdf',dir:'01-资料PDF',copies:'1套',pri:'随课',why:'资料600题配套，按讲次撕'},
+ {id:'p07',stage:'base',code:'03 花生逻辑600题本',file:'04_逻辑判断600题-题本(1-6).pdf',dir:'01-资料PDF',copies:'1套',pri:'随课',why:'判断逻辑配套(68MB完整版用分册替代)'},
+ {id:'p08',stage:'base',code:'05 花生片段600题本',file:'07-10_花生片段阅读600题-题本(上下+分册).pdf',dir:'01-资料PDF',copies:'1套',pri:'随课',why:'言语片段配套'},
+ {id:'p09',stage:'base',code:'06 花生数量600题本',file:'11_花生十三数量600题(无水印题本).pdf',dir:'01-资料PDF',copies:'1套',pri:'随课',why:'数量高频题配套'},
+ {id:'p10',stage:'base',code:'07 薛睿一拖五讲义',file:'12_国考一拖五讲义(合并版).pdf',dir:'01-资料PDF',copies:'1份',pri:'随课',why:'一拖五专项'},
+ {id:'p11',stage:'base',code:'14 袁东大作文讲义',file:'36_2027版大作文专项班.pdf',dir:'01-资料PDF',copies:'1份',pri:'随课',why:'大作文框架，基础期读'},
+ // 强化期 1/18–2/14：套题 + 政治200题，练限时
+ {id:'p12',stage:'strong',code:'09 齐麟判断套题',file:'16-19_齐麟判断套题A/B(2024+2026).pdf',dir:'01-资料PDF',copies:'1套',pri:'限时',why:'判断整套限时训练'},
+ {id:'p13',stage:'strong',code:'10 欣说言语刷题集',file:'20-23_欣说言语刷题集(套题上下+计划表).pdf',dir:'01-资料PDF',copies:'1套',pri:'限时',why:'言语整套限时训练'},
+ {id:'p14',stage:'strong',code:'13 超哥政治200题',file:'32-35_2026政治理论考前200题(分册).pdf',dir:'01-资料PDF',copies:'1套',pri:'限时',why:'政治强化刷题'},
+ // 冲刺期 2/15–3/13：真题卷，全真模考
+ {id:'p15',stage:'sprint',code:'16 陕西B/C卷',file:'41-44_联考申论A/C卷+陕西C卷真题.pdf',dir:'03-申论真题',copies:'2套',pri:'全真',why:'申论全真模考，严格180分钟手写'},
+ {id:'p16',stage:'sprint',code:'15 联考申论A/C卷',file:'37-40_2021/2020联考申论真题+答案.pdf',dir:'03-申论真题',copies:'2套',pri:'全真',why:'申论A/C卷限时手写'},
+ {id:'p17',stage:'sprint',code:'— 行测真题卷',file:'（未下载·需另找）近5年陕西省考行测真题',dir:'—',copies:'3套',pri:'全真',why:'周日9-11全真模考用，本地清单暂无行测整卷'}
+];
+var PRINT_STAGE_NAME={warm:'启动预热 12/21–12/26',base:'基础期 12/27–1/17',strong:'强化期 1/18–2/14',sprint:'冲刺期 2/15–3/13'};
+function printStageOf(t){if(t>='2027-02-15')return 'sprint';if(t>='2027-01-18')return 'strong';if(t>='2026-12-27')return 'base';return 'warm'}
+var PRINT_DIR='D:\\考公考研\\主文档：考研（199管综+英二）+考公（广东省考、国考、陕西省考）双线并行\\考公\\网盘资料-2027备考';
+function printBoard(){
+ var t=today(),stage=printStageOf(t),done=ST.printDone||{};
+ var mine=PRINT_ITEMS.filter(function(x){return x.stage===stage}),dn=mine.filter(function(x){return done[x.id]}).length;
+ var open=!!UI.printOpen;
+ var h='<div class="card"><div class="head" style="margin-bottom:4px"><h2>🖨 打印清单</h2><span class="pill '+(dn<mine.length?'amber':'teal')+'">'+dn+' / '+mine.length+' 已打</span></div>';
+ h+='<div class="tiny muted" style="margin-bottom:8px">按阶段提醒「该打印哪份」。文件在电脑网盘目录，APP 只做提醒和勾选，不直接打印。<button class="toggle" data-act="print-dir">看目录</button></div>';
+ if(t<'2026-12-21'){
+  h+='<div class="note teal" style="margin:0">安排从 <b>12月21日（周一）</b> 开始；先把启动期这几份打印好，明天直接能用。</div>';
+ }
+ h+='<div class="tiny" style="font-weight:600;margin:8px 0 5px">本阶段 · '+esc(PRINT_STAGE_NAME[stage])+'</div>';
+ mine.forEach(function(x){
+  var ok=!!done[x.id];
+  h+='<div class="row" style="padding:6px 0;gap:8px;align-items:flex-start;'+(ok?'opacity:.5':'')+'">'
+   +'<button class="toggle" data-act="print-toggle" data-id="'+x.id+'" style="min-width:20px">'+(ok?'✅':'⬜')+'</button>'
+   +'<div class="grow"><div class="tiny" style="'+(ok?'text-decoration:line-through':'')+'"><b>网盘#'+esc(x.code)+'</b> · '+esc(x.pri)+' · '+esc(x.copies)+'</div>'
+   +'<div class="tiny muted" style="margin-top:2px">'+esc(x.file)+'</div>'
+   +'<div class="tiny" style="margin-top:2px;color:var(--teal)">'+esc(x.why)+'</div></div></div>';
+ });
+ h+='<button class="btn wide" data-act="print-toggle-open" style="margin-top:9px;">'+(open?'收起':'展开')+'全部四阶段清单 '+(open?'▴':'▾')+'</button>';
+ if(open){
+  h+='<div style="margin-top:10px;border-top:1px solid var(--line);padding-top:8px">';
+  ['warm','base','strong','sprint'].forEach(function(sg){
+   if(sg===stage)return;
+   var list=PRINT_ITEMS.filter(function(x){return x.stage===sg}),d2=list.filter(function(x){return done[x.id]}).length;
+   h+='<div class="tiny" style="font-weight:600;margin:8px 0 4px">'+esc(PRINT_STAGE_NAME[sg])+' · '+d2+'/'+list.length+'</div>';
+   list.forEach(function(x){
+    var ok=!!done[x.id];
+    h+='<div class="row" style="padding:3px 0;gap:7px;'+(ok?'opacity:.5':'')+'"><button class="toggle" data-act="print-toggle" data-id="'+x.id+'">'+(ok?'✅':'⬜')+'</button><span class="tiny grow" style="'+(ok?'text-decoration:line-through':'')+'">网盘#'+esc(x.code)+' · '+esc(x.file)+'</span></div>';
+   });
+  });
+  h+='</div>';
+ }
+ h+='</div>';
+ return h;
+}
 function weekCard(){
  var t=today(),ws=addDays(t,-((weekday(t)+6)%7)),days=[],total=0,done=0;
  for(var i=0;i<7;i++){
@@ -2691,7 +2754,7 @@ function weekCard(){
   total+=list.length;done+=dn;days.push({date:d,n:list.length,done:dn,pct:list.length?Math.round(dn/list.length*100):0,today:d===t});
  }
  var pending=overdueTasks().length;
- var h=stageCard()+goalBoard()+'<div class="card"><div class="head" style="margin-bottom:8px"><h2>本周打卡</h2><span class="small muted">完成 '+(+done.toFixed(1))+' / '+total+' · '+(total?Math.round(done/total*100):0)+'%</span></div>';
+ var h=stageCard()+goalBoard()+printBoard()+'<div class="card"><div class="head" style="margin-bottom:8px"><h2>本周打卡</h2><span class="small muted">完成 '+(+done.toFixed(1))+' / '+total+' · '+(total?Math.round(done/total*100):0)+'%</span></div>';
  h+='<div class="tiny muted" style="margin-bottom:8px">只统计清单和计划任务；闪卡、习惯这类每天自动刷新的不计入历史。</div>';
  days.forEach(function(x){
   var dt=new Date(x.date+'T00:00:00'),wd=['日','一','二','三','四','五','六'][dt.getDay()];
@@ -8719,6 +8782,10 @@ document.addEventListener('click',function(e){
   +'<b>诚实边界：</b>这些数字都存在你手机本地，能手动改；约束力来自"看得见的成长"+监督人看凭据，不靠数字本身。</div><button class="btn wide" data-act="sheet-close">知道了</button>');return}
  if(a==='stage-mod-toggle'){UI.stageModOpen=!UI.stageModOpen;renderWork();return}
  if(a==='goal-toggle'){UI.goalOpen=!UI.goalOpen;renderWork();return}
+ if(a==='print-toggle-open'){UI.printOpen=!UI.printOpen;renderWork();return}
+ if(a==='print-toggle'){ST.printDone=ST.printDone||{};var pid=el.getAttribute('data-id');if(ST.printDone[pid])delete ST.printDone[pid];else ST.printDone[pid]=true;save();renderWork();return}
+ if(a==='print-dir'){showSheet('<h2>打印文件在哪找</h2><div class="note blue" style="margin-bottom:10px;">打印是在电脑上做，APP 负责提醒。文件已下载到电脑这个目录：</div><div class="field"><label>本地目录（复制去资源管理器）</label><textarea id="pd-path" readonly rows="3" style="font-size:11px">'+esc(PRINT_DIR)+'</textarea></div><button class="btn wide" data-act="print-copy">复制路径</button><div class="tiny muted" style="margin-top:10px">网盘原件：夸克网盘 › 我的网盘 › 2027陕西省考-一键下载（42 PDF）；完整路径见电脑 <code>网盘下载清单.txt</code>。</div><button class="btn wide" data-act="sheet-close" style="margin-top:8px">关闭</button>');return}
+ if(a==='print-copy'){var ta=document.getElementById('pd-path');if(ta){ta.select();try{document.execCommand('copy');toast('路径已复制')}catch(e){toast('请长按选择复制')}}return}
  if(a==='overflow-toggle'){UI.overflowOpen=!UI.overflowOpen;renderWork();return}
  if(a==='overdue-sheet'){overdueSheet();return}
  if(a==='rolled-sheet'){rolledSheet();return}
