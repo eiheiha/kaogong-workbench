@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v217';
+var APP_VER='v218';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -8869,11 +8869,24 @@ document.addEventListener('click',function(e){
  if(a==='gm-exchange'){gmExchange(el.getAttribute('data-id'));return}
  if(a==='gm-led-share'){try{window.Capacitor.Plugins.WatchGuard.shareFineCard().then(function(){toast('已调起罚单卡片')}).catch(function(e){toast('失败：'+(e&&e.message||e))})}catch(e){toast('需 APK 环境')};return}
  if(a==='gm-led-reset'){
-  if(!confirm('清空测试罚单和放风票记录？被扣的银两会返还。'))return;
-  try{window.Capacitor.Plugins.WatchGuard.resetLedger().then(function(){
-   /* v202：不要提前把 ledgerDeduct 归零——留着让 refreshGameLedger 走 deduct<synced 分支把银两加回来 */
-   refreshGameLedger();renderMe();toast('测试数据已清空，银两已返还')
-  }).catch(function(e){toast('失败：'+(e&&e.message||e))})}catch(e){toast('需 APK 环境')};return}
+  if(!confirm('恢复干净账本？银两重置为 1000，清空所有罚单流水、值守记录、停售状态和免罚券。此操作不可撤销，会自动云同步到另一台设备。'))return;
+  /* v218：两端通用——银两真源 ST.game.silver 直接重置，罚单/事件/券全清，save() 触发云同步 */
+  function cleanLedger(){
+   var g=ST.game||{};
+   g.silver=1000;g.ledgerDeduct=0;g.totalFine=0;
+   g.guardFines=[];g.guardEvents=[];g.guardBannedDate='';
+   g.props={fine:0,time:0};
+   save();
+  }
+  /* APK 端先清 Java 账本（否则 totalDeduct 会把银两重新扣回去），网页/电脑端直接清 ST */
+  var WG=(window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.WatchGuard)||null;
+  if(WG&&WG.resetLedger){
+   try{WG.resetLedger().then(function(){cleanLedger();refreshGameLedger();renderMe();toast('账本已恢复干净（已云同步）')}).catch(function(e){toast('失败：'+(e&&e.message||e))})}
+   catch(e){cleanLedger();refreshGameLedger();renderMe();toast('账本已恢复干净（已云同步）')}
+  }else{
+   cleanLedger();renderPcGuardLedger();if(typeof renderMe==='function')renderMe();toast('账本已恢复干净（已云同步）');
+  }
+  return}
  if(a==='gm-buy'){try{window.Capacitor.Plugins.WatchGuard.buyTicket({type:el.getAttribute('data-id')}).then(function(r){toast(r&&r.ok?'赎票成功，开始计时':((r&&r.msg)||'赎票失败'));refreshGameLedger()}).catch(function(e){toast('失败：'+(e&&e.message||e))})}catch(e){toast('需 APK 环境')};return}
  if(a==='gm-ticket-return'){try{window.Capacitor.Plugins.WatchGuard.openSpotCapture({slot:'ticket'}).then(function(){toast('已打开归位打卡')}).catch(function(e){toast('失败：'+(e&&e.message||e))})}catch(e){toast('需 APK 环境')};return}
  if(a==='go-guard'){
