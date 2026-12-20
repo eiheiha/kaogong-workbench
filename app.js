@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v221';
+var APP_VER='v222';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -6061,11 +6061,11 @@ var PRINT_CSS=[
 ".tcard.mini.two .tc-nm{white-space:normal;font-size:9px;line-height:1.2;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}",".tcard.mini.two .code,.tcard.mini.two .tm{font-size:9px}",
 ".tcard.mini .code{font-size:10px;padding:0 2px}",".tcard.mini .tm{font-size:10px}",
 ".lists{flex:1;display:flex;flex-direction:column;min-height:0}",
-".li{flex:0 0 7mm;height:7mm;position:relative}",
+".li{flex:0 0 7mm;height:7mm;position:relative;overflow:hidden}",
 ".li .cb{position:absolute;left:1mm;top:50%;transform:translateY(-50%);width:4.4mm;height:4.4mm;border:1.6px solid #A9B1A7;border-radius:2px;background:#fff}",
 '.li .in{position:absolute;left:7mm;right:0;top:0;height:7mm;display:flex;align-items:center;gap:4px;font-family:"Kaiti SC","STKaiti","KaiTi","楷体",serif;font-size:12px;color:#454B44}',
 ".li .code{font-size:7px;color:#9AA09A;padding:0 2px;flex:0 0 auto}",
-".li .nm{flex:1;min-width:0;color:#454B44;white-space:nowrap;overflow:hidden;text-overflow:clip;line-height:1.15;font-size:11px}",
+".li .nm{flex:1;min-width:0;color:#454B44;white-space:normal;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;word-break:break-all;line-height:1.2;font-size:11px}",
 ".li .min{color:var(--mut);font-size:10px;width:7mm;flex:0 0 7mm;height:7mm;display:flex;align-items:center;justify-content:center;border-left:1px solid #D8DED5;margin-left:1mm;margin-right:-1px;align-self:stretch}",
 ".sum{flex:0 0 auto;border-top:1px solid var(--frame);background:#FAFBF8;padding:1.5mm 4mm}",
 ".sum .row{display:flex;align-items:center;gap:4px;height:9mm;font-size:12px;color:#5A625A;border-bottom:1px solid #EEF1EB}",".sum .row:last-child{border-bottom:0}",
@@ -6610,11 +6610,14 @@ async function drawPrintPaperVector(doc,font,ascii,asciiBold,paper,win){
   var text=String(node.nodeValue||'');if(!text||!/[^\s]/.test(text))return;
   var c=ink(cs.color,.66)||PDFLib.rgb(.18,.18,.18),fs=parseFloat(cs.fontSize)||11,size=fs*sy;
   var bold=parseInt(cs.fontWeight,10)>=600||cs.fontWeight==='bold',clip=clipOf(el);
-  var rg=win.document.createRange(),line='',left=0,top=null;
+  /* v222：尊重 CSS 的 -webkit-line-clamp——被 clamp 隐藏的行在 DOM 里仍有字符坐标，
+     PDF 逐字符绘制时必须跳过，否则超长文案的多余行会画到相邻条目上造成叠字。 */
+  var clamp=parseInt(cs.webkitLineClamp,10)||0;
+  var rg=win.document.createRange(),line='',left=0,top=null,lineNo=0;
   function flush(){
    if(!line)return;
    var xPx=Math.max(left,clip.left),base=top+fs*.80;
-   if(xPx<clip.right&&base>=clip.top&&top<=clip.bottom+1){
+   if(xPx<clip.right&&base>=clip.top&&top<=clip.bottom+1&&(!clamp||lineNo<=clamp)){
     var s=String(line).replace(/\s+/g,' ').replace(/[–—−]/g,'-'),y=PH-(base-pr.top)*sy,i=0;
     while(i<s.length&&xPx<clip.right){
      var f=runFont(s.charAt(i),bold),j=i+1;
@@ -6631,7 +6634,7 @@ async function drawPrintPaperVector(doc,font,ascii,asciiBold,paper,win){
    rg.setStart(node,i);rg.setEnd(node,i+1);
    var q=rg.getBoundingClientRect();
    if(!q.width&&!q.height){line+=text[i];continue}
-   if(top===null||Math.abs(q.top-top)>1.2){flush();line=text[i];left=q.left;top=q.top}
+   if(top===null||Math.abs(q.top-top)>1.2){flush();line=text[i];left=q.left;top=q.top;lineNo++}
    else line+=text[i];
   }
   flush();
