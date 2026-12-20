@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v210';
+var APP_VER='v211';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -2641,7 +2641,7 @@ function goalBoard(){
  var t=today();
  if(t<'2026-12-21')return '<div class="card"><div class="head" style="margin-bottom:6px"><h2>日 / 周 / 月目标</h2><span class="pill amber">未开始</span></div><div class="note teal" style="margin:0">全部安排从 <b>12月21日（周一）</b> 开始。今天先休息、备好资料，明天起按「今日安排」执行三阶段闭环。</div></div>';
  var w=goalWeekOf(t),m=goalMonthOf(t),dk=goalStageKeyOf(t),d=GOAL_DAILY[dk];
- var open=!!UI.goalOpen;
+ var open=UI.goalOpen!==false;
  var h='<div class="card"><div class="head" style="margin-bottom:4px"><h2>日 / 周 / 月目标</h2><span class="pill teal">可量化 · 从成绩算达成</span></div>';
  h+='<div class="tiny muted" style="margin-bottom:8px">陕西口径：行测 150 + 申论 150 = 300。✅达标 · ⏳有记录未达标 · —未记录</div>';
  h+='<div class="tiny" style="font-weight:600;margin:8px 0 2px">📅 今日 · '+esc(GOAL_WEEKS[w.n-1].stage)+'</div>';
@@ -2670,16 +2670,8 @@ function stageCard(){
  var h='<div class="card"><div class="head" style="margin-bottom:8px"><h2>当前阶段 · '+esc(cur.name)+'</h2><span class="pill '+(left<=7?'amber':'teal')+'">'+(left>0?'剩 '+left+' 天':'已结束')+'</span></div>';
  h+='<div class="tiny muted" style="margin-bottom:9px">'+cnDate(cur.from)+' – '+cnDate(cur.to)+' · 共 '+totalD+' 天 · 已过 '+pass+' 天（'+pct+'%）</div>';
  h+='<div style="height:6px;border-radius:4px;background:#F1EFE8;overflow:hidden;margin-bottom:11px"><div style="height:100%;width:'+pct+'%;background:var(--teal);border-radius:4px"></div></div>';
- h+='<div class="tiny" style="font-weight:600;margin-bottom:5px;">本阶段任务</div>';
- cur.tasks.forEach(function(x,i){h+='<div class="row" style="padding:3px 0;gap:7px;align-items:flex-start;"><span class="pill gray" style="width:17px;height:17px;min-width:17px;padding:0;border-radius:50%;text-align:center;line-height:17px;font-size:10px;">'+(i+1)+'</span><span class="tiny grow">'+esc(x)+'</span></div>'});
- h+='<div class="note teal" style="margin-top:10px">'+esc(cur.goal)+'</div>';
- var open=!!(UI.stageModOpen);
- h+='<button class="btn wide" data-act="stage-mod-toggle" style="margin-top:9px;">'+(open?'收起':'展开')+'分模块目标（从 51.1 到 115） '+(open?'▴':'▾')+'</button>';
- if(open){
-  h+='<div class="tblwrap" style="margin-top:8px"><table class="tiny" style="width:100%;border-collapse:collapse;"><thead><tr><th>模块</th><th>题量</th><th>基线</th><th>阶段1</th><th>考前</th><th>策略</th></tr></thead><tbody>';
-  STAGE_MODULES.forEach(function(m){h+='<tr><td>'+esc(m[0])+'</td><td>'+m[1]+'</td><td>'+m[2]+'</td><td>'+m[3]+'</td><td>'+m[4]+'</td><td>'+esc(m[5])+'</td></tr>'});
-  h+='</tbody></table></div><div class="tiny muted" style="margin-top:6px;">加权估算 ≈ 行测 105–115 分，申论按 95 分容错，210 是可够的中枢。</div>';
- }
+ h+='<div class="note teal" style="margin-top:2px">'+esc(cur.goal)+'</div>';
+ h+='<div class="tiny muted" style="margin-top:8px;">下方「日 / 周 / 月目标」是这一阶段的可量化拆解，每天该做什么、正确率到多少，看那里。</div>';
  h+='</div>';
  return h;
 }
@@ -2714,7 +2706,7 @@ var PRINT_DIR='D:\\考公考研\\主文档：考研（199管综+英二）+考公
 function printBoard(){
  var t=today(),stage=printStageOf(t),done=ST.printDone||{};
  var mine=PRINT_ITEMS.filter(function(x){return x.stage===stage}),dn=mine.filter(function(x){return done[x.id]}).length;
- var open=!!UI.printOpen;
+ var open=UI.printOpen!==false;
  var h='<div class="card"><div class="head" style="margin-bottom:4px"><h2>🖨 打印清单</h2><span class="pill '+(dn<mine.length?'amber':'teal')+'">'+dn+' / '+mine.length+' 已打</span></div>';
  h+='<div class="tiny muted" style="margin-bottom:8px">按阶段提醒「该打印哪份」。文件在电脑网盘目录，APP 只做提醒和勾选，不直接打印。<button class="toggle" data-act="print-dir">看目录</button></div>';
  if(t<'2026-12-21'){
@@ -3368,13 +3360,10 @@ function planCard(){
  if(pl.mode==='whole'){
   var sm=pl.subMinutes||{xingce:180,common:60,shenlun:90},acc={xingce:0,common:0,shenlun:0};
   all.forEach(function(x){if(!isDone(x.date,'t'+x.id))return;var k=x.subMod==='common'?'common':(x.sub||'xingce');acc[k]=(acc[k]||0)+(num(x.est)||0)});
-  var curMs=milestoneNow(pl.milestones||[]),curSt=pl.stages&&pl.stages.find(function(s){return curMs&&curMs.from>=s.from&&curMs.from<=s.to});
-  h+='<div class="note blue" style="margin-bottom:8px"><b>整场考试总计划 · 行测 + 申论并行</b><br>每日配比：行测主体 '+sm.xingce+' 分 + 常识时政（行测内）'+sm.common+' 分 + 申论 '+sm.shenlun+' 分（合计 '+(sm.xingce+sm.common+sm.shenlun)+' 分）<br>目标总量：行测 450h / 常识时政 200h / 申论 250h · 已完成 '+Math.round((acc.xingce||0)/60)+'h / '+Math.round((acc.common||0)/60)+'h / '+Math.round((acc.shenlun||0)/60)+'h'+(curSt?'<br><b>当前阶段 · '+esc(curSt.name)+'</b>：'+esc(curSt.desc):'')+'</div>';
+  h+='<div class="note blue" style="margin-bottom:8px"><b>整场考试总计划 · 行测 + 申论并行</b><br>每日配比：行测主体 '+sm.xingce+' 分 + 常识时政（行测内）'+sm.common+' 分 + 申论 '+sm.shenlun+' 分（合计 '+(sm.xingce+sm.common+sm.shenlun)+' 分）<br>目标总量：行测 450h / 常识时政 200h / 申论 250h · 已完成 '+Math.round((acc.xingce||0)/60)+'h / '+Math.round((acc.common||0)/60)+'h / '+Math.round((acc.shenlun||0)/60)+'h<br><span class="tiny muted">各阶段进度与目标统一在「本周打卡」页看，这里只管计划本身。</span></div>';
  }
  h+='<div class="tiny muted" style="margin-bottom:8px">'+esc(pl.exam)+' · 目标 '+cnDate(pl.target)+'（剩 '+Math.max(0,dayDiff(today(),pl.target))+' 天）'+(pl.mode==='whole'?'':' · 每天 '+bd.name+' '+bd.min+'–'+bd.max+' 分钟'+(pl.shenlun?' · 兼顾申论':''))+'</div>';
  h+='<div class="row"><span class="grow small">总进度 '+doneN+' / '+all.length+'</span><span class="small">'+pctAll+'%</span></div><div class="bar" style="margin:5px 0 10px"><i style="width:'+pctAll+'%;background:#1D9E75"></i></div>';
- (pl.stages||[]).forEach(function(st){var list=all.filter(function(x){return x.stage===st.key}),d=list.filter(function(x){return isDone(x.date,'t'+x.id)}).length,p=list.length?Math.round(d/list.length*100):0;
-  h+='<div class="row" style="margin-top:6px"><span class="pill gray">'+st.name+'</span><span class="grow tiny muted">'+cnDate(st.from)+'–'+cnDate(st.to)+' · '+d+'/'+list.length+'</span><span class="tiny">'+p+'%</span></div><div class="bar" style="height:4px;margin-top:3px"><i style="width:'+p+'%"></i></div>'});
  if(pl.lastAdjust)h+='<div class="note amber" style="margin-top:9px">'+cnDate(pl.lastAdjust.date)+' 完成率仅 '+Math.round(pl.lastAdjust.rate*100)+'% · 未来 3 天任务已自动减量 15%</div>';
  var reviewDay=pl.reviewWeekday!=null?pl.reviewWeekday:(ST.settings&&ST.settings.reviewWeekday)||0;
  if(new Date().getDay()===reviewDay){
