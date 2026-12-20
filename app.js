@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v208';
+var APP_VER='v209';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -2529,7 +2529,7 @@ function rolledSheet(){
 }
 /* v207：阶段卡片数据（口径=执行手册v3，与已导入的84天计划 stage_of 边界一致） */
 var STAGE_PLAN=[
- {id:'warm',name:'启动预热',from:'2026-12-20',to:'2026-12-26',days:7,
+ {id:'warm',name:'启动预热',from:'2026-12-21',to:'2026-12-26',days:6,
   tasks:['用值守APK把作息掰回来：23点前睡、早起三道闸','把政治理论马原欠账列出来，排进早自习','整理书桌/打印资料，进入备考状态'],
   goal:'验收：作息稳定（连续3天不熬夜），马原欠账清单成型'},
  {id:'base',name:'阶段1 · 启动打底',from:'2026-12-27',to:'2027-01-17',days:22,
@@ -2554,7 +2554,7 @@ var STAGE_MODULES=[
    口径：陕西行测150 + 申论150 = 300；基线51.1 → 目标115，申论95，总分210（市直稳妥档，西安热门需225+）
    数据依据：陕西省2026录用公告（各150分）+ 华图/中公2026陕西进面数据 */
 var GOAL_WEEKS=[
- {n:1,from:'2026-12-20',to:'2026-12-26',stage:'启动预热',xc:55,sl:55,rate:{data:60,judge:55,verbal:55,politics:50,common:20,math:50},loops:18,questions:420,papers:1,fx:'摸清底子：马原3讲+法律5讲进早自习，行测套卷≥55，资料正确率≥60%'},
+ {n:1,from:'2026-12-21',to:'2026-12-26',stage:'启动预热',xc:55,sl:55,rate:{data:60,judge:55,verbal:55,politics:50,common:20,math:50},loops:18,questions:420,papers:1,fx:'摸清底子：马原3讲+法律5讲进早自习，行测套卷≥55，资料正确率≥60%'},
  {n:2,from:'2026-12-27',to:'2027-01-02',stage:'启动打底',xc:58,sl:58,rate:{data:62,judge:56,verbal:56,politics:52,common:25,math:50},loops:21,questions:490,papers:1,fx:'资料公式熟练、判断入门；套卷≥58，三模块稳步爬'},
  {n:3,from:'2027-01-03',to:'2027-01-09',stage:'启动打底',xc:61,sl:61,rate:{data:65,judge:58,verbal:58,politics:55,common:30,math:50},loops:21,questions:490,papers:1,fx:'资料过65%，申论小题有框架，套卷≥61'},
  {n:4,from:'2027-01-10',to:'2027-01-16',stage:'启动打底',xc:64,sl:64,rate:{data:67,judge:60,verbal:60,politics:58,common:35,math:50},loops:21,questions:490,papers:1,fx:'三模块稳住，夸夸刷资料/判断过半，套卷≥64'},
@@ -2568,7 +2568,7 @@ var GOAL_WEEKS=[
  {n:12,from:'2027-03-07',to:'2027-03-13',stage:'套卷冲刺',xc:105,sl:95,rate:{data:85,judge:78,verbal:74,politics:67,common:60,math:50},loops:10,questions:350,papers:2,fx:'考前7天只做错题+背诵，套卷≥105，总分摸到200–210'}
 ];
 var GOAL_MONTHS=[
- {name:'12月节点',from:'2026-12-20',to:'2026-12-31',xc:58,sl:58,loops:30,topics:15,mistakes:25,fx:'作息稳、欠账清、方法入门；行测套卷过58，知道每模块错在哪'},
+ {name:'12月节点',from:'2026-12-21',to:'2026-12-31',xc:58,sl:58,loops:30,topics:15,mistakes:25,fx:'作息稳、欠账清、方法入门；行测套卷过58，知道每模块错在哪'},
  {name:'1月节点',from:'2027-01-01',to:'2027-01-31',xc:65,sl:65,loops:75,topics:60,mistakes:100,fx:'资料/判断/言语三模块达标，行测65+，申论小题能独立成文，基础收口'},
  {name:'2月节点',from:'2027-02-01',to:'2027-02-28',xc:85,sl:85,loops:75,topics:110,mistakes:180,fx:'套卷85+，做题顺序固定，每种申论题型都批过，进入冲刺状态'},
  {name:'3月节点（考前）',from:'2027-03-01',to:'2027-03-13',xc:105,sl:95,loops:25,topics:120,mistakes:200,fx:'总分200–210，一般市县岗稳、西安热门可冲；考场节奏=平时节奏'}
@@ -2582,8 +2582,8 @@ var GOAL_DAILY={
 function goalStageKeyOf(t){
  if(t>='2027-02-15')return 'sprint';if(t>='2027-01-18')return 'strong';if(t>='2026-12-27')return 'base';return 'warm';
 }
-function goalWeekOf(t){for(var i=0;i<GOAL_WEEKS.length;i++){if(t>=GOAL_WEEKS[i].from&&t<=GOAL_WEEKS[i].to)return GOAL_WEEKS[i]}return t<'2026-12-20'?GOAL_WEEKS[0]:GOAL_WEEKS[GOAL_WEEKS.length-1]}
-function goalMonthOf(t){for(var i=0;i<GOAL_MONTHS.length;i++){if(t>=GOAL_MONTHS[i].from&&t<=GOAL_MONTHS[i].to)return GOAL_MONTHS[i]}return t<'2026-12-20'?GOAL_MONTHS[0]:GOAL_MONTHS[GOAL_MONTHS.length-1]}
+function goalWeekOf(t){for(var i=0;i<GOAL_WEEKS.length;i++){if(t>=GOAL_WEEKS[i].from&&t<=GOAL_WEEKS[i].to)return GOAL_WEEKS[i]}return t<'2026-12-21'?GOAL_WEEKS[0]:GOAL_WEEKS[GOAL_WEEKS.length-1]}
+function goalMonthOf(t){for(var i=0;i<GOAL_MONTHS.length;i++){if(t>=GOAL_MONTHS[i].from&&t<=GOAL_MONTHS[i].to)return GOAL_MONTHS[i]}return t<'2026-12-21'?GOAL_MONTHS[0]:GOAL_MONTHS[GOAL_MONTHS.length-1]}
 /* 从真实数据算一段区间内的达成：分数取该区间最新一套，正确率取该区间套卷+练习册记录加权，闭环数取该区间已打卡的 preview 任务组 */
 function goalRateNow(from,to,key){
  var c=0,tc=0;
@@ -2638,7 +2638,9 @@ function goalStatRows(list){
  return h+'</div>';
 }
 function goalBoard(){
- var t=today(),w=goalWeekOf(t),m=goalMonthOf(t),dk=goalStageKeyOf(t),d=GOAL_DAILY[dk];
+ var t=today();
+ if(t<'2026-12-21')return '<div class="card"><div class="head" style="margin-bottom:6px"><h2>日 / 周 / 月目标</h2><span class="pill amber">未开始</span></div><div class="note teal" style="margin:0">全部安排从 <b>12月21日（周一）</b> 开始。今天先休息、备好资料，明天起按「今日安排」执行三阶段闭环。</div></div>';
+ var w=goalWeekOf(t),m=goalMonthOf(t),dk=goalStageKeyOf(t),d=GOAL_DAILY[dk];
  var open=!!UI.goalOpen;
  var h='<div class="card"><div class="head" style="margin-bottom:4px"><h2>日 / 周 / 月目标</h2><span class="pill teal">可量化 · 从成绩算达成</span></div>';
  h+='<div class="tiny muted" style="margin-bottom:8px">陕西口径：行测 150 + 申论 150 = 300。✅达标 · ⏳有记录未达标 · —未记录</div>';
@@ -2662,7 +2664,7 @@ function goalBoard(){
 function stageCard(){
  var t=today(),cur=null;
  for(var i=0;i<STAGE_PLAN.length;i++){if(t>=STAGE_PLAN[i].from&&t<=STAGE_PLAN[i].to){cur=STAGE_PLAN[i];break}}
- if(!cur)cur=t<'2026-12-20'?STAGE_PLAN[0]:STAGE_PLAN[STAGE_PLAN.length-1];
+ if(!cur)cur=t<'2026-12-21'?STAGE_PLAN[0]:STAGE_PLAN[STAGE_PLAN.length-1];
  var left=dayDiff(t,cur.to),totalD=cur.days,pass=Math.max(0,Math.min(totalD,totalD-left));
  var pct=Math.round(pass/totalD*100);
  var h='<div class="card"><div class="head" style="margin-bottom:8px"><h2>当前阶段 · '+esc(cur.name)+'</h2><span class="pill '+(left<=7?'amber':'teal')+'">'+(left>0?'剩 '+left+' 天':'已结束')+'</span></div>';
