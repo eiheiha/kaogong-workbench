@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v212';
+var APP_VER='v213';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -2829,8 +2829,19 @@ function taskRow(key,text,extra,sub,ro){
  var partBtn=ro?'':'<button class="toggle" data-act="part-sheet" data-k="'+esc(key)+'" data-label="'+esc(text)+'">'+(p>0&&p<100?'改比例':'部分')+'</button>';
  var fxMin=num(fx&&fx.dispEst)||num(fx&&fx.est)||0;  /* 今日任务的预填时长 = 这条安排的规定时长 */
  var focusBtn=ro?'':'<button class="toggle" data-act="task-focus" data-key="'+esc(key)+'" data-est="'+fxMin+'" data-label="'+esc(text)+'">⏱ 开始专注</button>';
+ /* 电脑端专属：任务带 [课NN] 时给一个一键打开网课的按钮（手机版不加载 course-links.js，自然不显示） */
+ var courseBtn='';
+ if(!ro&&window.KG_COURSE_LINKS){
+  var cname='';
+  if(fx&&fx.ref&&fx.ref.type==='course'){
+   var co=(ST.courses||[]).find(function(y){return y.id===fx.ref.id});
+   cname=co?co.name:'';
+  }
+  var cp=window.KG_COURSE_LINKS.pick(text,cname);
+  if(cp)courseBtn='<button class="toggle" data-act="open-course" data-code="'+esc(cp.code)+'" title="'+esc(cp.name+(cp.note?' · '+cp.note:''))+'">▶ 网课</button>';
+ }
  /* v141 三行标题要够宽才不挤成一条竖线：标题独占一行，按钮另起一行右对齐 */
- var acts=focusBtn+partBtn+(ro?'':(extra||''));
+ var acts=focusBtn+partBtn+courseBtn+(ro?'':(extra||''));
  return '<div class="row" style="flex-wrap:wrap;gap:4px 8px;"><span class="check '+(d?'on':'')+'" data-act="toggle-task" data-k="'+esc(key)+'">'+(d?'✓':(p>0?p+'%':''))+'</span><div style="flex:1 1 120px;min-width:0;">'+taskListTitleHTML(key,text,d)+(sub?'<div class="tiny muted">'+esc(sub)+'</div>':'')+'</div>'+(acts?'<div style="flex:1 1 100%;text-align:right;display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;">'+acts+'</div>':'')+'</div>';
 }
 // ============ 今日安排：闪卡 / 知识点聚合节点 ============
@@ -8937,7 +8948,14 @@ document.addEventListener('click',function(e){
  else if(a==='manual-task-sheet'){showSheet('<h2>添加今日任务</h2><div class="field"><label>任务内容</label><input id="mt-text" placeholder="如：整理资料分析公式"></div><button class="btn primary wide" data-act="save-manual-task">添加</button>')}
  else if(a==='save-manual-task'){var tx=document.getElementById('mt-text').value.trim();if(!tx){toast('请填内容');return}ST.tasks.push({id:uid(),text:tx,date:today(),done:false,noSchedule:true,createdAt:Date.now()});save();hideSheet();renderWork();toast('已添加（随手记，不占时间轴）')}
  else if(a==='task-schedule'){var ts=ST.tasks.find(function(x){return x.id===id});if(ts){ts.noSchedule=!ts.noSchedule;save();renderWork();toast(ts.noSchedule?'已移出时间轴，只在今日任务显示':'已排进今日安排时间轴')}}
- else if(a==='task-focus'){taskFocusSheet(el.getAttribute('data-key'),el.getAttribute('data-est'),el.getAttribute('data-label')||'');return}
+ else if(a==='task-focus'){taskFocusSheet(el.getAttribute('data-key'),el.getAttribute('data-est'),el.getAttribute('data-label')||'');return} else if(a==='open-course'){
+  var L=window.KG_COURSE_LINKS,code=el.getAttribute('data-code'),c=L&&L.all[code];
+  if(!c)return toast('没找到这门课的开课链接');
+  try{window.open(c.url,'_blank','noopener,noreferrer')}catch(e){location.href=c.url}
+  toast('已打开课程：'+c.name+(c.note?'（'+c.note+'）':''));
+  return;
+ }
+ else if(a==='focus-sheet'){focusSheet();return}
  else if(a==='focus-sheet'){focusSheet();return}
  else if(a==='focus-mode'){
   UI.focusDraft=UI.focusDraft||{mode:'up',min:25};UI.focusDraft.mode=v;focusSheet();return;
