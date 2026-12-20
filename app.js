@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v215';
+var APP_VER='v216';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -2490,8 +2490,10 @@ function overdueSheet(){
  var lastDate='';
  list.forEach(function(x){
   if(x.date!==lastDate){lastDate=x.date;h+='<div class="tiny muted" style="margin:10px 0 4px;">原定 '+cnDate(x.date)+'</div>'}
+  var _lk=window.KG_COURSE_LINKS,_cp=_lk?_lk.pick(taskText(x),''):null;
   h+='<div class="row" style="gap:6px;padding:6px 0;border-top:.5px solid #EFEFE9;align-items:center;">'+
    '<span class="grow tiny">'+esc(cleanTaskText(taskText(x)))+(x.source?' · '+esc(x.source):'')+'</span>'+
+   (_cp?'<button class="toggle" data-act="open-course" data-code="'+_cp.code+'" data-lesson="'+num(x.ref&&x.ref.lesson)+'" title="打开网课">▶ 网课</button>':'')+
    '<button class="toggle" data-act="overdue-goday" data-id="'+esc(x.id)+'">改到今天</button>'+
    '<button class="toggle" data-act="overdue-viewday" data-v="'+esc(x.date)+'">回看那天</button></div>';
  });
@@ -8329,6 +8331,8 @@ function reviewFromLesson(cid,no){
 function manageCourse(id){
  var c=ST.courses.find(function(x){return x.id===id});if(!c)return;
  var tot=Math.min(c.totalLessons||0,80);
+ /* v216：课程详情也能一键开网课——按课程名反查 course-links 的编号，讲次清单/回看记录都带直达 */
+ var LK=window.KG_COURSE_LINKS, cPick=LK?LK.pick('',c.name):null, cCode=cPick?cPick.code:'';
  UI.tagPick=UI.tagPick||{};UI.tagPick['editCourse_'+id]=itemTags(c);
  var h='<h2>'+esc(c.name)+'</h2><div class="field"><label>课程名称</label><input id="co-name-edit" value="'+esc(c.name)+'" placeholder="改名字后点保存"></div><button class="btn sm wide" data-act="save-course-name" data-id="'+id+'">保存名称</button><div class="field"><label>模块（选完即刻生效）</label><select id="co-module-edit" onchange="quickModule(\'course\',\''+id+'\',this.value)">'+moduleOptions(c.module||guessModule(c.name))+'</select></div>'+tagPickerHTML('editCourse_'+id,itemTags(c))+'<div class="grid2"><div class="field"><label>总讲数</label><input id="co-total-edit" type="number" value="'+(c.totalLessons||0)+'"></div><div class="field"><label>主线下次从第几讲</label><input id="co-next-edit" type="number" value="'+(c.mainNext||1)+'"></div></div><div class="grid2"><div class="field"><label>老师</label><input id="co-teacher-edit" value="'+esc(c.teacher||'')+'" placeholder="如：超格-老于"></div><div class="field"><label>单讲时长（分钟）</label><input id="co-min-edit" type="number" value="'+(c.minPerLesson||45)+'"></div></div><button class="btn wide" data-act="save-course-main" data-id="'+id+'">保存课程信息</button>';
  var cp=tot?Math.round((c.covered||[]).length/tot*100):0;
@@ -8344,12 +8348,13 @@ function manageCourse(id){
   h+='<div class="row" style="padding:8px 0;border-top:.5px solid #EFEFE9;align-items:flex-start;">'+
    '<span class="check '+(on?'on':'')+'" data-act="toggle-cover" data-id="'+id+'" data-v="'+lno+'">'+(on?'✓':'')+'</span>'+
    '<div class="grow"><div style="font-size:12px;font-weight:600;">第 '+lno+' 讲'+(l.name?' · '+esc(l.name):'')+'</div><div class="tiny muted">'+(l.date?esc(l.date):'未填日期')+'</div></div>'+
+   (cCode?'<button class="btn sm" data-act="open-course" data-code="'+cCode+'" data-lesson="'+lno+'" title="打开第'+lno+'讲网课">▶ 网课</button>':'')+
    '<button class="btn sm" data-act="review-from-lesson" data-id="'+id+'" data-v="'+lno+'">回看</button><button class="btn sm" data-act="edit-lesson" data-id="'+id+'" data-v="'+lno+'">改</button><button class="btn sm danger" data-act="del-lesson" data-id="'+id+'" data-v="'+lno+'">删</button></div>';
  });
  h+='<div class="field" style="margin-top:12px;"><label>从课表批量生成讲次</label><textarea id="co-batch" style="min-height:80px" placeholder="每行一讲，如：&#10;5月11日 资料速算技巧加减乘&#10;第2讲 5月12日 判断推理入门"></textarea></div><button class="btn wide" data-act="import-course-lessons" data-id="'+id+'">批量生成讲次</button>';
  h+='<div class="divider"></div><div class="head" style="margin-bottom:8px;"><h3>回看记录</h3><span class="tiny muted">'+(c.reviews||[]).filter(function(x){return !x.done}).length+' 条待回看</span></div>';
  h+='<div class="tiny muted" style="margin:-4px 0 8px;">点讲次后面的「回看」最省事，讲次名和课表日期会自动带过来。回看会放进「今日任务 → 网课回看」，<b>不排时间、不进今日安排</b>；课表日期只作定位标注，过了那天也还在，直到你完成它。</div>';
- (c.reviews||[]).slice().reverse().forEach(function(r,i){h+='<div class="row" style="padding:6px 0;border-top:.5px solid #EFEFE9;"><span class="check '+(r.done?'on':'')+'" data-act="toggle-rewatch" data-id="'+id+'" data-rid="'+r.id+'">'+(r.done?'✓':'')+'</span><div class="grow"><div class="'+(r.done?'done':'')+'" style="font-size:12px;">'+esc(reviewLabel(c,r).replace(/^回看 · /,''))+'</div><div class="tiny muted">课表日期 '+esc(rvDateText(r.date))+' · '+(r.done?'已完成':'待回看')+'</div>'+(r.reason?'<div class="tiny" style="color:var(--teal);margin-top:2px;">原因：'+esc(r.reason)+'</div>':'')+'</div><button class="toggle" data-act="note-from-rewatch" data-id="'+id+'" data-rid="'+r.id+'">记知识点</button><button class="toggle" data-act="del-rewatch" data-id="'+id+'" data-rid="'+r.id+'">删</button></div>'});
+ (c.reviews||[]).slice().reverse().forEach(function(r){h+='<div class="row" style="padding:6px 0;border-top:.5px solid #EFEFE9;"><span class="check '+(r.done?'on':'')+'" data-act="toggle-rewatch" data-id="'+id+'" data-rid="'+r.id+'">'+(r.done?'✓':'')+'</span><div class="grow"><div class="'+(r.done?'done':'')+'" style="font-size:12px;">'+esc(reviewLabel(c,r).replace(/^回看 · /,''))+'</div><div class="tiny muted">课表日期 '+esc(rvDateText(r.date))+' · '+(r.done?'已完成':'待回看')+'</div>'+(r.reason?'<div class="tiny" style="color:var(--teal);margin-top:2px;">原因：'+esc(r.reason)+'</div>':'')+'</div>'+(cCode?'<button class="toggle" data-act="open-course" data-code="'+cCode+'" data-lesson="'+num(r.lesson)+'" title="打开第'+num(r.lesson)+'讲网课">▶ 网课</button>':'')+'<button class="toggle" data-act="note-from-rewatch" data-id="'+id+'" data-rid="'+r.id+'">记知识点</button><button class="toggle" data-act="del-rewatch" data-id="'+id+'" data-rid="'+r.id+'">删</button></div>'});
  h+='<div class="field" style="margin-top:10px;"><label>手动新增回看（讲次清单里没有这一讲时用）</label><div class="grid3"><input id="rw-lesson" type="number" placeholder="第几讲"><input id="rw-pos" placeholder="时间点，如 12:30"><input id="rw-date" placeholder="课表日期，如 10月8日"></div></div><div class="field"><input id="rw-reason" placeholder="为什么回头看，如：图推交叉关系没懂"></div><button class="btn wide" data-act="add-rewatch" data-id="'+id+'">加一条回看 · 放进今日任务</button>';
  h+='<button class="btn danger wide" data-act="del-course" data-id="'+id+'">删除课程</button>';
  showSheet(h);
