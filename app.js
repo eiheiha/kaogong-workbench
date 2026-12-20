@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v216';
+var APP_VER='v217';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -987,6 +987,10 @@ function normalize(){
  /* v197：经验兑换的券（免罚券/加时券）+ 等级加成。券存在工作台，APK 守卫通过插件读写同一份 localStorage。 */
  if(!g.props||typeof g.props!=='object'||Array.isArray(g.props))g.props={fine:0,time:0};
  if(g.props.fine==null)g.props.fine=0;if(g.props.time==null)g.props.time=0;
+ /* v217：电脑端强制值守罚单流水（和手机版账本同一份 g.silver）。已结算事件 id 去重，防重复扣款。 */
+ if(!Array.isArray(g.guardEvents))g.guardEvents=[];
+ if(!Array.isArray(g.guardFines))g.guardFines=[];
+ if(g.guardBannedDate==null)g.guardBannedDate='';
  ST.mistakes=ST.mistakes||[];ST.notes=ST.notes||[];ST.tasks=ST.tasks||[];ST.studyPlan=ST.studyPlan||null;ST.habits=ST.habits||[];ST.countdowns=ST.countdowns||[];ST.resources=ST.resources||[];ST.materials=ST.materials||[];ST.courses=ST.courses||[];ST.schedule=ST.schedule||defaultSchedule();ST.prefs=ST.prefs||defaultPrefs();ST.dayPlan=ST.dayPlan||{};ST.scheduleSchemes=ST.scheduleSchemes||[];ST.milestones=ST.milestones||[];ST.taskDone=ST.taskDone||{};ST.weekFocus=ST.weekFocus||{};ST.fixedDone=ST.fixedDone||{};ST.sbRecent=ST.sbRecent||[];ST.typeColors=ST.typeColors||defaultTypeColors();ST.cardFold=ST.cardFold||{};ST.aiNeeds=ST.aiNeeds||{daily:'',focus:'',rest:'',extra:''};ST.recitePlans=ST.recitePlans||[];ST.focusLog=ST.focusLog||[];ST.focusHabits=ST.focusHabits||[{id:'fh1',name:'早起'},{id:'fh2',name:'阅读'},{id:'fh3',name:'运动'}];ST.focusHabitLog=ST.focusHabitLog||{};
  if(!ST.scheduleSchemes.length)ST.scheduleSchemes.push({id:uid(),name:'默认方案',days:[],enabled:true,fixed:JSON.parse(JSON.stringify(ST.schedule.fixed||defaultSchedule().fixed))});
  ST.scheduleSchemes.forEach(function(sc){if(sc.enabled==null)sc.enabled=true;sc.days=sc.days||[];sc.fixed=sc.fixed||[]});
@@ -5658,10 +5662,75 @@ function gameBodyHTML(){
  h+='<div class="card" style="margin-top:12px"><div class="tiny muted">累计（只增不减）：总专注 '+g.totalFocus+' 分 · 总做题 '+g.totalQ+' · 累计罚单 '+g.totalFine+' 两。银两 / 经验 / 属性都存在本机，随备份一起导出。值守和备考成长共用这一份账本。</div></div>';
  return h;
 }
+/* v217：电脑端账房显示——无原生插件时，从 ST.game.guardFines 填充账房 DOM */
+function renderPcGuardLedger(){
+ try{
+  var g=ST.game;if(!g||!Array.isArray(g.guardFines))return;
+  var day=today();  /* 本地日期，和 Python 值守端/手机 Java 一致（不用 UTC 的 toISOString） */
+  var mine=g.guardFines.filter(function(x){return x.date===day});
+  var sum=mine.reduce(function(a,b){return a+(b.amount||0)},0);
+  var b=document.getElementById('gm-led-balance');if(b)b.textContent=g.silver;
+  var st=document.querySelector('.gm-stat.silver .v');if(st)st.textContent=g.silver;
+  var t=document.getElementById('gm-led-today');if(t)t.textContent=mine.length?('今日罚单 '+mine.length+' 次 · 扣 '+sum+' 两'):'今日无罚单';
+  var tk=document.getElementById('gm-led-ticket');if(tk)tk.innerHTML=(g.guardBannedDate===day?'<span style="color:var(--red)">游戏票已停售</span>':'游戏票可售');
+  var fl=document.getElementById('gm-led-fines');
+  if(fl){var last=mine.slice(-3).reverse();fl.innerHTML=last.length?last.map(function(x){return '<div class="gl-fine-row"><span>'+(x.time||'')+' '+(x.reason||'')+'</span><b>-'+(x.amount||0)+'</b></div>'}).join(''):'今天还没有罚单';}
+ }catch(e){}
+}
+/* v217：电脑端强制值守罚单结算——读本地 guard_data.json 的事件，按手机版账本规则扣进 ST.game.silver。
+   只有电脑端本地服务(8092)能 fetch 到 guard_data.json；网站版/APK 404 静默跳过，互不干扰。 */
+function settlePcGuard(){
+ try{
+  if(location.protocol==='file:')return;  // 本地双击打开读不到，跳过
+  fetch('./guard_data.json',{cache:'no-store'}).then(function(r){
+   if(!r||!r.ok)return null;return r.json();
+  }).then(function(d){
+   if(!d||!Array.isArray(d.events)||!d.events.length)return;
+   var g=ST.game;g.guardEvents=g.guardEvents||[];g.guardFines=g.guardFines||[];
+   var day=today(),changed=false;  /* 本地日期，和 Python 值守端/手机 Java 一致 */
+   /* 同类 60 秒节流：从已结算流水重建 lastTs，重载后依然有效（不能用局部空对象，否则重载后节流失效重复扣） */
+   var lastTs={};
+   g.guardFines.forEach(function(x){if(x.ts&&x.type){if(!lastTs[x.type]||x.ts>lastTs[x.type])lastTs[x.type]=x.ts}});
+   d.events.forEach(function(ev){
+    if(!ev||ev.source!=='pc'||!ev.id)return;
+    if(g.guardEvents.indexOf(ev.id)>=0)return;  // 已结算，防重复扣
+    var type=ev.type||'cam_away',ts=ev.ts||0;
+    if(lastTs[type]&&ts-lastTs[type]<60000)return;  // 同类 60 秒节流（同手机 Ledger）
+    lastTs[type]=ts;
+    var amount=Math.max(0,parseInt(ev.amount,10)||20);
+    var reason=ev.reason||'值守离席',when=ev.date||day,hm=ev.time||'';
+    // 免罚券先抵消：不扣银两、不记当日累计，记一笔"券抵消"流水
+    if(g.props.fine>0){
+     g.props.fine--;
+     g.guardFines.push({date:when,time:hm,ts:ts,type:type,reason:reason+'（免罚券抵消）',amount:0,balance:g.silver});
+    }else{
+     g.silver=Math.max(0,g.silver-amount);
+     g.totalFine=(g.totalFine||0)+amount;
+     g.guardFines.push({date:when,time:hm,ts:ts,type:type,reason:reason,amount:amount,balance:g.silver});
+     // 当天累计满 100 → 停售游戏票
+     var todayFine=g.guardFines.filter(function(x){return x.date===day&&x.amount>0}).reduce(function(a,b){return a+b.amount},0);
+     if(todayFine>=100)g.guardBannedDate=day;
+    }
+    g.guardFines=g.guardFines.slice(-200);
+    g.guardEvents.push(ev.id);
+    g.guardEvents=g.guardEvents.slice(-500);
+    changed=true;
+   });
+   if(changed){
+    save();  // 触发云同步，把罚单和银两同步到手机
+    if(UI.tab==='game'||(UI.tab==='me'&&UI.meSettingsOpen)){try{renderGame()}catch(e){}}
+    toast('账房已记 '+d.events.length+' 笔值守罚单（已云同步）');
+   }
+  }).catch(function(){});
+ }catch(e){}
+}
 /* v199：账房数据异步填充（APK 里走原生插件，网页版留空不影响） */
 function refreshGameLedger(){
  try{
-  if(!(window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.WatchGuard))return;
+  if(!(window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.WatchGuard)){
+   renderPcGuardLedger();  // 电脑端：从本地结算的 ST.game.guardFines 显示
+   return;
+  }
   var WG=window.Capacitor.Plugins.WatchGuard;
   if(!WG.getLedger)return;
   WG.getLedger().then(function(s){
@@ -9673,6 +9742,8 @@ if(window.SYNC){
  if(SYNC.available)SYNC.autoOn();
  setTimeout(function(){if(SYNC.available&&SYNC.enabled)SYNC.pull(false).catch(function(){})},1200);
 }
+/* v217：电脑端值守罚单结算——先拉云端再结算，避免和云同步相互覆盖；延时 1.8s 让首屏和同步都起来 */
+setTimeout(function(){if(typeof settlePcGuard==='function')settlePcGuard()},1800);
 /* 从守卫页返回时带 ?tab=xxx，恢复到来源页签 */
 try{var _q=new URLSearchParams(location.search).get('tab');if(_q&&['work','game','add','analysis','mistakes','recite','notes','me'].indexOf(_q)>=0){UI.tab=_q;document.querySelectorAll('.page').forEach(function(el){el.classList.remove('on')});var _pg=document.getElementById('page-'+_q);if(_pg)_pg.classList.add('on')}}catch(e){}
 renderNav();render();initImgViewer();
