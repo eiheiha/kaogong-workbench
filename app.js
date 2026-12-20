@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v207';
+var APP_VER='v208';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -2550,6 +2550,115 @@ var STAGE_MODULES=[
  ['常识判断','10','20%','50%','60%','只学法律：小黑法律+宪法民法典'],
  ['数量关系','10','50%','选做','30%','只做高频10类，其余蒙']
 ];
+/* ===== v208 日/周/月三级目标体系：可量化、可从真实成绩算达成 =====
+   口径：陕西行测150 + 申论150 = 300；基线51.1 → 目标115，申论95，总分210（市直稳妥档，西安热门需225+）
+   数据依据：陕西省2026录用公告（各150分）+ 华图/中公2026陕西进面数据 */
+var GOAL_WEEKS=[
+ {n:1,from:'2026-12-20',to:'2026-12-26',stage:'启动预热',xc:55,sl:55,rate:{data:60,judge:55,verbal:55,politics:50,common:20,math:50},loops:18,questions:420,papers:1,fx:'摸清底子：马原3讲+法律5讲进早自习，行测套卷≥55，资料正确率≥60%'},
+ {n:2,from:'2026-12-27',to:'2027-01-02',stage:'启动打底',xc:58,sl:58,rate:{data:62,judge:56,verbal:56,politics:52,common:25,math:50},loops:21,questions:490,papers:1,fx:'资料公式熟练、判断入门；套卷≥58，三模块稳步爬'},
+ {n:3,from:'2027-01-03',to:'2027-01-09',stage:'启动打底',xc:61,sl:61,rate:{data:65,judge:58,verbal:58,politics:55,common:30,math:50},loops:21,questions:490,papers:1,fx:'资料过65%，申论小题有框架，套卷≥61'},
+ {n:4,from:'2027-01-10',to:'2027-01-16',stage:'启动打底',xc:64,sl:64,rate:{data:67,judge:60,verbal:60,politics:58,common:35,math:50},loops:21,questions:490,papers:1,fx:'三模块稳住，夸夸刷资料/判断过半，套卷≥64'},
+ {n:5,from:'2027-01-17',to:'2027-01-23',stage:'启动打底',xc:67,sl:67,rate:{data:70,judge:62,verbal:62,politics:60,common:40,math:50},loops:21,questions:560,papers:1,fx:'基础收口：行测套卷≥65，政治/法律欠账1月中前清零'},
+ {n:6,from:'2027-01-24',to:'2027-01-30',stage:'分模块强化',xc:70,sl:70,rate:{data:73,judge:65,verbal:64,politics:62,common:45,math:50},loops:21,questions:560,papers:1,fx:'数量高频10类成型，固定专属做题顺序，套卷≥70'},
+ {n:7,from:'2027-01-31',to:'2027-02-06',stage:'分模块强化',xc:73,sl:73,rate:{data:75,judge:68,verbal:66,politics:64,common:50,math:50},loops:21,questions:560,papers:1,fx:'超大杯资料/判断过半，申论三题型都动笔，套卷≥73'},
+ {n:8,from:'2027-02-07',to:'2027-02-13',stage:'分模块强化',xc:76,sl:76,rate:{data:77,judge:70,verbal:68,politics:66,common:53,math:50},loops:21,questions:560,papers:1,fx:'政治理论背完一轮，常识法律过60%，套卷≥76'},
+ {n:9,from:'2027-02-14',to:'2027-02-20',stage:'分模块强化',xc:79,sl:80,rate:{data:79,judge:72,verbal:70,politics:67,common:56,math:50},loops:21,questions:560,papers:1,fx:'强化收口：套卷稳定≥78，每种申论题型都批过'},
+ {n:10,from:'2027-02-21',to:'2027-02-27',stage:'套卷冲刺',xc:86,sl:84,rate:{data:81,judge:74,verbal:71,politics:67,common:58,math:50},loops:18,questions:490,papers:2,fx:'真题整卷节奏成型，到点停笔+预留涂卡，取舍策略明确'},
+ {n:11,from:'2027-02-28',to:'2027-03-06',stage:'套卷冲刺',xc:95,sl:89,rate:{data:83,judge:76,verbal:72,politics:67,common:60,math:50},loops:14,questions:420,papers:2,fx:'套卷逼近95，申论整卷2套，错题分粗心/漏洞/怪题'},
+ {n:12,from:'2027-03-07',to:'2027-03-13',stage:'套卷冲刺',xc:105,sl:95,rate:{data:85,judge:78,verbal:74,politics:67,common:60,math:50},loops:10,questions:350,papers:2,fx:'考前7天只做错题+背诵，套卷≥105，总分摸到200–210'}
+];
+var GOAL_MONTHS=[
+ {name:'12月节点',from:'2026-12-20',to:'2026-12-31',xc:58,sl:58,loops:30,topics:15,mistakes:25,fx:'作息稳、欠账清、方法入门；行测套卷过58，知道每模块错在哪'},
+ {name:'1月节点',from:'2027-01-01',to:'2027-01-31',xc:65,sl:65,loops:75,topics:60,mistakes:100,fx:'资料/判断/言语三模块达标，行测65+，申论小题能独立成文，基础收口'},
+ {name:'2月节点',from:'2027-02-01',to:'2027-02-28',xc:85,sl:85,loops:75,topics:110,mistakes:180,fx:'套卷85+，做题顺序固定，每种申论题型都批过，进入冲刺状态'},
+ {name:'3月节点（考前）',from:'2027-03-01',to:'2027-03-13',xc:105,sl:95,loops:25,topics:120,mistakes:200,fx:'总分200–210，一般市县岗稳、西安热门可冲；考场节奏=平时节奏'}
+];
+var GOAL_DAILY={
+ warm:{loops:3,questions:60,rate:'资料≥60 判断≥55 言语≥55',shenlun:'申论1道小题+对照采点',mistakes:3,fx:'作息稳住(连续3天不熬夜)，马原3讲+法律5讲进早自习，摸清薄弱'},
+ base:{loops:3,questions:60,rate:'资料≥65 判断≥60 言语≥58',shenlun:'申论1道小题+采点；每周1篇大作文提纲',mistakes:3,fx:'资料/判断/言语稳定达标，套卷爬到≥65，欠账1月中前收口'},
+ strong:{loops:3,questions:80,rate:'资料≥75 判断≥68 言语≥65',shenlun:'申论3道小题+每周1篇完整大作文',mistakes:5,fx:'固定做题顺序，套卷≥78，申论≥78，每种题型都动过笔'},
+ sprint:{loops:2,questions:70,rate:'资料≥85 判断≥78 言语≥74',shenlun:'申论2.5h(小题+整卷交替)',mistakes:10,fx:'套卷稳定≥105，申论≥95，总分200–210；到点停笔预留涂卡'}
+};
+function goalStageKeyOf(t){
+ if(t>='2027-02-15')return 'sprint';if(t>='2027-01-18')return 'strong';if(t>='2026-12-27')return 'base';return 'warm';
+}
+function goalWeekOf(t){for(var i=0;i<GOAL_WEEKS.length;i++){if(t>=GOAL_WEEKS[i].from&&t<=GOAL_WEEKS[i].to)return GOAL_WEEKS[i]}return t<'2026-12-20'?GOAL_WEEKS[0]:GOAL_WEEKS[GOAL_WEEKS.length-1]}
+function goalMonthOf(t){for(var i=0;i<GOAL_MONTHS.length;i++){if(t>=GOAL_MONTHS[i].from&&t<=GOAL_MONTHS[i].to)return GOAL_MONTHS[i]}return t<'2026-12-20'?GOAL_MONTHS[0]:GOAL_MONTHS[GOAL_MONTHS.length-1]}
+/* 从真实数据算一段区间内的达成：分数取该区间最新一套，正确率取该区间套卷+练习册记录加权，闭环数取该区间已打卡的 preview 任务组 */
+function goalRateNow(from,to,key){
+ var c=0,tc=0;
+ realPapers().forEach(function(p){if(p.date>=from&&p.date<=to){var d=(p.modules||{})[key];if(d&&d.total){c+=(+d.correct||0);tc+=(+d.total||0)}}});
+ (ST.practiceLogs||[]).forEach(function(l){if(l.date>=from&&l.date<=to){
+  var hit=(key==='data'&&/资料/.test(l.materialName||''))||(key==='judge'&&/判断|图推|逻辑/.test(l.materialName||''))||(key==='verbal'&&/言语|片段/.test(l.materialName||''))||(key==='politics'&&/政治|马原/.test(l.materialName||''))||(key==='common'&&/常识|法律/.test(l.materialName||''))||(key==='math'&&/数量|速算|深算/.test(l.materialName||''));
+  if(hit&&(+l.total)>0){c+=(+l.correct||0);tc+=(+l.total||0)}
+ }});
+ return tc?Math.round(c/tc*100):null;
+}
+function goalScoreNow(from,to,type){
+ var ps=realPapers().filter(function(p){return p.date>=from&&p.date<=to&&(type==='sl'?p.type==='shenlun':p.type!=='shenlun')});
+ if(!ps.length)return null;
+ var last=ps[ps.length-1];
+ if(type!=='sl')return last.score!=null?+last.score:null;
+ var sum=0,any=false;(last.shenlun||{})&&Object.keys(last.shenlun||{}).forEach(function(k){var d=last.shenlun[k];if(d&&d.score!=null){sum+=+d.score;any=true}});
+ return any?Math.round(sum):null;
+}
+function goalLoopsDone(from,to){var n=0;(ST.tasks||[]).forEach(function(x){if(x.date>=from&&x.date<=to&&((x.ref||{}).phase==='preview')&&doneScore(x.date,'t'+x.id)>=1)n++});return n}
+function goalStatLine(label,now,goal,ok){return {label:label,now:now,goal:goal,ok:ok}}
+function goalStatsWeek(w){
+ var out=[],xc=goalScoreNow(w.from,w.to,'xc'),sl=goalScoreNow(w.from,w.to,'sl'),loops=goalLoopsDone(w.from,w.to);
+ out.push(goalStatLine('行测分',xc==null?'未记':xc+' 分','≥'+w.xc,xc!=null&&xc>=w.xc));
+ out.push(goalStatLine('申论分',sl==null?'未记':sl+' 分','≥'+w.sl,sl!=null&&sl>=w.sl));
+ var rn={data:'资料',judge:'判断',verbal:'言语',politics:'政治',common:'常识',math:'数量'};
+ Object.keys(rn).forEach(function(k){var v=goalRateNow(w.from,w.to,k);out.push(goalStatLine(rn[k]+'正确率',v==null?'未记':v+'%','≥'+w.rate[k]+'%',v!=null&&v>=w.rate[k]))});
+ out.push(goalStatLine('三阶段闭环',loops+' 组','≥'+w.loops+' 组',loops>=w.loops));
+ var qs=0;realPapers().forEach(function(p){if(p.date>=w.from&&p.date<=w.to)Object.keys(p.modules||{}).forEach(function(k){qs+=(+(p.modules[k]||{}).total||0)})});
+ (ST.practiceLogs||[]).forEach(function(l){if(l.date>=w.from&&l.date<=w.to)qs+=(+l.total||0)});
+ out.push(goalStatLine('刷题量',qs+' 道','≥'+w.questions+' 道',qs>=w.questions));
+ var pc=realPapers().filter(function(p){return p.date>=w.from&&p.date<=w.to}).length;
+ out.push(goalStatLine('模考套数',pc+' 套','≥'+w.papers+' 套',pc>=w.papers));
+ return out;
+}
+function goalStatsMonth(m){
+ var out=[],xc=goalScoreNow(m.from,m.to,'xc'),sl=goalScoreNow(m.from,m.to,'sl'),loops=goalLoopsDone(m.from,m.to);
+ out.push(goalStatLine('行测分',xc==null?'未记':xc+' 分','≥'+m.xc,xc!=null&&xc>=m.xc));
+ out.push(goalStatLine('申论分',sl==null?'未记':sl+' 分','≥'+m.sl,sl!=null&&sl>=m.sl));
+ out.push(goalStatLine('三阶段闭环',loops+' 组','≥'+m.loops+' 组',loops>=m.loops));
+ var doneTopics=0;(ST.materials||[]).forEach(function(ma){(ma.topics||[]).forEach(function(tp){if(tp.status==='已搞定')doneTopics++})});
+ out.push(goalStatLine('资料专题已搞定',doneTopics+' 个','≥'+m.topics+' 个',doneTopics>=m.topics));
+ var mis=(ST.mistakes||[]).filter(function(x){var d=x.baseDate||x.createdAt&&fmt(new Date(x.createdAt))||'';return d>=m.from&&d<=m.to}).length;
+ out.push(goalStatLine('错题录入',mis+' 道','≥'+m.mistakes+' 道',mis>=m.mistakes));
+ return out;
+}
+function goalStatRows(list){
+ var h='<div style="margin-top:6px">';
+ list.forEach(function(x){
+  var ok=x.ok,ico=ok?'✅':(x.now==='未记'?'—':'⏳');
+  h+='<div class="row" style="padding:3px 0;gap:6px;align-items:center"><span style="width:16px">'+ico+'</span><span class="tiny grow">'+esc(x.label)+'</span><span class="tiny muted">'+esc(x.now)+'</span><span class="pill '+(ok?'teal':'gray')+'" style="font-size:10px">'+esc(x.goal)+'</span></div>';
+ });
+ return h+'</div>';
+}
+function goalBoard(){
+ var t=today(),w=goalWeekOf(t),m=goalMonthOf(t),dk=goalStageKeyOf(t),d=GOAL_DAILY[dk];
+ var open=!!UI.goalOpen;
+ var h='<div class="card"><div class="head" style="margin-bottom:4px"><h2>日 / 周 / 月目标</h2><span class="pill teal">可量化 · 从成绩算达成</span></div>';
+ h+='<div class="tiny muted" style="margin-bottom:8px">陕西口径：行测 150 + 申论 150 = 300。✅达标 · ⏳有记录未达标 · —未记录</div>';
+ h+='<div class="tiny" style="font-weight:600;margin:8px 0 2px">📅 今日 · '+esc(GOAL_WEEKS[w.n-1].stage)+'</div>';
+ h+='<div class="note teal" style="margin:0 0 6px">'+esc(d.fx)+'</div>';
+ h+='<div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:4px"><span class="pill gray">三阶段闭环 ≥'+d.loops+' 组</span><span class="pill gray">限时题 ≥'+d.questions+' 道</span><span class="pill gray">错题 ≥'+d.mistakes+' 道</span></div>';
+ h+='<div class="tiny muted">正确率：'+esc(d.rate)+' · '+esc(d.shenlun)+'</div>';
+ h+='<button class="btn wide" data-act="goal-toggle" style="margin-top:9px;">'+(open?'收起':'展开')+'本周 / 本月目标与真实达成 '+(open?'▴':'▾')+'</button>';
+ if(open){
+  h+='<div style="margin-top:10px;border-top:1px solid var(--line);padding-top:8px"><div class="tiny" style="font-weight:600">🗓 本周（W'+w.n+' · '+cnDate(w.from)+'–'+cnDate(w.to)+'）</div>';
+  h+='<div class="note teal" style="margin:5px 0">'+esc(w.fx)+'</div>';
+  h+=goalStatRows(goalStatsWeek(w));
+  h+='<div class="tiny" style="font-weight:600;margin-top:12px">📆 本月 · '+esc(m.name)+'</div>';
+  h+='<div class="note" style="margin:5px 0">'+esc(m.fx)+'</div>';
+  h+=goalStatRows(goalStatsMonth(m));
+  h+='</div>';
+ }
+ h+='</div>';
+ return h;
+}
 function stageCard(){
  var t=today(),cur=null;
  for(var i=0;i<STAGE_PLAN.length;i++){if(t>=STAGE_PLAN[i].from&&t<=STAGE_PLAN[i].to){cur=STAGE_PLAN[i];break}}
@@ -2580,7 +2689,7 @@ function weekCard(){
   total+=list.length;done+=dn;days.push({date:d,n:list.length,done:dn,pct:list.length?Math.round(dn/list.length*100):0,today:d===t});
  }
  var pending=overdueTasks().length;
- var h=stageCard()+'<div class="card"><div class="head" style="margin-bottom:8px"><h2>本周打卡</h2><span class="small muted">完成 '+(+done.toFixed(1))+' / '+total+' · '+(total?Math.round(done/total*100):0)+'%</span></div>';
+ var h=stageCard()+goalBoard()+'<div class="card"><div class="head" style="margin-bottom:8px"><h2>本周打卡</h2><span class="small muted">完成 '+(+done.toFixed(1))+' / '+total+' · '+(total?Math.round(done/total*100):0)+'%</span></div>';
  h+='<div class="tiny muted" style="margin-bottom:8px">只统计清单和计划任务；闪卡、习惯这类每天自动刷新的不计入历史。</div>';
  days.forEach(function(x){
   var dt=new Date(x.date+'T00:00:00'),wd=['日','一','二','三','四','五','六'][dt.getDay()];
@@ -8607,6 +8716,7 @@ document.addEventListener('click',function(e){
   +'<b>经验兑换：</b>经验能换「免罚券」（120XP，抵 APK 下一次罚单）和「加时券」（80XP，放风票+10分钟）。券和备考账本、值守罚单是同一份，不用手动传。<br>'
   +'<b>诚实边界：</b>这些数字都存在你手机本地，能手动改；约束力来自"看得见的成长"+监督人看凭据，不靠数字本身。</div><button class="btn wide" data-act="sheet-close">知道了</button>');return}
  if(a==='stage-mod-toggle'){UI.stageModOpen=!UI.stageModOpen;renderWork();return}
+ if(a==='goal-toggle'){UI.goalOpen=!UI.goalOpen;renderWork();return}
  if(a==='overflow-toggle'){UI.overflowOpen=!UI.overflowOpen;renderWork();return}
  if(a==='overdue-sheet'){overdueSheet();return}
  if(a==='rolled-sheet'){rolledSheet();return}
