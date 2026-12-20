@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v219';
+var APP_VER='v220';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -327,9 +327,8 @@ function mExportTplPack(){
  Promise.all(keys.map(function(k){return idbGet(k).catch(function(){return ''})})).then(function(vals){
   var images={};keys.forEach(function(k,i){if(vals[i])images[k]=vals[i]});
   var pack={app:'kaogong-workbench',type:'formula-tpls',version:1,createdAt:new Date().toISOString(),custom:M_TPLS,names:M_NAMES,overrides:M_OVR,hidden:M_HIDDEN,images:images};
-  var blob=new Blob([JSON.stringify(pack)],{type:'application/json'}),a=document.createElement('a');
-  a.href=URL.createObjectURL(blob);a.download='考公模板包-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(function(){URL.revokeObjectURL(a.href)},1000);
-  toast('已导出 '+M_TPLS.length+' 个自定义模板、'+Object.keys(images).length+' 张图片，发到另一台设备导入即可');
+  var blob=new Blob([JSON.stringify(pack)],{type:'application/json'}),nm='考公模板包-'+new Date().toISOString().slice(0,10)+'.json';
+  deliverBlob(blob,nm).then(function(out){toast((out&&out.native?'已保存到 '+out.path+'：':'已导出 ')+M_TPLS.length+' 个自定义模板、'+Object.keys(images).length+' 张图片，发到另一台设备导入即可')}).catch(function(){toast('导出失败')});
  }).catch(function(){toast('导出失败：图片读取出错')});
 }
 function mImportTplPack(file){
@@ -1018,6 +1017,8 @@ function normalize(){
  ST.practiceLogs=ST.practiceLogs||[];ST.practiceLogs=ST.practiceLogs.filter(function(x){return x&&typeof x==='object'&&!Array.isArray(x)});
  /* v203：操作撤销记录台（只存被删对象，最多 20 条） */
  if(!Array.isArray(ST.undoLog))ST.undoLog=[];ST.undoLog=ST.undoLog.slice(0,20);
+ /* v220：「怎么用好这个 APP」用户自定义补充（随备份同步） */
+ if(ST.guideCustom==null)ST.guideCustom='';
  ST.practiceLogs.forEach(function(x){x.total=num(x.total);x.correct=num(x.correct);x.date=x.date||today();x.tier=x.tier||ST.tier||'70';x.planRate=x.planRate==null?null:num(x.planRate)});
  /* v120 曾把回看写成 ST.tasks 排程任务；v121 起回看是「完成即消失」的待办，直接由 c.reviews 驱动，清掉旧任务避免占时间轴 */
  ST.tasks=ST.tasks.filter(function(x){return !(x.ref&&x.ref.type==='review')});
@@ -5771,8 +5772,16 @@ function syncCardHTML(){
 /* v219：使用清单——日/周/月怎么走，一页看清。默认收起，点标题展开。 */
 function usageGuideHTML(){
  var open=!!UI.meGuideOpen;
- var h='<div class="card" style="margin-bottom:10px"><div class="head" style="margin-bottom:0"><h2 style="color:#6A5C89">🧭 怎么用好这个 APP</h2><button class="btn sm" data-act="me-guide-toggle">'+(open?'收起 ▲':'展开 ▼')+'</button></div>';
- h+='<div style="'+(open?'':'display:none;')+'margin-top:10px">';
+ var edit=!!UI.meGuideEdit;
+ var h='<div class="card" style="margin-bottom:10px"><div class="head" style="margin-bottom:0"><h2 style="color:#6A5C89">🧭 怎么用好这个 APP</h2><span style="display:flex;gap:6px"><button class="btn sm" data-act="me-guide-edit">'+(edit?'取消':'✎ 补充')+'</button><button class="btn sm" data-act="me-guide-toggle">'+(open?'收起 ▲':'展开 ▼')+'</button></span></div>';
+ h+='<div style="'+((open||edit)?'':'display:none;')+'margin-top:10px">';
+ if(edit){
+  h+='<div class="note blue" style="margin-bottom:8px">写下你自己的用法提醒，比如「打印认勾：手机放外面、电脑打开值守」。保存后跟着备份一起同步。</div>';
+  h+='<textarea id="guide-custom" rows="7" placeholder="在这里补充你的使用心得、专属流程……" style="width:100%;box-sizing:border-box;line-height:1.7;resize:vertical">'+esc(ST.guideCustom||'')+'</textarea>';
+  h+='<div class="row" style="margin-top:8px"><button class="btn primary grow" data-act="me-guide-save">保存补充</button><button class="btn" data-act="me-guide-clear">清空</button></div>';
+  h+='</div></div>';
+  return h;
+ }
  h+='<div class="note teal" style="margin-bottom:10px">核心：<b>每天走三阶段闭环 → 每周全真模考 → 每月看阶段达成</b>。值守账本和游戏化是套在外面的监督层，不用单独管。</div>';
  h+='<div class="tiny" style="font-weight:600;color:var(--teal);margin:8px 0 3px">每天 · 三阶段闭环</div>';
  h+='<div class="tiny muted" style="line-height:1.75">① 打开「工作台 → 今日安排」，按时间轴逐条做、逐条勾。<br>② 每讲网课分三条：<b>资料预习 → 网课(点▶直达) → 复盘归因</b>，三条都勾才算闭环。<br>③ 限时训练到点停笔 →「记卷」记用时/正确率 → 上午复盘归类错因。<br>④ 错题当天录进「错题」页（带考频/难度/错因）→「背诵」页设明日复习。<br>⑤ 勾选自动联动资料进度、算游戏化银两、更新日周月目标。</div>';
@@ -5782,6 +5791,10 @@ function usageGuideHTML(){
  h+='<div class="tiny muted" style="line-height:1.75">看「当前阶段」卡片：基础 40% → 强化 35% → 冲刺 25%，冲刺期换真题全真模考。<br>核对月指标：行测/申论分、闭环组数、资料专题已搞定数、错题录入数。<br>月末把资料专题标「已搞定」、用知识脑图梳理、导出一次备份。</div>';
  h+='<div class="tiny" style="font-weight:600;color:var(--amber);margin:12px 0 3px">手机 / 电脑分工</div>';
  h+='<div class="tiny muted" style="line-height:1.75"><b>手机</b>：随身带，看安排、背诵、录错题、拍照认勾；APK 的摄像头值守最全。<br><b>电脑</b>：坐下用，看/打印资料、分析热力图、周日模考计时；09:00/14:00/19:30 值守窗口自动弹，离席罚单进账房。<br>两边靠 GitHub 私有仓库自动同步，改完等几秒即可。<br>目标线 <b>210（行测115 + 申论95）</b>；APP 目标卡片按陕西 300 分制显示，看分差时对照这两个数。</div>';
+ if(ST.guideCustom&&String(ST.guideCustom).trim()){
+  h+='<div class="tiny" style="font-weight:600;color:var(--amber);margin:12px 0 3px">✎ 我的补充</div>';
+  h+='<div class="note" style="margin:0;line-height:1.75;white-space:pre-wrap">'+esc(ST.guideCustom)+'</div>';
+ }
  h+='</div></div>';
  return h;
 }
@@ -5955,7 +5968,8 @@ function exportLibrary(){var sources=[];function add(s){var v=cleanSourceName(s)
  return Promise.all(notes.map(function(n){return packAnswerWithImages(n.images||'').then(function(imgs){var o=Object.assign({},n);if(imgs)o.images=imgs;else delete o.images;return o})})).then(function(ns){
   var reasonHints=buildReasonHints();
   var out={app:'kaogong-workbench',type:'library',version:5,createdAt:new Date().toISOString(),sources:sources,papers:(ST.papers||[]).map(function(p){return{id:p.id,name:p.name,date:p.date,source:p.source}}),notes:ns,materials:materials,practiceLogs:logs,reasonHints:reasonHints};
-  var blob=new Blob([JSON.stringify(out)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='考公资料给电脑-'+today()+'.json';a.click();setTimeout(function(){URL.revokeObjectURL(a.href)},1000);toast('已导出 '+sources.length+' 个来源、'+ns.length+' 个知识点、'+materials.length+' 本资料、'+logs.length+' 条练习册记录、'+reasonHints.length+' 条历史错因');
+  var blob=new Blob([JSON.stringify(out)],{type:'application/json'}),nm='考公资料给电脑-'+today()+'.json';
+  deliverBlob(blob,nm).then(function(o){toast((o&&o.native?'已保存到 '+o.path+'：':'已导出 ')+sources.length+' 个来源、'+ns.length+' 个知识点、'+materials.length+' 本资料、'+logs.length+' 条练习册记录、'+reasonHints.length+' 条历史错因')}).catch(function(){toast('导出失败')});
  }).catch(function(){toast('导出失败：图片读取出错')})}
 
 /* ============ 打印日计划：设置面板 + 多页打印页（规划=今日安排，清单=今日任务） ============ */
@@ -6650,26 +6664,58 @@ async function drawPrintPaperVector(doc,font,ascii,asciiBold,paper,win){
  for(var gy=0;gy<=PH+.1;gy+=step)page.drawLine({start:{x:0,y:gy},end:{x:PW,y:gy},thickness:.35,color:grid});
  Array.prototype.forEach.call(paper.childNodes,function(n){if(n.nodeType===1)walk(n)});
 }
+/* v220：把生成的文件落到用户能拿到的地方（PDF/JSON/Excel 通用）。
+   APK(WebView) 里 <a download>+blob: 不会真正存文件，必须走原生 WatchGuard.saveFile 写盘；
+   网页/电脑端仍用 <a download>（插进 DOM 再 click，部分浏览器要求）。 */
+function deliverBlob(blob,name){
+ var WG=(window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.WatchGuard)||null;
+ if(WG&&(WG.saveFile||WG.savePdf)){
+  return new Promise(function(res,rej){
+   var r=new FileReader();
+   r.onload=function(){
+    var durl=String(r.result||''),data=durl.indexOf(',')>=0?durl.slice(durl.indexOf(',')+1):'';
+    var call=WG.saveFile||WG.savePdf;
+    call.call(WG,{data:data,name:name}).then(function(out){
+     res({native:true,path:out&&out.path||'下载/考公罗盘',size:out&&out.size||blob.size});
+    }).catch(function(e){rej(e)});
+   };
+   r.onerror=function(){rej(new Error('读取文件失败'))};
+   r.readAsDataURL(blob);
+  });
+ }
+ return new Promise(function(res,rej){
+  try{
+   var url=URL.createObjectURL(blob),a=document.createElement('a');
+   a.href=url;a.download=name;a.style.display='none';document.body.appendChild(a);a.click();
+   setTimeout(function(){try{a.remove()}catch(e){};URL.revokeObjectURL(url)},60000);
+   res({native:false});
+  }catch(e){rej(e)}
+ });
+}
+function deliverPDF(blob,name){return deliverBlob(blob,name)}
 function exportPrintPDF(){
  readPrintForm();var f=UI.printForm||defaultPrintForm();
  pdfProgShow(2,'正在读取设置','准备导出日计划 PDF');
  var cb=function(p,s,d){pdfProgShow(p,s,d)};
  renderPrintPDFVector(f,cb).then(function(r){
-  var url=URL.createObjectURL(r.blob),a=document.createElement('a');
-  a.href=url;a.download=printPDFName(f);a.click();
-  setTimeout(function(){URL.revokeObjectURL(url)},60000);
-  pdfProgShow(100,'导出完成','已生成 '+r.pages+' 页 · 文字版');
-  setTimeout(pdfProgHide,700);
-  toast('PDF 已导出 '+r.pages+' 页 · 文字版');
+  return deliverPDF(r.blob,printPDFName(f)).then(function(out){
+   pdfProgShow(100,'导出完成','已生成 '+r.pages+' 页 · 文字版');
+   setTimeout(pdfProgHide,700);
+   toast(out&&out.native?('PDF 已保存到 '+out.path+'（'+r.pages+' 页）'):('PDF 已导出 '+r.pages+' 页 · 文字版'));
+  });
  }).catch(function(e){
   pdfProgHide();
   toast('清晰版失败，改用兼容模式：'+(e&&e.message||e));
   pdfProgShow(4,'切换兼容模式','截图方式重新生成');
   renderPrintPDF(f,cb).then(function(pdf){
-   pdf.save(printPDFName(f));
+   return new Promise(function(res,rej){
+    var blob=pdf.output?pdf.output('blob'):null;
+    if(blob&&blob.size)res(blob);else rej(new Error('兼容模式未生成文件'));
+   }).then(function(blob){return deliverPDF(blob,printPDFName(f))});
+  }).then(function(out){
    pdfProgShow(100,'导出完成','兼容模式 · '+printDays(f).length+' 页');
    setTimeout(pdfProgHide,700);
-   toast('兼容模式 PDF 已导出 '+printDays(f).length+' 页')
+   toast(out&&out.native?('PDF 已保存到 '+out.path):('兼容模式 PDF 已导出 '+printDays(f).length+' 页'));
   }).catch(function(err){pdfProgHide();toast('PDF 导出失败：'+(err&&err.message||err))});
  });
 }
@@ -7161,7 +7207,7 @@ function refreshExportPreview(){
  }
  box.innerHTML=h;
 }
-function saveBlob(blob,name){var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(function(){URL.revokeObjectURL(a.href)},1000)}
+function saveBlob(blob,name){return deliverBlob(blob,name)}
 function exportExcelCSV(){
  var f=readExportForm(),list=filteredExport(f);
  if(!list.length){toast('没有符合条件的错题');return}
@@ -7299,10 +7345,13 @@ function buildMistakePDF(list,imgs,mode,pg){
  });
  return chain.then(function(){
   pg(92,'正在写入 PDF 文件','当前第 '+pageNo+' 页');
-  flushPage(cur);doc.save(title+'-'+today()+'.pdf');
+  flushPage(cur);
+  var mblob=doc.output('blob'),mname=title+'-'+today()+'.pdf';
+  return deliverBlob(mblob,mname);
+ }).then(function(out){
   pdfProgShow(100,'导出完成','已导出 '+list.length+' 道 · '+pageNo+' 页');
   setTimeout(pdfProgHide,700);
-  toast('已导出 '+list.length+' 道 · '+pageNo+' 页');
+  toast((out&&out.native?'已保存到 '+out.path+'：':'已导出 ')+list.length+' 道 · '+pageNo+' 页');
  });
 }
 
@@ -8879,6 +8928,9 @@ document.addEventListener('click',function(e){
  if(a==='go-game'){go('game');return}
  if(a==='me-settings-toggle'){UI.meSettingsOpen=!UI.meSettingsOpen;renderMe();return}
  if(a==='me-guide-toggle'){UI.meGuideOpen=!UI.meGuideOpen;renderMe();return}
+ if(a==='me-guide-edit'){UI.meGuideEdit=!UI.meGuideEdit;UI.meGuideOpen=true;renderMe();return}
+ if(a==='me-guide-save'){var ta=document.getElementById('guide-custom');ST.guideCustom=ta?ta.value:'';save();UI.meGuideEdit=false;UI.meGuideOpen=true;renderMe();toast('已保存补充，会随备份同步');return}
+ if(a==='me-guide-clear'){confirmBox('清空你写的补充内容？',function(){ST.guideCustom='';save();UI.meGuideEdit=false;renderMe();toast('已清空补充')});return}
  if(a==='sync-toggle'){if(!window.SYNC||!SYNC.available)return toast('当前环境未配置云同步');if(SYNC.enabled){SYNC.autoOff();toast('已关闭自动同步')}else{SYNC.autoOn();toast('已开启自动同步');SYNC.pull(false).catch(function(){})}renderMe();return}
  if(a==='sync-push'){if(!window.SYNC||!SYNC.available)return toast('当前环境未配置云同步');toast('正在上传…');SYNC.push('手动').then(function(){toast('已上传到云端');renderMe()}).catch(function(e){toast('上传失败：'+(e.message||e))});return}
  if(a==='sync-pull'){if(!window.SYNC||!SYNC.available)return toast('当前环境未配置云同步');toast('正在拉取…');SYNC.pull(true).then(function(r){toast(r&&r.changed?'已拉取最新数据':'云端没有更新');renderMe()}).catch(function(e){toast('拉取失败：'+(e.message||e))});return}
