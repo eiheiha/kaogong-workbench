@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v214';
+var APP_VER='v215';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -2838,7 +2838,11 @@ function taskRow(key,text,extra,sub,ro){
    cname=co?co.name:'';
   }
   var cp=window.KG_COURSE_LINKS.pick(text,cname);
-  if(cp)courseBtn='<button class="toggle" data-act="open-course" data-code="'+esc(cp.code)+'" title="'+esc(cp.name+(cp.note?' · '+cp.note:''))+'">▶ 网课</button>';
+  if(cp){
+   var lno=fx&&fx.ref&&fx.ref.lesson?fx.ref.lesson:0;
+   var ru=window.KG_COURSE_LINKS.roomUrl(cp.code,lno);
+   courseBtn='<button class="toggle" data-act="open-course" data-code="'+esc(cp.code)+'" data-lesson="'+esc(lno)+'" title="'+esc(cp.name+(ru?' · 第'+lno+'讲直达':(cp.note?' · '+cp.note:'')))+'">▶ 网课'+(ru?'':'')+'</button>';
+  }
  }
  /* v141 三行标题要够宽才不挤成一条竖线：标题独占一行，按钮另起一行右对齐 */
  var acts=focusBtn+partBtn+courseBtn+(ro?'':(extra||''));
@@ -4377,7 +4381,11 @@ function renderWorkInner(){
    var tfx=taskByKey(r.key),tcn='';
    if(tfx&&tfx.ref&&tfx.ref.type==='course'){var tco=(ST.courses||[]).find(function(y){return y.id===tfx.ref.id});tcn=tco?tco.name:''}
    var tcp=window.KG_COURSE_LINKS.pick((r.hi||'')+' '+(r.label||'')+' '+(r.label0||''),tcn);
-   if(tcp)tcourseBtn='<button class="toggle" data-act="open-course" data-code="'+esc(tcp.code)+'" title="'+esc(tcp.name+(tcp.note?' · '+tcp.note:''))+'">▶ 网课</button>';
+   if(tcp){
+    var tl=tfx&&tfx.ref&&tfx.ref.lesson?tfx.ref.lesson:0;
+    var tru=window.KG_COURSE_LINKS.roomUrl(tcp.code,tl);
+    tcourseBtn='<button class="toggle" data-act="open-course" data-code="'+esc(tcp.code)+'" data-lesson="'+esc(tl)+'" title="'+esc(tcp.name+(tru?' · 第'+tl+'讲直达':(tcp.note?' · '+tcp.note:'')))+'">▶ 网课</button>';
+   }
   }
   var pvBtn=r.preview?'<button class="toggle" data-act="preview-topics" data-key="'+esc(r.key)+'">看 '+r.preview.total+' 篇</button>':'';
   var pvBar=r.preview?('<div class="bar" style="margin-top:6px;height:5px;"><i style="width:'+Math.round(r.preview.done/r.preview.total*100)+'%;background:#1D9E75;"></i></div><div class="tiny muted" style="margin-top:2px;">资料已搞定 '+r.preview.done+' / '+r.preview.total+'</div>'):'';
@@ -8957,10 +8965,11 @@ document.addEventListener('click',function(e){
  else if(a==='save-manual-task'){var tx=document.getElementById('mt-text').value.trim();if(!tx){toast('请填内容');return}ST.tasks.push({id:uid(),text:tx,date:today(),done:false,noSchedule:true,createdAt:Date.now()});save();hideSheet();renderWork();toast('已添加（随手记，不占时间轴）')}
  else if(a==='task-schedule'){var ts=ST.tasks.find(function(x){return x.id===id});if(ts){ts.noSchedule=!ts.noSchedule;save();renderWork();toast(ts.noSchedule?'已移出时间轴，只在今日任务显示':'已排进今日安排时间轴')}}
  else if(a==='task-focus'){taskFocusSheet(el.getAttribute('data-key'),el.getAttribute('data-est'),el.getAttribute('data-label')||'');return} else if(a==='open-course'){
-  var L=window.KG_COURSE_LINKS,code=el.getAttribute('data-code'),c=L&&L.all[code];
+  var L=window.KG_COURSE_LINKS,code=el.getAttribute('data-code'),c=L&&L.all[code],lno=el.getAttribute('data-lesson');
   if(!c)return toast('没找到这门课的开课链接');
-  try{window.open(c.url,'_blank','noopener,noreferrer')}catch(e){location.href=c.url}
-  toast('已打开课程：'+c.name+(c.note?'（'+c.note+'）':''));
+  var ru=(L&&L.roomUrl&&lno)?L.roomUrl(code,lno):null, url=ru||c.url;
+  try{window.open(url,'_blank','noopener,noreferrer')}catch(e){location.href=url}
+  toast(ru?('已打开第'+lno+'讲：'+c.name):('已打开课程：'+c.name+(c.note?'（'+c.note+'）':'')));
   return;
  }
  else if(a==='focus-sheet'){focusSheet();return}
