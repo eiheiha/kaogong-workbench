@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v211';
+var APP_VER='v212';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -880,7 +880,7 @@ function num(v){var n=parseFloat(v);return isNaN(n)?null:n}
 function pct(a,b){return (a>0&&b>0)?a/b:null}
 function fmtPct(v){return v==null?'—':Math.round(v*100)+'%'}
 function fmtNum(v,d){if(v==null)return '—';return Number(v).toFixed(d==null?1:d)}
-function save(){try{localStorage.setItem(KEY,JSON.stringify(ST))}catch(e){toast('保存失败，本地空间可能已满')}}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(ST))}catch(e){toast('保存失败，本地空间可能已满')}if(window.SYNC&&SYNC.enabled)SYNC.schedulePush()}
 /* ===== v203：操作记录台（轻量撤销，只覆盖删了找不回的几类） ===== */
 var UNDO_KINDS={task:'tasks',mistake:'mistakes',note:'notes',habit:'habits',scheme:'scheduleSchemes',plan:'studyPlan',course:'courses',material:'materials'};
 function undoPush(label,kind,items){
@@ -5655,6 +5655,21 @@ function renderGame(){
  document.getElementById('page-game').innerHTML='<div class="head"><h1>备考成长</h1><button class="btn sm" data-act="game-help">规则</button></div>'+gameBodyHTML();
  refreshGameLedger();
 }
+function syncCardHTML(){
+ if(!window.SYNC)return '<div class="tiny muted">同步模块未加载。</div>';
+ var s=SYNC.status();
+ if(!s.available)return '<div class="tiny muted">当前环境未配置云同步（本机/私有环境可用）。手机 APK 和本地打开时自动启用。</div>';
+ var on=s.enabled, running=s.running;
+ var badge=running?'<span class="pill amber">同步中…</span>':(on?'<span class="pill teal">已开启</span>':'<span class="pill gray">已关闭</span>');
+ var last=s.lastPush||s.lastPull;
+ var when=last?new Date(last).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'还没同步过';
+ var res=s.lastResult?(s.lastResult.ok?'上次成功 · '+(s.lastResult.dir==='push'?'上传':'拉取'):'上次失败 · '+esc(String(s.lastResult.error||'').slice(0,24))):'';
+ var h='<div class="row" style="margin-bottom:8px"><span class="grow tiny">'+badge+' <span class="muted">设备：'+esc(s.device)+'</span></span><button class="btn sm" data-act="sync-toggle">'+(on?'关闭':'开启')+'自动同步</button></div>';
+ h+='<div class="tiny muted" style="margin-bottom:8px">'+when+' · '+esc(res)+'</div>';
+ h+='<div class="row"><button class="btn sm primary" data-act="sync-push">上传本机→云</button><button class="btn sm" data-act="sync-pull">拉取云→本机</button></div>';
+ h+='<div class="tiny muted" style="margin-top:7px">自动同步：改动后约1.5秒上传，每30秒拉取一次、切回前台也拉取。手机记、电脑看，双向自动。覆盖前会留本地备份。</div>';
+ return h;
+}
 function renderMe(){
  var h='<div class="head"><h1>我的</h1></div>';
  h+='<div class="grid3" style="margin-bottom:10px"><div class="metric"><div class="l">套卷</div><div class="v">'+ST.papers.length+'</div></div><div class="metric"><div class="l">错题</div><div class="v">'+ST.mistakes.length+'</div></div><div class="metric"><div class="l">周期任务</div><div class="v">'+ST.habits.length+'</div></div></div>';
@@ -5681,6 +5696,7 @@ function renderMe(){
  var tmods=[];(kindHasTables()?activeSubjects():[{modules:XC}]).forEach(function(s){(s.modules||[]).forEach(function(m){tmods.push(m)})});
  h+='<div class="card"><div class="head" style="margin-bottom:6px"><h2>70 / 75 / 80 分档标准</h2><button class="btn sm" data-act="tier-sheet">编辑</button></div><div class="tiny muted">'+(kindHasTables()?'当前品类「'+esc(activeKind().name)+'」的分档。记卷 / 模考选档自动带出目标值。':'记卷时选档自动预填计划正确数、用时和正确率。政治+常识合计 15 分钟。')+'</div>'+['70','75','80'].map(function(k){var t=kindTierGet(k)||{};return '<div class="row"><span class="pill gray">'+k+' 档</span><span class="grow tiny muted">'+tmods.map(function(m){return m.name.slice(0,2)+' '+(t[m.key]&&t[m.key].c!=null?t[m.key].c:'—')+'/'+m.total}).join('　')+'</span></div>'}).join('')+'</div>';
  var lb=localStorage.getItem('kg-last-backup')||'';
+h+='<div class="card"><h2 style="margin-bottom:9px">☁ 云同步</h2>'+syncCardHTML()+'</div>';
 h+='<div class="card"><h2 style="margin-bottom:9px">数据管理 / 云备份</h2><div class="note blue" style="margin-bottom:10px">数据只存在这台手机的浏览器里。换手机或清理浏览器前，先备份。备份文件含错题图片和考场录音，可传到夸克网盘（只存你自己的网盘，不上传公开仓库）。</div><button class="qa" data-act="backup-sheet"><span class="ico" style="background:var(--tealbg);color:var(--teal)">云</span><span>备份到夸克网盘</span></button><div class="tiny muted" style="margin:-4px 0 9px 41px;">'+(lb?'上次备份 '+esc(lb.slice(0,16).replace('T',' ')):'还没备份过，建议现在做一次')+'</div><button class="qa" data-act="export"><span class="ico" style="background:var(--bluebg);color:var(--blue)">出</span><span>直接导出备份 JSON</span></button><button class="qa" data-act="import"><span class="ico" style="background:var(--purplebg);color:var(--purple)">入</span><span>从备份文件恢复</span></button><input type="file" id="import-file" accept="application/json" style="display:none"><div class="row" style="margin-top:10px;align-items:center;gap:8px;"><span class="tiny muted" style="flex:1;">备份提醒间隔（0 = 关闭）</span><input id="set-backup-remind" type="number" min="0" max="90" value="'+backupRemindDays()+'" style="width:64px;"><button class="btn sm primary" data-act="save-backup-remind">保存</button></div><div class="tiny muted" style="margin-top:3px;">超过天数没备份，工作台顶部会提醒一次；点「立即备份」直接生成文件。</div><button class="btn danger wide" data-act="clear-all" style="margin-top:10px">清空全部数据</button></div>';
  h+='<div class="card"><h2 style="margin-bottom:8px;">像 APP 一样全屏</h2><div class="note blue">用手机 Chrome 打开这个地址 → 右上角菜单 → 「添加到主屏幕」或「安装应用」，然后从桌面图标打开，就没有浏览器工具栏了。WorkBuddy 内置浏览器里点安装可能不生效。</div></div>';
 
@@ -8743,6 +8759,9 @@ document.addEventListener('click',function(e){
  if(!guardViewEdit(a))return;
  if(a==='go-game'){go('game');return}
  if(a==='me-settings-toggle'){UI.meSettingsOpen=!UI.meSettingsOpen;renderMe();return}
+ if(a==='sync-toggle'){if(!window.SYNC||!SYNC.available)return toast('当前环境未配置云同步');if(SYNC.enabled){SYNC.autoOff();toast('已关闭自动同步')}else{SYNC.autoOn();toast('已开启自动同步');SYNC.pull(false).catch(function(){})}renderMe();return}
+ if(a==='sync-push'){if(!window.SYNC||!SYNC.available)return toast('当前环境未配置云同步');toast('正在上传…');SYNC.push('手动').then(function(){toast('已上传到云端');renderMe()}).catch(function(e){toast('上传失败：'+(e.message||e))});return}
+ if(a==='sync-pull'){if(!window.SYNC||!SYNC.available)return toast('当前环境未配置云同步');toast('正在拉取…');SYNC.pull(true).then(function(r){toast(r&&r.changed?'已拉取最新数据':'云端没有更新');renderMe()}).catch(function(e){toast('拉取失败：'+(e.message||e))});return}
  if(a==='gm-road-toggle'){UI.gmRoadOpen=!UI.gmRoadOpen;if(UI.tab==='me')renderMe();else renderGame();return}
  if(a==='undo-restore'){undoRestore(id);return}
  if(a==='undo-clear'){confirmBox('清空所有撤销记录？已删的项目不会再留在记录里。',function(){undoClear()});return}
@@ -9603,6 +9622,17 @@ window.addEventListener('scroll',function(){
  WNAV_TICK=true;requestAnimationFrame(function(){WNAV_TICK=false;workNavHighlight()});
 },{passive:true});
 load();ensureKinds();applyVariantTotals();rolloverTasks();UI.rebased=maybeRebaseOverdue();
+/* v212：GitHub 私有仓库双向同步——拉取到新数据后重载界面 */
+if(window.SYNC){
+ SYNC.on(function(ev){
+  if(ev.type==='pull-changed'){
+   try{load();ensureKinds();applyVariantTotals();renderNav();render();toast('已从'+(ev.from==='pc'?'电脑':'手机')+'同步最新数据');}catch(e){}
+  }
+  if(ev.type==='error'&&UI.tab==='me'&&UI.meSettingsOpen){try{renderMe()}catch(e){}}
+ });
+ if(SYNC.available)SYNC.autoOn();
+ setTimeout(function(){if(SYNC.available&&SYNC.enabled)SYNC.pull(false).catch(function(){})},1200);
+}
 /* 从守卫页返回时带 ?tab=xxx，恢复到来源页签 */
 try{var _q=new URLSearchParams(location.search).get('tab');if(_q&&['work','game','add','analysis','mistakes','recite','notes','me'].indexOf(_q)>=0){UI.tab=_q;document.querySelectorAll('.page').forEach(function(el){el.classList.remove('on')});var _pg=document.getElementById('page-'+_q);if(_pg)_pg.classList.add('on')}}catch(e){}
 renderNav();render();initImgViewer();
