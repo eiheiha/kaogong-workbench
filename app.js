@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v220';
+var APP_VER='v221';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -6065,7 +6065,7 @@ var PRINT_CSS=[
 ".li .cb{position:absolute;left:1mm;top:50%;transform:translateY(-50%);width:4.4mm;height:4.4mm;border:1.6px solid #A9B1A7;border-radius:2px;background:#fff}",
 '.li .in{position:absolute;left:7mm;right:0;top:0;height:7mm;display:flex;align-items:center;gap:4px;font-family:"Kaiti SC","STKaiti","KaiTi","楷体",serif;font-size:12px;color:#454B44}',
 ".li .code{font-size:7px;color:#9AA09A;padding:0 2px;flex:0 0 auto}",
-".li .nm{flex:1;min-width:0;color:#454B44;white-space:normal;overflow:hidden;word-break:break-all;line-height:1.15;font-size:11px;max-height:6.6mm}",
+".li .nm{flex:1;min-width:0;color:#454B44;white-space:nowrap;overflow:hidden;text-overflow:clip;line-height:1.15;font-size:11px}",
 ".li .min{color:var(--mut);font-size:10px;width:7mm;flex:0 0 7mm;height:7mm;display:flex;align-items:center;justify-content:center;border-left:1px solid #D8DED5;margin-left:1mm;margin-right:-1px;align-self:stretch}",
 ".sum{flex:0 0 auto;border-top:1px solid var(--frame);background:#FAFBF8;padding:1.5mm 4mm}",
 ".sum .row{display:flex;align-items:center;gap:4px;height:9mm;font-size:12px;color:#5A625A;border-bottom:1px solid #EEF1EB}",".sum .row:last-child{border-bottom:0}",
