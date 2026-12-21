@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v225';
+var APP_VER='v226';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -979,6 +979,8 @@ function normalize(){
  if(g.silver==null)g.silver=1000;if(g.hp==null)g.hp=100;
  /* v225：恢复期爬坡——前3周任务按 ramp 层级逐周放开，避免冷启动满负荷。rampMode 可关（关掉看全部任务）。 */
  if(ST.rampMode==null)ST.rampMode=true;
+ /* v226：恢复期作息渐进——按周次把起床/销卯截止逐周前移并给宽限期。关掉恢复原 06:30/06:40。 */
+ if(ST.wakeRamp==null)ST.wakeRamp=true;
  if(g.bestStreak==null)g.bestStreak=0;if(g.totalFocus==null)g.totalFocus=0;if(g.totalQ==null)g.totalQ=0;if(g.totalFine==null)g.totalFine=0;
  if(!g.attrs||typeof g.attrs!=='object'||Array.isArray(g.attrs))g.attrs={言语:30,判断:30,资料:30,常识:30,申论:30,恒心:50};
  ['言语','判断','资料','常识','申论','恒心'].forEach(function(a){if(g.attrs[a]==null)g.attrs[a]=30});
@@ -3347,6 +3349,52 @@ function rampVisible(x,d){
  if(w>=4)return true;             // 第4周起全放开
  return r<=w;
 }
+/* v226 恢复期作息渐进：与 ramp 同源(studyPlan.start)。
+   第1周 12:00起/02:00睡/销卯12:00起算+60分宽限(13:00截止)，
+   第2周 10:30/00:30/+40分，第3周 09:00/23:30/+20分，第4周起回到 06:30/23:00/06:40无宽限。
+   宽限实现：把原生销卯检查截止时间设为「起算+宽限」，期间任意时刻拍照都算已销卯，不扣80两。 */
+var WAKE_RAMP=[
+ {wake:'12:00',bed:'02:00',early:'12:00',grace:60},
+ {wake:'10:30',bed:'00:30',early:'10:30',grace:40},
+ {wake:'09:00',bed:'23:30',early:'09:00',grace:20},
+ {wake:'06:30',bed:'23:00',early:'06:40',grace:0}
+];
+function wakePlanOf(d){
+ var w=rampWeek(d),on=ST.wakeRamp!==false;
+ var p=WAKE_RAMP[Math.min(3,Math.max(0,w-1))];
+ var grace=on?p.grace:0;
+ var base=on?p.wake:'06:30',bed=on?p.bed:'23:00',early=on?p.early:'06:40';
+ return {week:w,on:on,active:on&&w<=3,wake:base,bed:bed,early:early,grace:grace,
+         deadline:fmtMin(minOf(early)+grace)};
+}
+/* 只变换今日时间轴的固定时段视觉，不动 ST.schedule.fixed 原始数据 */
+function wakeShiftFixed(list,d){
+ var wp=wakePlanOf(d);
+ if(!wp.active)return list;
+ var wm=minOf(wp.wake);
+ return list.map(function(f){
+  var o=JSON.parse(JSON.stringify(f)),lb=o.label||'';
+  if(/起床/.test(lb)){o.start=wp.wake;o.end=fmtMin(wm+10)}
+  else if(/政治理论一讲/.test(lb)){o.start=fmtMin(wm+10);o.end=fmtMin(wm+50)}
+  else if(/早饭/.test(lb)){o.start=fmtMin(wm+50);o.end=fmtMin(wm+65)}
+  else if(/睡觉/.test(lb)){o.start=wp.bed;o.end=wp.wake}
+  return o;
+ });
+}
+/* 把本周销卯截止时间同步给原生 APK（仅截止变化时写，不打断用户手动设置） */
+function syncWakeRampEarly(){
+ try{
+  var WG=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.WatchGuard;
+  if(!WG||!WG.enableEarly||!WG.getEarlyStatus)return;
+  var wp=wakePlanOf(today()),key='kg-wake-deadline-'+today();
+  /* wakeRamp=false 时 wakePlanOf 返回 06:40，关掉开关也会把截止同步回原设定 */
+  if(localStorage.getItem(key)===wp.deadline)return;
+  WG.getEarlyStatus().then(function(s){
+   if(s.deadline===wp.deadline){localStorage.setItem(key,wp.deadline);return}
+   WG.enableEarly({deadline:wp.deadline}).then(function(){localStorage.setItem(key,wp.deadline)}).catch(function(){});
+  }).catch(function(){});
+ }catch(e){}
+}
 function rampBannerHTML(d){
  var pl=ST.studyPlan;if(!pl||!ST.rampMode)return '';
  var w=rampWeek(d);if(w<1||w>3)return '';
@@ -3357,7 +3405,11 @@ function rampBannerHTML(d){
   +'<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">'
   +'<div style="font-size:13px;line-height:1.6"><b>恢复期 · 第 '+w+' 周</b>　今天只排 <b>'+mins+' 分钟</b>核心任务'+(hid?('，另有 '+hid+' 项留到后面几周'):'')+'。目标 210 分不变，先把每天坐下来这件事稳住。</div>'
   +'<button class="toggle" data-act="ramp-toggle">看全部任务</button></div>'
-  +'<div class="tiny muted" style="margin-top:6px">第2周 380 分 · 第3周 500 分 · 第4周起恢复全部 650 分。状态好想多做，点「看全部任务」。</div></div>';
+  +'<div class="tiny muted" style="margin-top:6px">第2周 380 分 · 第3周 500 分 · 第4周起恢复全部 650 分。状态好想多做，点「看全部任务」。</div>'
+  +(function(){var wp=wakePlanOf(d);if(!wp.active)return '';
+    return '<div class="tiny muted" style="margin-top:6px;padding-top:6px;border-top:1px dashed #E6DFF0">🌅 本周作息渐进：<b>'+wp.wake+' 起</b>、'+wp.bed+' 睡；销卯 '+wp.early+' 起算，<b>'+wp.deadline+' 前拍照都不扣 80 两</b>（宽限 '+wp.grace+' 分）。第2周 10:30、第3周 09:00、第4周回到 06:40。'
+      +' <button class="toggle" data-act="wake-toggle">改回原作息</button></div>';
+   })()+'</div>';
 }
 /* v225：计划任务匹配——生成计划用 planId===pl.id，AI 导入计划每次导入换新 planId，
    故改为「落在 studyPlan 起止范围内、且是 AI 计划/有 planId 的任务」都算，修好导入计划从不减量的问题。 */
@@ -4365,7 +4417,7 @@ function renderWorkInner(){
     '<button class="toggle" data-act="rolled-sheet" style="flex:none;">查看还原</button></div>';
   }
  }
- var t2=t,pd2=planData(t),fixed2=currentFixed(t),fdone=fixedDoneMap(t);
+ var t2=t,pd2=planData(t),fixed2=wakeShiftFixed(currentFixed(t),t),fdone=fixedDoneMap(t);
  var rows=[];
  /* 背诵时段块 est=0，排程落点会被 10 分钟粒度钳制成 start=end（显示 07:40–07:40）；
     这里改用规划里的真实起止显示，元信息行才是用户设的时段，不再塞进标题括号。 */
@@ -9775,6 +9827,7 @@ else if(a==='schemes-sheet'){schemesSheet()}
  else if(a==='pdf-generate'){pdfGenerate()}
   else if(a==='go-recite'){var rmid=id||(el.getAttribute('data-key')||'').replace(/^b/,'');if(rmid)UI.reciteMs=rmid;UI.reciteIdx=0;UI.reciteShow=false;go('recite')}
  else if(a==='ramp-toggle'){ST.rampMode=!ST.rampMode;save();renderWork();toast(ST.rampMode?'已回到恢复期精简视图':'已显示全部任务（再点可切回恢复期）')}
+ else if(a==='wake-toggle'){ST.wakeRamp=ST.wakeRamp===false;save();syncWakeRampEarly();renderWork();toast(ST.wakeRamp?'已启用作息渐进（按周前移+宽限）':'已改回原作息 06:30 起 / 06:40 销卯')}
  /* 从今日安排「背诵 · 错题/知识点 N 项」按类型直达背诵板块对应里程碑 */
  else if(a==='go-recite-kind'){
   var rk=el.getAttribute('data-kind')||'mistake';
@@ -10019,7 +10072,7 @@ if(window.SYNC){
  setTimeout(function(){if(SYNC.available&&SYNC.enabled)SYNC.pull(false).catch(function(){})},1200);
 }
 /* v217：电脑端值守罚单结算——先拉云端再结算，避免和云同步相互覆盖；延时 1.8s 让首屏和同步都起来 */
-setTimeout(function(){if(typeof settlePcGuard==='function')settlePcGuard()},1800);
+setTimeout(function(){if(typeof settlePcGuard==='function')settlePcGuard();if(typeof syncWakeRampEarly==='function')syncWakeRampEarly()},1800);
 /* 从守卫页返回时带 ?tab=xxx，恢复到来源页签 */
 try{var _q=new URLSearchParams(location.search).get('tab');if(_q&&['work','game','add','analysis','mistakes','recite','notes','me'].indexOf(_q)>=0){UI.tab=_q;document.querySelectorAll('.page').forEach(function(el){el.classList.remove('on')});var _pg=document.getElementById('page-'+_q);if(_pg)_pg.classList.add('on')}}catch(e){}
 renderNav();render();initImgViewer();
