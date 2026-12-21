@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v223';
+var APP_VER='v224';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -2844,6 +2844,7 @@ function taskRow(key,text,extra,sub,ro){
  var partBtn=ro?'':'<button class="toggle" data-act="part-sheet" data-k="'+esc(key)+'" data-label="'+esc(text)+'">'+(p>0&&p<100?'改比例':'部分')+'</button>';
  var fxMin=num(fx&&fx.dispEst)||num(fx&&fx.est)||0;  /* 今日任务的预填时长 = 这条安排的规定时长 */
  var focusBtn=ro?'':'<button class="toggle" data-act="task-focus" data-key="'+esc(key)+'" data-est="'+fxMin+'" data-label="'+esc(text)+'">⏱ 开始专注</button>';
+ var prepBtn='<button class="toggle" data-act="task-prep" data-k="'+esc(key)+'" data-label="'+esc(text)+'" title="看这条要带什么资料、打印什么">📋 准备</button>';
  /* 电脑端专属：任务带 [课NN] 时给一个一键打开网课的按钮（手机版不加载 course-links.js，自然不显示） */
  var courseBtn='';
  if(!ro&&window.KG_COURSE_LINKS){
@@ -2860,7 +2861,7 @@ function taskRow(key,text,extra,sub,ro){
   }
  }
  /* v141 三行标题要够宽才不挤成一条竖线：标题独占一行，按钮另起一行右对齐 */
- var acts=focusBtn+partBtn+courseBtn+(ro?'':(extra||''));
+ var acts=focusBtn+partBtn+prepBtn+courseBtn+(ro?'':(extra||''));
  return '<div class="row" style="flex-wrap:wrap;gap:4px 8px;"><span class="check '+(d?'on':'')+'" data-act="toggle-task" data-k="'+esc(key)+'">'+(d?'✓':(p>0?p+'%':''))+'</span><div style="flex:1 1 120px;min-width:0;">'+taskListTitleHTML(key,text,d)+(sub?'<div class="tiny muted">'+esc(sub)+'</div>':'')+'</div>'+(acts?'<div style="flex:1 1 100%;text-align:right;display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;">'+acts+'</div>':'')+'</div>';
 }
 // ============ 今日安排：闪卡 / 知识点聚合节点 ============
@@ -4403,8 +4404,9 @@ function renderWorkInner(){
    }
   }
   var pvBtn=r.preview?'<button class="toggle" data-act="preview-topics" data-key="'+esc(r.key)+'">看 '+r.preview.total+' 篇</button>':'';
+  var tprepBtn=ro?'':'<button class="toggle" data-act="task-prep" data-k="'+esc(r.key)+'" data-label="'+esc(r.label||r.hi||'')+'" title="看这条要带什么资料、打印什么">📋 准备</button>';
   var pvBar=r.preview?('<div class="bar" style="margin-top:6px;height:5px;"><i style="width:'+Math.round(r.preview.done/r.preview.total*100)+'%;background:#1D9E75;"></i></div><div class="tiny muted" style="margin-top:2px;">资料已搞定 '+r.preview.done+' / '+r.preview.total+'</div>'):'';
-  parts.arrange+='<div style="display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-top:.5px solid #EFEFE9;"><span class="tiny muted" style="width:44px;flex:none;">'+fmtMin(r.start)+'</span><div style="flex:1;border-left:3px solid '+color+';padding-left:9px;min-width:0;"><div style="display:flex;justify-content:space-between;gap:6px;align-items:center;"><span class="check '+(dn?'on':'')+'" data-act="plan-done" data-key="'+esc(r.key)+'">'+(dn?'✓':'')+'</span>'+taskTitleHTML(r,dn)+logBtn+rbtn+'</div><div class="tiny muted">'+fmtMin(r.start)+' – '+fmtMin(r.end)+' · '+fmtSpan(r.dispEst!=null?r.dispEst:r.est)+' · '+(r.recite?'背诵':typeName(r.type))+(r.source?' · 来自'+esc(r.source):'')+(act!=null?' · 实际 '+fmtSpan(act):' · 未记耗时')+(pvBtn?' · '+pvBtn:'')+(focusBtn?' · '+focusBtn:'')+(tcourseBtn?' · '+tcourseBtn:'')+'</div>'+pvBar+'</div></div>';
+  parts.arrange+='<div style="display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-top:.5px solid #EFEFE9;"><span class="tiny muted" style="width:44px;flex:none;">'+fmtMin(r.start)+'</span><div style="flex:1;border-left:3px solid '+color+';padding-left:9px;min-width:0;"><div style="display:flex;justify-content:space-between;gap:6px;align-items:center;"><span class="check '+(dn?'on':'')+'" data-act="plan-done" data-key="'+esc(r.key)+'">'+(dn?'✓':'')+'</span>'+taskTitleHTML(r,dn)+logBtn+rbtn+'</div><div class="tiny muted">'+fmtMin(r.start)+' – '+fmtMin(r.end)+' · '+fmtSpan(r.dispEst!=null?r.dispEst:r.est)+' · '+(r.recite?'背诵':typeName(r.type))+(r.source?' · 来自'+esc(r.source):'')+(act!=null?' · 实际 '+fmtSpan(act):' · 未记耗时')+(pvBtn?' · '+pvBtn:'')+(focusBtn?' · '+focusBtn:'')+(tcourseBtn?' · '+tcourseBtn:'')+(tprepBtn?' · '+tprepBtn:'')+'</div>'+pvBar+'</div></div>';
  });
  if(!rows.length){
   parts.arrange+='<div class="empty" style="padding:14px;">'+(ro?cnDate(t)+' 还没有安排':'今天没有可排的任务')+'</div>';
@@ -8563,6 +8565,35 @@ function prepJumpSheet(kind,n,cid){
  if(!p){toast('打印清单里没有第 '+prepNum(n)+' 项');return}
  showSheet('<h2>🖨 打印 · '+prepNum(n)+' '+esc(p.code)+'</h2><div class="note" style="margin:10px 0"><b>文件：</b>'+esc(p.file)+'<br><b>网盘位置：</b>'+esc(p.dir)+'<br><b>份数：</b>'+esc(p.copies)+' · <b>优先级：</b>'+esc(p.pri)+'</div><div class="tiny muted" style="line-height:1.7">'+esc(p.why)+'</div>'+(c?'<button class="btn wide" data-act="prep-back" data-id="'+esc(cid)+'" style="margin-top:12px">← 返回课程详情</button>':''));
 }
+/* v224：从「今日安排 / 今日计划」点任务进去看这条要带什么资料、打印什么。
+   优先取任务关联课程的 prepText（v223 已为 23 门课填好），没有课程则直接解析任务文本里的 [资NN]/[印NN]。 */
+function taskCourseOf(key,text){
+ var x=taskByKey(key);
+ if(x&&x.ref&&x.ref.type==='course'){
+  var c=(ST.courses||[]).find(function(y){return y.id===x.ref.id});
+  if(c)return c;
+ }
+ return null;
+}
+function taskPrepSheet(key,text){
+ var x=taskByKey(key),c=taskCourseOf(key,text),h='<h2>📋 这条要准备什么</h2>';
+ var label=String(text||(x&&x.text)||'');
+ if(c){
+  var lesson=(x&&x.ref&&x.ref.lesson)?num(x.ref.lesson):0;
+  h+='<div class="note blue" style="margin:8px 0"><b>'+esc(c.name)+'</b>'+(lesson?' · 第 '+lesson+' 讲':'')+'</div>';
+  var seedTxt=coursePrepSeed()[c.id]||'';
+  var txt=(c.prepText!=null&&String(c.prepText).trim())?c.prepText:seedTxt;
+  h+='<div class="card" style="padding:10px;margin:8px 0;background:var(--tealbg,rgba(29,158,117,.06))">'+prepTextHTML(txt,c.id)+'</div>';
+  h+='<div class="tiny muted" style="margin:6px 0 10px">编号可点：资料跳详情、打印看文件名和网盘位置。内容不对可到「网课进度 → 课程详情」里改。</div>';
+ }else{
+  var pt=prepTextHTML(label,'');
+  if(pt.indexOf('还没填准备内容')<0)h+='<div class="card" style="padding:10px;margin:8px 0">'+pt+'</div>';
+  h+='<div class="note" style="margin:10px 0">这条任务没有关联课程资料。要加准备内容，可到「网课进度」里给对应课程编辑，或在计划文本里写 [资01]/[印01]。</div>';
+ }
+ if(label)h+='<div class="tiny muted" style="margin:4px 0 10px">任务：'+esc(label)+'</div>';
+ h+='<button class="btn primary wide" data-act="sheet-close">知道了，去做</button>';
+ showSheet(h);
+}
 function manageCourse(id){
  var c=ST.courses.find(function(x){return x.id===id});if(!c)return;
  var tot=Math.min(c.totalLessons||0,80);
@@ -8749,8 +8780,7 @@ function focusGo(){
  hideSheet();
  focusHUDCreate();
  UI.focus.tick=setInterval(focusTick,250);focusTick();
- /* v201：APK 里开始专注自动开摄像头盯人（失败不影响计时） */
- try{if(window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.WatchGuard&&window.Capacitor.Plugins.WatchGuard.openCameraWatch){window.Capacitor.Plugins.WatchGuard.openCameraWatch().catch(function(){})}}catch(e){}
+ /* v224：不再自动开摄像头——电脑在手机没在时无需两边同时开。改为 HUD 上「📷 监督」按钮由用户自己选。 */
 }
 /* v142 悬浮窗：默认停在右侧，拖动改位置（存 UI.fhPos），点时间开详情，暂停=休息正计时 */
 function focusHUDCreate(){
@@ -8762,7 +8792,8 @@ function focusHUDCreate(){
   +'<div id="fh-clock" data-act="focus-detail" title="点开详情">'+(UI.focus.mode==='down'?fmtClock(UI.focus.target):'00:00')+'</div>'
   +'<div class="fh-mode" id="fh-mode"></div>'
   +'<div class="tiny muted" id="fh-laps" style="margin-top:3px;min-height:12px;font-size:10px;">'+(UI.focus.laps&&UI.focus.laps.length?'已记 '+UI.focus.laps.length+' 段':'')+'</div>'
-  +'<div class="fh-acts"><button data-act="focus-lap" title="记一段（点一下小旗）">⚑ 记次</button><button data-act="focus-pause" id="fh-pause">暂停</button><button data-act="focus-detail">详情</button></div>';
+  +'<div class="fh-acts"><button data-act="focus-lap" title="记一段（点一下小旗）">⚑ 记次</button><button data-act="focus-pause" id="fh-pause">暂停</button><button data-act="focus-detail">详情</button>'
+  +((window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.WatchGuard)?'<button data-act="fh-cam" id="fh-cam" title="可选：开摄像头监督，不强制">📷 监督</button>':'')+'</div>';
  document.body.appendChild(hud);
  if(UI.fhPos){hud.style.left=UI.fhPos.x+'px';hud.style.top=UI.fhPos.y+'px';hud.style.right='auto'}
  focusHUDPaint();focusHUDDrag();
@@ -9222,7 +9253,9 @@ document.addEventListener('click',function(e){
  else if(a==='manual-task-sheet'){showSheet('<h2>添加今日任务</h2><div class="field"><label>任务内容</label><input id="mt-text" placeholder="如：整理资料分析公式"></div><button class="btn primary wide" data-act="save-manual-task">添加</button>')}
  else if(a==='save-manual-task'){var tx=document.getElementById('mt-text').value.trim();if(!tx){toast('请填内容');return}ST.tasks.push({id:uid(),text:tx,date:today(),done:false,noSchedule:true,createdAt:Date.now()});save();hideSheet();renderWork();toast('已添加（随手记，不占时间轴）')}
  else if(a==='task-schedule'){var ts=ST.tasks.find(function(x){return x.id===id});if(ts){ts.noSchedule=!ts.noSchedule;save();renderWork();toast(ts.noSchedule?'已移出时间轴，只在今日任务显示':'已排进今日安排时间轴')}}
- else if(a==='task-focus'){taskFocusSheet(el.getAttribute('data-key'),el.getAttribute('data-est'),el.getAttribute('data-label')||'');return} else if(a==='open-course'){
+ else if(a==='task-focus'){taskFocusSheet(el.getAttribute('data-key'),el.getAttribute('data-est'),el.getAttribute('data-label')||'');return}
+ else if(a==='task-prep'){taskPrepSheet(el.getAttribute('data-k'),el.getAttribute('data-label')||'');return}
+ else if(a==='open-course'){
   var L=window.KG_COURSE_LINKS,code=el.getAttribute('data-code'),c=L&&L.all[code],lno=el.getAttribute('data-lesson');
   if(!c)return toast('没找到这门课的开课链接');
   var ru=(L&&L.roomUrl&&lno)?L.roomUrl(code,lno):null, url=ru||c.url;
@@ -9250,6 +9283,17 @@ document.addEventListener('click',function(e){
  else if(a==='fh-fold'){
   UI.fhMini=!UI.fhMini;var hud=document.getElementById('focushud');
   if(hud){hud.classList.toggle('mini',!!UI.fhMini);var fb=hud.querySelector('.fh-fold');if(fb)fb.textContent=UI.fhMini?'▢':'—'}
+  return;
+ }
+ /* v224：HUD 上可选开启摄像头监督（不再随开始计时自动开） */
+ else if(a==='fh-cam'){
+  showSheet('<h2>📷 摄像头监督</h2><div class="note" style="margin:10px 0">这是<b>可选</b>的：电脑端已经在盯着时，手机可以不开。开启后画面只在本地分析、不上传不存储；可以添加「临时离席」、缩小成小窗，闭一下眼/侧身拿书都不会再乱判。</div><div class="note blue" style="margin-bottom:10px;">判定已放宽：瞌睡需连续闭眼约 5 秒、离席需连续丢失约 5 秒才记，翻书拿东西不算。</div><button class="btn primary wide" data-act="fh-cam-go" style="margin-bottom:8px">开启摄像头监督</button><button class="btn wide" data-act="sheet-close">先不开</button>');
+  return;
+ }
+ else if(a==='fh-cam-go'){
+  try{
+   window.Capacitor.Plugins.WatchGuard.openCameraWatch().then(function(){hideSheet();toast('摄像头监督已开启，可缩小成小窗')}).catch(function(e){toast('开启失败：'+((e&&e.message)||'请检查相机权限'))});
+  }catch(e){toast('需 APK 环境')}
   return;
  }
  else if(a==='focus-finish'){focusFinish();return}
