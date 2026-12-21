@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v226';
+var APP_VER='v227';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -3367,19 +3367,51 @@ function wakePlanOf(d){
  return {week:w,on:on,active:on&&w<=3,wake:base,bed:bed,early:early,grace:grace,
          deadline:fmtMin(minOf(early)+grace)};
 }
-/* 只变换今日时间轴的固定时段视觉，不动 ST.schedule.fixed 原始数据 */
+/* 只变换今日时间轴的固定时段视觉，不动 ST.schedule.fixed 原始数据。
+   恢复期工作日：睡觉=bed→wake、起床=wake→wake+60，过滤与起床块重叠的生活块（情况不变数据）。
+   周末保留家教课与模考时段，不后移。 */
 function wakeShiftFixed(list,d){
  var wp=wakePlanOf(d);
- if(!wp.active)return list;
- var wm=minOf(wp.wake);
+ if(!wp.active||weekday(d)>=6)return list;
+ var wm=minOf(wp.wake),wakeEnd=wm+60;
  return list.map(function(f){
   var o=JSON.parse(JSON.stringify(f)),lb=o.label||'';
-  if(/起床/.test(lb)){o.start=wp.wake;o.end=fmtMin(wm+10)}
-  else if(/政治理论一讲/.test(lb)){o.start=fmtMin(wm+10);o.end=fmtMin(wm+50)}
-  else if(/早饭/.test(lb)){o.start=fmtMin(wm+50);o.end=fmtMin(wm+65)}
+  if(/起床/.test(lb)){o.start=wp.wake;o.end=fmtMin(wakeEnd)}
+  else if(/政治理论一讲/.test(lb)){o.start=wp.wake;o.end=fmtMin(wm+40)}
+  else if(/早饭/.test(lb)){o.start=fmtMin(wm+40);o.end=fmtMin(wm+60)}
   else if(/睡觉/.test(lb)){o.start=wp.bed;o.end=wp.wake}
   return o;
+ }).filter(function(f){
+  var lb=f.label||'';if(/起床|睡觉/.test(lb))return true;
+  var s=minOf(f.start),e=minOf(f.end);
+  return !(s<wakeEnd&&e>wm);
  });
+}
+/* v227 恢复期工作日任务时段重排：按原顺序从「起床+60分」起顺序排布，
+   跳过固定时段冲突，收尾任务固定22:30-23:00；不越界、不改 ST 原始数据。 */
+function rampRangeBusy(fixed,s,e){
+ for(var m=s;m<e;m+=5)if(fixed.some(function(f){return fixedBusyAt(f,m)}))return true;
+ return false;
+}
+function rampTaskSchedule(d,fixed){
+ var wp=wakePlanOf(d);
+ if(!wp.active||weekday(d)>=6||ST.wakeRamp===false)return null;
+ var tasks=collectTasks(d).filter(function(x){return x.timeStart!=null});
+ if(!tasks.length)return null;
+ var wm=minOf(wp.wake),cur=wm+60,map={};
+ var order=tasks.slice().sort(function(a,b){return a.timeStart-b.timeStart});
+ order.forEach(function(x){
+  if(/^收尾/.test(x.text||x.label||''))return;
+  var est=Math.max(1,num(x.est)||30),guard=0;
+  while(rampRangeBusy(fixed,cur,cur+est)&&guard++<144){cur+=10}
+  if(cur+est>22*60)return;
+  map[x.key]={start:cur,end:cur+est};
+  cur+=est+10;
+ });
+ order.forEach(function(x){
+  if(/^收尾/.test(x.text||x.label||''))map[x.key]={start:22*60+30,end:23*60};
+ });
+ return map;
 }
 /* 把本周销卯截止时间同步给原生 APK（仅截止变化时写，不打断用户手动设置） */
 function syncWakeRampEarly(){
@@ -3407,7 +3439,8 @@ function rampBannerHTML(d){
   +'<button class="toggle" data-act="ramp-toggle">看全部任务</button></div>'
   +'<div class="tiny muted" style="margin-top:6px">第2周 380 分 · 第3周 500 分 · 第4周起恢复全部 650 分。状态好想多做，点「看全部任务」。</div>'
   +(function(){var wp=wakePlanOf(d);if(!wp.active)return '';
-    return '<div class="tiny muted" style="margin-top:6px;padding-top:6px;border-top:1px dashed #E6DFF0">🌅 本周作息渐进：<b>'+wp.wake+' 起</b>、'+wp.bed+' 睡；销卯 '+wp.early+' 起算，<b>'+wp.deadline+' 前拍照都不扣 80 两</b>（宽限 '+wp.grace+' 分）。第2周 10:30、第3周 09:00、第4周回到 06:40。'
+    var shiftTip=(weekday(d)<6&&ST.wakeRamp!==false)?'；<b>任务时段已从 07:30 整体顺延到 '+fmtMin(minOf(wp.wake)+60)+' 开始</b>':'';
+    return '<div class="tiny muted" style="margin-top:6px;padding-top:6px;border-top:1px dashed #E6DFF0">🌅 本周作息渐进：<b>'+wp.wake+' 起</b>、'+wp.bed+' 睡；销卯 '+wp.early+' 起算，<b>'+wp.deadline+' 前拍照都不扣 80 两</b>（宽限 '+wp.grace+' 分）'+shiftTip+'。第2周 10:30、第3周 09:00、第4周回到 06:40。'
       +' <button class="toggle" data-act="wake-toggle">改回原作息</button></div>';
    })()+'</div>';
 }
@@ -3660,7 +3693,9 @@ function collectTasks(d){
 }
 function buildPlan(d){
  var t=d||viewDay(),pd=planData(t),tasks=collectTasks(t);
- var fixed=currentFixed(t);
+ var fixed=wakeShiftFixed(currentFixed(t),t);
+ var rm=(typeof rampTaskSchedule==='function')?rampTaskSchedule(t,fixed):null;
+ if(rm)tasks=tasks.map(function(x){var o=rm[x.key];if(!o)return x;var y={};for(var k in x)y[k]=x[k];y.timeStart=o.start;y.timeEnd=o.end;return y});
  var free=[],cur=null;
  for(var m=0;m<1440;m+=10){var busy=fixed.some(function(f){return fixedBusyAt(f,m)});if(!busy){if(!cur)cur={start:m,end:m+10};else cur.end=m+10}else if(cur){free.push(cur);cur=null}}
  if(cur)free.push(cur);
