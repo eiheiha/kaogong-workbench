@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v222';
+var APP_VER='v223';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -1003,6 +1003,8 @@ function normalize(){
  if(!Array.isArray(ST.notes))ST.notes=[];
  ST.materials.forEach(function(m){if(!Array.isArray(m.topics))m.topics=[];if(!Array.isArray(m.tags))m.tags=[]});
  ST.courses.forEach(function(c){if(!Array.isArray(c.covered))c.covered=[];if(!Array.isArray(c.reviews))c.reviews=[];if(!Array.isArray(c.tags))c.tags=[]});
+ /* v223：课程「开课前准备」——按课程 id 匹配预填模板，老数据自动补；用户清空('')则尊重不覆盖 */
+ try{var __ps=coursePrepSeed();ST.courses.forEach(function(c){if(c.prepText==null&&__ps[c.id])c.prepText=__ps[c.id]})}catch(e){}
  /* v122：错题来源四类化；老 sourceType 自动映射，用户自定义列表不存在时用默认四类 */
  if(!Array.isArray(ST.srcTypes)||!ST.srcTypes.length)ST.srcTypes=DEFAULT_SRC_TYPES.slice();
  ST.srcTypes=ST.srcTypes.filter(function(x){return typeof x==='string'&&x.trim()}).slice(0,12);
@@ -1156,7 +1158,8 @@ var PROMPT_COURSES=[
  '        {"no":2,"date":"5月12日","name":"判断推理入门"}',
  '      ],',
  '      "module": "资料分析",',
- '      "tags": ["系统课", "超格"]',
+ '      "tags": ["系统课", "超格"],',
+ '      "prep": {"materials": ["01 资料分析理论讲义", "02 数量关系讲义"], "prints": ["04 高照默写表 10份"], "note": "每讲先做例题再听课，错题当天录"}',
  '    }',
  '  ]',
  '}',
@@ -1168,6 +1171,7 @@ var PROMPT_COURSES=[
  '4. module 是可选项，从课程名判断属于哪个模块，只能从这几个里选：资料分析、数量关系、判断推理、言语理解、常识判断、申论、其他。判断不出来填「其他」。',
  '5. tags 是可选项，是从课程名里提炼出的自定义标签名数组，一门课可以贴多个标签。比如「超格判断推理系统课」可贴 ["系统课","超格"]；标签名要简短（2-8 字），用课程本身的特征词，不要套固定分类。没有明显标签就留空数组 []。',
  '6. 每门课分开列；一次最多 20 门课。',
+ '7. prep 是可选项，写这门课「开课前要准备什么」：materials 是配套资料名数组、prints 是要打印的东西数组、note 是注意事项一句。不知道就整段省略，别编造资料编号。',
  '',
  '我的网课课表 / 进度：',
  '（在这里粘贴）'
@@ -8207,6 +8211,19 @@ function parseMaterials(text){
  if(!o||o.type!=='kaogong-materials'||!Array.isArray(o.materials))return {error:'不是 kaogong-materials 格式（type 或 materials 不对）'};
  return {materials:o.materials.slice(0,15)};
 }
+/* v223：AI 导入的 prep 字段 → prepText。支持字符串原文，或 {materials:[],prints:[],note:''} 对象 */
+function prepFieldToText(p){
+ if(p==null)return '';
+ if(typeof p==='string')return String(p).trim();
+ if(typeof p==='object'){
+  var lines=[],ms=p.materials||p.mats||[],ps=p.prints||[],note=p.note||p.attention||'';
+  if(ms.length){lines.push('【配套资料】');ms.forEach(function(x){lines.push(/^\[?资?\d/.test(String(x))?String(x):'[资] '+String(x))})}
+  if(ps.length){lines.push('【要打印】');ps.forEach(function(x){lines.push(/^\[?印?\d/.test(String(x))?String(x):'[印] '+String(x))})}
+  if(note){lines.push('【注意】');lines.push(String(note))}
+  return lines.join('\n');
+ }
+ return '';
+}
 function parseCourses(text){
  var t=stripFence(text),o=null;
  try{o=JSON.parse(t)}catch(e){return {error:'JSON 解析失败，请确认 AI 输出的是完整 JSON'}}
@@ -8290,12 +8307,13 @@ function importCourses(list,over){
   var next=num(c.mainNext)||Math.min(total,(covered.length?Math.max.apply(null,covered):0)+1);
   var mod=String(c.module||'').trim()||guessModule(name),tags=parseTags(c.tags!=null?c.tags:c.tag);
   if(MODULES.indexOf(mod)<0)mod='其他';
+  var prepTxt=prepFieldToText(c.prep); /* v223：AI 导入的「开课前准备」 */
   if(exist[name]){
-   if(over){var old=exist[name];old.totalLessons=total;old.covered=covered.slice();old.mainNext=Math.min(total,next);old.startLesson=Math.min(total,next);old.teacher=String(c.teacher||'');old.minPerLesson=num(c.minPerLesson)||45;if(lessons.length)old.lessons=lessons;old.module=mod;old.tags=tags}
+   if(over){var old=exist[name];old.totalLessons=total;old.covered=covered.slice();old.mainNext=Math.min(total,next);old.startLesson=Math.min(total,next);old.teacher=String(c.teacher||'');old.minPerLesson=num(c.minPerLesson)||45;if(lessons.length)old.lessons=lessons;old.module=mod;old.tags=tags;if(prepTxt)old.prepText=prepTxt}
    else skip.push('「'+name+'」已存在');
    added++;return;
   }
-  ST.courses.push({id:uid(),name:name,teacher:String(c.teacher||''),minPerLesson:num(c.minPerLesson)||45,totalLessons:total,mainNext:Math.min(total,next),startLesson:Math.min(total,next),covered:covered.slice(),lessons:lessons,module:mod,tags:tags,reviews:[],createdAt:Date.now()});
+  ST.courses.push({id:uid(),name:name,teacher:String(c.teacher||''),minPerLesson:num(c.minPerLesson)||45,totalLessons:total,mainNext:Math.min(total,next),startLesson:Math.min(total,next),covered:covered.slice(),lessons:lessons,module:mod,tags:tags,reviews:[],createdAt:Date.now(),prepText:prepTxt});
   exist[name]=1;added++;
  });
  save();return {added:added,skip:skip};
@@ -8494,6 +8512,57 @@ function reviewFromLesson(cid,no){
  h+='<button class="btn primary wide" data-act="rvw-save" data-id="'+esc(cid)+'" data-v="'+n+'">加入回看 · 同步今日任务</button>';
  showSheet(h);
 }
+/* ============ v223：课程「开课前准备」——配套资料 / 要打印 / 注意事项 ============
+   prepText 用【小节】分行，行内 [资NN] / [印NN] 渲染成可点击按钮，跳资料详情 / 看打印项。 */
+function coursePrepSeed(){return {"mxepzhdhqot9m": "【配套资料】\n[资01] 资料分析·理论实战3+2学习法\n[资02] 数量关系拿分稳稳班·理论实战3+2学习法\n[资03] 言语理解与表达·理论实战讲义\n[资04] 判断推理·理论实战讲义（上）\n[资05] 判断推理·理论实战讲义（下）图推命题思维\n[资06] 申论基础讲义\n[资07] 常识判断·理论精讲\n[资08] 政治理论·理论精讲\n【注意】\n主线基础课。每讲按「资料预习→听课→复盘」走：讲义先把例题盖住自己做，再听老师讲，听完当天把错题录进错题本。","mxepzhdhv31xs": "【配套资料】\n[资09] 资料分析·夸夸刷\n[资10] 数量关系·夸夸刷\n[资11] 言语理解与表达·专项提升夸夸刷\n[资12] 判断推理·专项提升夸夸刷\n[资13] 申论·专项提升夸夸刷\n【注意】\n五科专项拔高，配合理论讲义一起用。只做薄弱科的题，做完当天归类错因，别整册从头刷。","mxepzhdhzdaoq": "【配套资料】\n[资19] 资料分析题库（超大杯）· 上（第1–35篇）\n[资20] 资料分析题库（超大杯）· 下（第36–100篇）\n[资21] 数量关系题库（超大杯）\n[资22] 言语理解与表达题库（超大杯）\n[资23] 判断推理题库（超大杯）\n[资24] 申论题库（超大杯）\n【注意】\n题库按篇限时做，做完立刻对答案。资料分析每天固定篇数保持手感，错题当天录。","mxepzhdhtq1nz": "【配套资料】\n[资25] 行测套卷专题\n[资26] 申论套卷专题\n【要打印】\n[印15] 陕西B/C卷\n[印16] 联考申论A/C卷\n[印17] 行测真题卷\n【注意】\n冲刺期整套限时练，严格按考试时间涂卡。行测真题卷本地清单缺，周日模考前务必先另找3套近5年陕西省考行测真题。","mxepzhdhh48u0": "【注意】\n这门是事业编A类，省考用不上，可忽略。别在它上面花时间。","mxepzhdhabgkx": "【配套资料】\n[资08] 政治理论·理论精讲\n[资33] 2027年政治理论背诵手册\n[资34] 2027年政治理论排坑速练手册\n【要打印】\n[印01] 四海政治背诵清单\n[印14] 超哥政治200题\n【注意】\n每天早上磨耳朵。背诵手册+排坑速练打勾推进，考前200题临考前刷。碎片时间反复过，不用整块时间。","mxepzhdhziwrt": "【配套资料】\n[资35] 图形推理700题讲义\n【注意】\n图形推理专项，每天固定一组。做完总结图形规律写进知识点，别只刷不总结。","mxepzhdhvnw78": "【配套资料】\n[资36] 超格老于言语·进阶易错600题\n[资42] 花生十三·高频成语实词1000词（空白版）\n【要打印】\n[印03] 花生成语1000词\n【注意】\n言语进阶+高频成语。成语上册先打印每天积累，片段题做完把错因分类。","mxepzhdhyp5rq": "【配套资料】\n[资37] 逻辑填空400词\n【注意】\n录播课当词表背，配合成语1000词一起记。每天固定背一组，回填到背诵页。","mxepzhdi7gt6p": "【配套资料】\n[资38] 速算大练兵电子讲义（老谋深算2.0）\n【注意】\n速算专项，电子讲义打印或平板看。每讲跟着算，练的是手速和准确率，天天练。","mxvkkwwx83u59": "【配套资料】\n[资44] 薛睿·逻辑判断系统课讲义\n【注意】\n逻辑系统课，讲义配套。听完把论证/翻译规则整理成知识点，用一拖五题练手。","mxvkkwwyzedsa": "【配套资料】\n[资43] 薛睿·国考一拖五讲义（合并版）\n【要打印】\n[印10] 薛睿一拖五讲义\n【注意】\n一拖五专项，讲义先打印。练的是耐心和排除法，限时做整组。","mxvkkwwyc51gv": "【配套资料】\n[资39] 花生十三·逻辑判断600题（题本）\n【要打印】\n[印07] 花生逻辑600题本\n【注意】\n题本按讲次撕，先做再听。逻辑错题归类错因，反复错的进反复清单。","mxvkkwwzge1qw": "【配套资料】\n[资40] 花生十三·资料分析600题（题本）\n【要打印】\n[印04] 高照资料默写表\n[印06] 花生资料600题本\n【注意】\n题本按讲次撕，配合默写表背公式。资料分析限时练速算，每天保持篇数。","mxvkkwwz82l9h": "【配套资料】\n[资41] 花生十三·片段阅读600题（题本）\n【要打印】\n[印03] 花生成语1000词\n[印08] 花生片段600题本\n【注意】\n题本+成语上册配合。片段题先限时做，正确率低的题型回看对应讲。","mxvkkwwzrce46": "【配套资料】\n[资30] 疯狂刷2500题·数量关系450题\n【要打印】\n[印05] 高照数量公式表\n[印09] 花生数量600题本\n【注意】\n数量题本先打印，公式默写表背熟。难题标记，二刷只做错题和标记题。","mxvkkwwzzdxo2": "【配套资料】\n[资45] 齐麟·判断推理刷题组（2023-2027）\n【要打印】\n[印12] 齐麟判断套题\n【注意】\n判断整套限时训练。做完统计六模块正确率，找薄弱回看对应讲。","mxvkkwwz23b4c": "【配套资料】\n[资46] 欣说言语·刷题集（上/下）\n【要打印】\n[印13] 欣说言语刷题集\n【注意】\n言语整套限时。片段/逻辑/成语分开统计错因，错的当天录。","mxvkkwx1mzklh": "【配套资料】\n[资52] 袁东·2027大作文专项班讲义\n[资53] 陕西/联考申论真题（2023-2025）\n【要打印】\n[印02] 忠政申论规范词\n[印11] 袁东大作文讲义\n[印15] 陕西B/C卷\n[印16] 联考申论A/C卷\n【注意】\n大作文框架先读讲义，规范词每天攒。申论真题严格180分钟手写，写完对照真题规范词改。","mxvkkwx1y3xg6": "【配套资料】\n[资07] 常识判断·理论精讲\n[资49] 四海·政治理论马原背诵清单\n【要打印】\n[印14] 超哥政治200题\n【注意】\n法律部分+常识。政治200题打印后碎片刷，常识判断讲义补基础。","mxvkkwx17fyhp": "【配套资料】\n[资47] 高照·资料分析默写表（空白）\n【要打印】\n[印04] 高照资料默写表\n【注意】\n资料分析系统梳理，默写表打印。公式默写过关再听课，听完做600题巩固。","mxvkkwx1ul44g": "【配套资料】\n[资48] 高照·数量关系公式默写表\n【要打印】\n[印05] 高照数量公式表\n【注意】\n数量基础，公式默写表打印。基础公式背熟再进阶，别一上来啃难题。","mxvkkwx1rgwtw": "【配套资料】\n[资33] 2027年政治理论背诵手册\n[资34] 2027年政治理论排坑速练手册\n【要打印】\n[印01] 四海政治背诵清单\n【注意】\n磨耳朵用，不占大块时间。通勤/饭后听，背诵手册跟着过一遍即可。"};}
+function prepNum(n){return pad(num(n)||1).slice(-2)}
+function prepTextHTML(txt,cid){
+ var lines=String(txt||'').split(/\r?\n/),h='',sec=0;
+ var COLORS=['teal','blue','amber','purple','rose','teal'];
+ lines.forEach(function(ln){
+  var s=String(ln).trim();if(!s)return;
+  var m=s.match(/^【(.+)】$/);
+  if(m){h+='<div class="tiny" style="font-weight:600;color:var('+(COLORS[sec%COLORS.length])+');margin:'+(sec?'10':'2')+'px 0 3px">'+esc(m[1])+'</div>';sec++;return}
+  /* 行内 [资NN] / [印NN] 转按钮 */
+  var out='',re=/\[(资|印)(\d{1,2})\]/g,last=0,mm;
+  while((mm=re.exec(s))!==null){
+   out+=esc(s.slice(last,mm.index));
+   var kind=mm[1],n=num(mm[2]);
+   out+='<button class="toggle" style="padding:1px 5px;margin:0 1px" data-act="prep-jump" data-kind="'+kind+'" data-n="'+n+'" data-cid="'+esc(cid)+'">['+kind+prepNum(n)+']</button>';
+   last=mm.index+mm[0].length;
+  }
+  out+=esc(s.slice(last));
+  h+='<div class="tiny muted" style="line-height:1.7">'+out+'</div>';
+ });
+ return h||'<div class="tiny muted">（还没填准备内容，点「✎ 编辑」自己写）</div>';
+}
+function coursePrepHTML(c){
+ var seedTxt=coursePrepSeed()[c.id]||'';
+ var txt=(c.prepText!=null&&String(c.prepText).trim())?c.prepText:seedTxt;
+ var customized=String(c.prepText||'').trim()!=='';
+ var h='<div class="card" style="margin:10px 0;padding:12px;background:var(--tealbg,rgba(29,158,117,.06))"><div class="head" style="margin-bottom:6px"><h2 style="font-size:14px;color:var(--teal)">📦 开课前准备</h2><button class="btn sm" data-act="prep-edit" data-id="'+esc(c.id)+'">✎ 编辑</button></div>';
+ h+=prepTextHTML(txt,c.id);
+ if(!txt)h+='<div class="tiny muted" style="margin-top:6px">点「✎ 编辑」写：这门课要准备哪些资料、要打印什么、注意什么。</div>';
+ h+='</div>';
+ return h;
+}
+function prepEditSheet(cid){
+ var c=ST.courses.find(function(x){return x.id===cid});if(!c)return;
+ var seedTxt=coursePrepSeed()[cid]||'';
+ var cur=(c.prepText!=null&&String(c.prepText).trim())?c.prepText:seedTxt;
+ showSheet('<h2>📦 开课前准备 · '+esc(c.name)+'</h2><div class="note blue" style="margin:8px 0">写这门课开始前要准备的东西。【小节】单独成行；资料写成 [资01]，打印写成 [印01]，保存后会变成可点击按钮（点资料跳详情、点打印看文件名和网盘位置）。</div><textarea id="prep-text" rows="16" style="width:100%;box-sizing:border-box;line-height:1.7;resize:vertical" placeholder="【配套资料】\n[资01] 资料分析理论讲义\n【要打印】\n[印04] 默写表 10份\n【注意】\n先做例题再听课">'+esc(cur)+'</textarea><div class="row" style="margin-top:8px"><button class="btn primary grow" data-act="prep-save" data-id="'+esc(cid)+'">保存</button><button class="btn" data-act="prep-reset" data-id="'+esc(cid)+'">恢复模板</button></div>');
+}
+function prepJumpSheet(kind,n,cid){
+ var c=ST.courses.find(function(x){return x.id===cid});
+ if(kind==='资'){
+  var m=(ST.materials||[])[num(n)-1];
+  if(m){manageMaterial(m.id);return}
+  toast('资料库里没有第 '+prepNum(n)+' 份');return;
+ }
+ var p=PRINT_ITEMS[num(n)-1];
+ if(!p){toast('打印清单里没有第 '+prepNum(n)+' 项');return}
+ showSheet('<h2>🖨 打印 · '+prepNum(n)+' '+esc(p.code)+'</h2><div class="note" style="margin:10px 0"><b>文件：</b>'+esc(p.file)+'<br><b>网盘位置：</b>'+esc(p.dir)+'<br><b>份数：</b>'+esc(p.copies)+' · <b>优先级：</b>'+esc(p.pri)+'</div><div class="tiny muted" style="line-height:1.7">'+esc(p.why)+'</div>'+(c?'<button class="btn wide" data-act="prep-back" data-id="'+esc(cid)+'" style="margin-top:12px">← 返回课程详情</button>':''));
+}
 function manageCourse(id){
  var c=ST.courses.find(function(x){return x.id===id});if(!c)return;
  var tot=Math.min(c.totalLessons||0,80);
@@ -8501,6 +8570,7 @@ function manageCourse(id){
  var LK=window.KG_COURSE_LINKS, cPick=LK?LK.pick('',c.name):null, cCode=cPick?cPick.code:'';
  UI.tagPick=UI.tagPick||{};UI.tagPick['editCourse_'+id]=itemTags(c);
  var h='<h2>'+esc(c.name)+'</h2><div class="field"><label>课程名称</label><input id="co-name-edit" value="'+esc(c.name)+'" placeholder="改名字后点保存"></div><button class="btn sm wide" data-act="save-course-name" data-id="'+id+'">保存名称</button><div class="field"><label>模块（选完即刻生效）</label><select id="co-module-edit" onchange="quickModule(\'course\',\''+id+'\',this.value)">'+moduleOptions(c.module||guessModule(c.name))+'</select></div>'+tagPickerHTML('editCourse_'+id,itemTags(c))+'<div class="grid2"><div class="field"><label>总讲数</label><input id="co-total-edit" type="number" value="'+(c.totalLessons||0)+'"></div><div class="field"><label>主线下次从第几讲</label><input id="co-next-edit" type="number" value="'+(c.mainNext||1)+'"></div></div><div class="grid2"><div class="field"><label>老师</label><input id="co-teacher-edit" value="'+esc(c.teacher||'')+'" placeholder="如：超格-老于"></div><div class="field"><label>单讲时长（分钟）</label><input id="co-min-edit" type="number" value="'+(c.minPerLesson||45)+'"></div></div><button class="btn wide" data-act="save-course-main" data-id="'+id+'">保存课程信息</button>';
+ h+=coursePrepHTML(c); /* v223：开课前准备——配套资料/要打印/注意 */
  var cp=tot?Math.round((c.covered||[]).length/tot*100):0;
  /* 未打卡的排前面、已打卡的排后面，各自按讲次号升序，方便一次看完待学讲次 */
  var ls=lessonList(c).slice().sort(function(a,b){
@@ -9313,6 +9383,12 @@ else if(a==='schemes-sheet'){schemesSheet()}
  else if(a==='confirm-actual'){var ak=UI.pendingKey,av=num(document.getElementById('pa-act').value),pd4=planData();if(ak){pd4.actual=pd4.actual||{};pd4.actual[ak]=av&&av>0?Math.round(av):0;save()}UI.pendingKey=null;hideSheet();renderWork();toast('耗时已记入真实投入')}
  else if(a==='log-time-clear'){var ck=UI.pendingKey,cpd=planData();if(ck&&cpd.actual)delete cpd.actual[ck];save();UI.pendingKey=null;hideSheet();renderWork();toast('已清除耗时')}
  else if(a==='toggle-task'){toggleDone(viewDay(),v);renderWork()}
+ /* v223：课程开课前准备 */
+ else if(a==='prep-edit'){prepEditSheet(id)}
+ else if(a==='prep-save'){var pc=ST.courses.find(function(x){return x.id===id});if(pc){var ta=document.getElementById('prep-text');pc.prepText=ta?ta.value:'';save();manageCourse(id);toast('开课前准备已保存')}}
+ else if(a==='prep-reset'){confirmBox('恢复成系统模板？你自己写的内容会被覆盖',function(){var pc=ST.courses.find(function(x){return x.id===id});if(pc){pc.prepText=coursePrepSeed()[id]||'';save();manageCourse(id);toast('已恢复模板')}})}
+ else if(a==='prep-jump'){prepJumpSheet(el.getAttribute('data-kind'),el.getAttribute('data-n'),el.getAttribute('data-cid'))}
+ else if(a==='prep-back'){manageCourse(id)}
  else if(a==='habit-sheet'){UI.habitDraft=null;habitSheet()}
  else if(a==='habit-type'){UI.habitDraft=UI.habitDraft||{name:'',type:'daily',values:[]};UI.habitDraft.name=document.getElementById('h-name').value;UI.habitDraft.type=v;habitSheet()}
  else if(a==='habit-val'){UI.habitDraft=UI.habitDraft||{name:'',type:'weekly',values:[]};UI.habitDraft.name=document.getElementById('h-name').value;var n=parseInt(v,10),ix=UI.habitDraft.values.indexOf(n);if(ix>=0)UI.habitDraft.values.splice(ix,1);else UI.habitDraft.values.push(n);habitSheet()}
