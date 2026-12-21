@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v224';
+var APP_VER='v225';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -977,6 +977,8 @@ function normalize(){
  var g=ST.game;
  if(g.lv==null)g.lv=1;if(g.xp==null)g.xp=0;if(g.xpMax==null)g.xpMax=100;
  if(g.silver==null)g.silver=1000;if(g.hp==null)g.hp=100;
+ /* v225：恢复期爬坡——前3周任务按 ramp 层级逐周放开，避免冷启动满负荷。rampMode 可关（关掉看全部任务）。 */
+ if(ST.rampMode==null)ST.rampMode=true;
  if(g.bestStreak==null)g.bestStreak=0;if(g.totalFocus==null)g.totalFocus=0;if(g.totalQ==null)g.totalQ=0;if(g.totalFine==null)g.totalFine=0;
  if(!g.attrs||typeof g.attrs!=='object'||Array.isArray(g.attrs))g.attrs={言语:30,判断:30,资料:30,常识:30,申论:30,恒心:50};
  ['言语','判断','资料','常识','申论','恒心'].forEach(function(a){if(g.attrs[a]==null)g.attrs[a]=30});
@@ -3329,9 +3331,47 @@ function planBuildWhole(cfg){
  ST.studyPlan={id:id,start:start,target:target,exam:cfg.exam,mode:'whole',subMinutes:sub,subjectTotals:{xingce:450,common:200,shenlun:250},base:cfg.base||'normal',dailyBand:cfg.dailyBand||'standard',dailyMin:total,focus:cfg.focus||[],reviewWeekday:cfg.reviewWeekday||0,weak:weak,ratio:stages.map(function(s){return s.days}),stages:stageRange,milestones:ms,createdAt:Date.now(),adjustChecked:''};
  save();return ST.studyPlan;
 }
+/* v225 恢复期爬坡：计划起始日起第1/2/3周只显示 ramp<=1/2/3 的任务，第4周起全部显示。
+   只影响「今日安排/今日任务」的展示，打卡/进度统计仍按全部任务算，关掉 ST.rampMode 即看全部。 */
+function rampWeek(d){
+ var pl=ST.studyPlan;if(!pl||!pl.start)return 99;
+ var day=d||today(),diff=dayDiff(pl.start,day);
+ if(diff<0)return 1;              // 计划开始前按第1周
+ return Math.floor(diff/7)+1;
+}
+function rampVisible(x,d){
+ if(!ST.rampMode)return true;
+ var r=x&&x.ramp;
+ if(r==null||r===0)return true;   // 无标记/模考日：照常显示
+ var w=rampWeek(d);
+ if(w>=4)return true;             // 第4周起全放开
+ return r<=w;
+}
+function rampBannerHTML(d){
+ var pl=ST.studyPlan;if(!pl||!ST.rampMode)return '';
+ var w=rampWeek(d);if(w<1||w>3)return '';
+ var all=ST.tasks.filter(function(x){return x.date===d&&!x.noSchedule&&!(x.ref&&x.ref.type==='review')});
+ var shown=all.filter(function(x){return rampVisible(x,d)}),hid=all.length-shown.length;
+ var mins=[290,380,500][w-1];
+ return '<div class="card" style="margin-bottom:10px;padding:10px 12px;">'
+  +'<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">'
+  +'<div style="font-size:13px;line-height:1.6"><b>恢复期 · 第 '+w+' 周</b>　今天只排 <b>'+mins+' 分钟</b>核心任务'+(hid?('，另有 '+hid+' 项留到后面几周'):'')+'。目标 210 分不变，先把每天坐下来这件事稳住。</div>'
+  +'<button class="toggle" data-act="ramp-toggle">看全部任务</button></div>'
+  +'<div class="tiny muted" style="margin-top:6px">第2周 380 分 · 第3周 500 分 · 第4周起恢复全部 650 分。状态好想多做，点「看全部任务」。</div></div>';
+}
+/* v225：计划任务匹配——生成计划用 planId===pl.id，AI 导入计划每次导入换新 planId，
+   故改为「落在 studyPlan 起止范围内、且是 AI 计划/有 planId 的任务」都算，修好导入计划从不减量的问题。 */
+function planTasksOf(pl){
+ if(!pl)return [];
+ var s=pl.start||'',e=pl.target||'';
+ return ST.tasks.filter(function(x){
+  if(!x.date||x.date<s||x.date>e)return false;
+  return x.planId||x.source==='AI计划';
+ });
+}
 function planAutoAdjust(){
  var pl=ST.studyPlan;if(!pl)return;
- var t=today(),list=ST.tasks.filter(function(x){return x.planId===pl.id&&x.date<t});
+ var t=today(),list=planTasksOf(pl).filter(function(x){return x.date<t});
  if(!list.length)return;
  var dates=list.map(function(x){return x.date}).sort(),last=dates[dates.length-1];
  if(pl.adjustChecked===last)return;
@@ -3339,7 +3379,7 @@ function planAutoAdjust(){
  var day=list.filter(function(x){return x.date===last}),doneN=day.filter(function(x){return isDone(last,'t'+x.id)}).length,rate=doneN/day.length;
  if(rate<.7){
   var until=addDays(t,2);
-  ST.tasks.forEach(function(x){if(x.planId===pl.id&&x.date>=t&&x.date<=until)x.est=Math.max(5,Math.round(x.est*.85))});
+  planTasksOf(pl).forEach(function(x){if(x.date>=t&&x.date<=until)x.est=Math.max(5,Math.round(x.est*.85))});
   pl.lastAdjust={date:t,rate:rate,until:until};
  }
  save();
@@ -3546,7 +3586,7 @@ function collectTasks(d){
     今日安排只保留 rp- 时段块标注「这个时段背 N 项」+「去背诵」入口，避免隐形任务占时间把别的挤到「排不下」。
     到期推送量仍由 flashQueue()/noteQueue() 决定，今日任务板块照常显示概览与完成数。 */
  ST.habits.filter(function(h){return habitDueOn(h,t)}).forEach(function(x){push('h'+x.id,x.text,10,'固定习惯')});
- ST.tasks.filter(function(x){return x.date===t&&!x.noSchedule&&!(x.ref&&x.ref.type==='review')}).forEach(function(x){
+ ST.tasks.filter(function(x){return x.date===t&&!x.noSchedule&&!(x.ref&&x.ref.type==='review')&&rampVisible(x,t)}).forEach(function(x){
   push('t'+x.id,cleanTaskText(taskText(x)),x.est||15,x.source||'临时清单');
   var added=tasks[tasks.length-1];
   if(added&&added.key==='t'+x.id){
@@ -4285,7 +4325,7 @@ function renderWorkInner(){
  planAutoAdjust();
  if(!ro)applyRecitePlans();   /* 回看别把「今天」的背诵时段写进历史日期 */
  var habits=ST.habits.filter(function(h){return habitDueOn(h,t)});
- var fq=flashQueue(),due=fq.list,nq=noteQueue(),notes=nq.list,manual=ST.tasks.filter(function(x){return x.date===t&&!(x.ref&&x.ref.type==='review')});
+ var fq=flashQueue(),due=fq.list,nq=noteQueue(),notes=nq.list,manual=ST.tasks.filter(function(x){return x.date===t&&!(x.ref&&x.ref.type==='review')&&rampVisible(x,t)});
  /* 网课回看是「完成即消失」的待办：不受日期限制，每天出现在今日任务，打勾后不再出现 */
  var pendingRvs=[];
  ST.courses.forEach(function(c){(c.reviews||[]).forEach(function(rv){if(!rv.done)pendingRvs.push({c:c,rv:rv})})});
@@ -4304,6 +4344,7 @@ function renderWorkInner(){
  var parts={};
  var h='<div class="head"><div><h1>工作台</h1><div class="small muted">'+(d.getMonth()+1)+'月'+d.getDate()+'日 周'+wk+(ro?' · 日期回看':'')+'</div></div><span class="pill teal">连续 '+streak()+' 天</span></div>';
  if(pendingN&&!ro)h+='<div class="note" style="margin-bottom:10px">今天还有 <b>'+pendingN+'</b> 项背诵没完成 · <button class="toggle" data-act="go-recite">去背错题和知识点</button></div>';
+ if(!ro)h+=rampBannerHTML(t);
  if(!ro)h+=backupReminderHTML();
  parts.arrange='<div class="card"><div class="head" style="margin-bottom:8px;"><h2>'+(ro?'那天安排':'今日安排')+'</h2><div>'+(ro?'<span class="pill amber">只可打卡</span>':'<button class="toggle" data-act="print-plan-sheet">打印</button> · <button class="toggle" data-act="scan-check-sheet">认勾</button> · <button class="toggle" data-act="ai-import-sheet">导入 AI</button> · <button class="toggle" data-act="schedule-sheet">固定时间</button> · <button class="toggle" data-act="reroll-plan">重排</button>')+'</div></div>';
  parts.arrange+=viewDateNavHTML();
@@ -9733,6 +9774,7 @@ else if(a==='schemes-sheet'){schemesSheet()}
  else if(a==='pdf-page'){var w2=el.getAttribute('data-which');renderPdfSide(w2,UI.pdfImp[w2+'Page']+parseInt(el.getAttribute('data-d'),10))}
  else if(a==='pdf-generate'){pdfGenerate()}
   else if(a==='go-recite'){var rmid=id||(el.getAttribute('data-key')||'').replace(/^b/,'');if(rmid)UI.reciteMs=rmid;UI.reciteIdx=0;UI.reciteShow=false;go('recite')}
+ else if(a==='ramp-toggle'){ST.rampMode=!ST.rampMode;save();renderWork();toast(ST.rampMode?'已回到恢复期精简视图':'已显示全部任务（再点可切回恢复期）')}
  /* 从今日安排「背诵 · 错题/知识点 N 项」按类型直达背诵板块对应里程碑 */
  else if(a==='go-recite-kind'){
   var rk=el.getAttribute('data-kind')||'mistake';
