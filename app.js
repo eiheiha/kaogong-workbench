@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v227';
+var APP_VER='v228';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -3462,10 +3462,11 @@ function planAutoAdjust(){
  if(pl.adjustChecked===last)return;
  pl.adjustChecked=last;
  var day=list.filter(function(x){return x.date===last}),doneN=day.filter(function(x){return isDone(last,'t'+x.id)}).length,rate=doneN/day.length;
+ /* v228：废掉「自动把任务预估时长 ×0.85」——实际耗时不会因昨天没做完而缩短，
+    只会把 20/50/10/120 分压成 17/43/9/102 这类碎数字，且让到点提醒对不上真实耗时。
+    减量统一由恢复期 ramp 分层（减任务条数）完成，这里只记录完成率供参考。 */
  if(rate<.7){
-  var until=addDays(t,2);
-  planTasksOf(pl).forEach(function(x){if(x.date>=t&&x.date<=until)x.est=Math.max(5,Math.round(x.est*.85))});
-  pl.lastAdjust={date:t,rate:rate,until:until};
+  pl.lastAdjust={date:t,rate:rate,until:'',noShrink:true};
  }
  save();
 }
@@ -6465,7 +6466,10 @@ function printPageHTML(d){
   var t=it.d,lb=String(t.label||t.text||''),lines=printTextLines(lb,it.mini?14:21);
   var fullH,oneH;
   if(it.mini){oneH=MIN_TK;fullH=Math.max(MIN_TK,2.2+Math.min(lines,2)*2.9)}
-  else{fullH=Math.max(it.h,3.4+Math.min(lines,2)*3.2);oneH=Math.max(it.h,MIN_TK)}
+  /* v228：普通卡实际需要 tc-top(约13px)+两行 tc-nm(约30px)+padding ≈ 50px ≈ 13.2mm，
+     旧公式 3.4+lines*3.2 对 43min(10.9mm) 的卡片估低了，第二行被 overflow:hidden 裁掉造成叠字。
+     提到 4.9+lines*4.3（两行 13.5mm），单行退化至少 8.8mm，保证文字完整不裁切。 */
+  else{fullH=Math.max(it.h,4.9+Math.min(lines,2)*4.3);oneH=Math.max(it.h,8.8)}
   var baseH=it.h,own=baseH>=fullH-0.4,below=room>=fullH+0.3,up=0,above=false;
   if(!own&&!below&&it.mini){up=fullH-baseH;above=(it.anchor-prevBottom)>=up+0.3}
   if(own||below||above){it.h=Math.min(fullH,MAXB-it.anchor);if(above)it.up=up;it.full=true}
