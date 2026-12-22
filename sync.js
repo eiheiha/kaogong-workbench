@@ -8,7 +8,7 @@
 'use strict';
 var API='https://api.github.com';
 var CFG=null, DEVICE='phone';
-var STATE={available:false,enabled:false,dirty:false,queue:[],busy:false,lastPush:0,lastPull:0,lastResult:null,timer:null,listeners:[],pushTimer:null};
+var STATE={available:false,enabled:false,dirty:false,bootSynced:false,queue:[],busy:false,lastPush:0,lastPull:0,lastResult:null,timer:null,listeners:[],pushTimer:null};
 
 function readCfg(){
  var c=window.KG_SYNC_CFG||null;
@@ -106,7 +106,7 @@ function doPull(force){
   var rts=+(remote._ts||0),lts=+(localStorage.getItem('kg-sync-remote-ts')||0);
   localStorage.setItem('kg-sync-remote-ts',String(rts));
   if(!force&&rts<=lts){
-   if(!force&&STATE.dirty)return doPush('dirty-before-idle'); /* 云端没新但本地有改动，补传 */
+   /* v230：不再在云端无更新时立刻补传，避免启动假 dirty 抢先覆盖云端 */
    STATE.lastResult={ok:true,at:Date.now(),dir:'pull',changed:false};emit({type:'pull-same'});return {changed:false}
   }
   /* v229：此处只在云端时间戳更新(rts>lts)时到达。旧逻辑先 push 本地，
@@ -135,6 +135,8 @@ function schedulePush(){
  if(!STATE.enabled)return;
  STATE.dirty=true;emit({type:'dirty'});
  clearTimeout(STATE.pushTimer);
+ /* v230：启动首次 pull 完成前禁止自动 push，防止 normalize 假 dirty 用旧本地覆盖云端 */
+ if(!STATE.bootSynced)return;
  STATE.pushTimer=setTimeout(function(){push('auto-save').catch(function(){})},1500);
 }
 function autoOn(){
@@ -144,6 +146,12 @@ function autoOn(){
  STATE.timer=setInterval(function(){pull(false).catch(function(){})},30000);
  if(!STATE._visBound){STATE._visBound=true;document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible')pull(false).catch(function(){})})}
  emit({type:'enabled'});
+ /* v230：启动先拉一次云端，确认谁更新后再允许自动上传 */
+ STATE.bootSynced=false;
+ enqueue(function(){return doPull(false)}).then(function(r){
+  STATE.bootSynced=true;
+  if(!r.changed&&STATE.dirty)return push('boot-dirty');
+ }).catch(function(){STATE.bootSynced=true});
  return true;
 }
 function autoOff(){STATE.enabled=false;clearInterval(STATE.timer);clearTimeout(STATE.pushTimer);emit({type:'disabled'})}
