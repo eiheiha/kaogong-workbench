@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v230';
+var APP_VER='v231';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -6466,7 +6466,8 @@ function printPageHTML(d){
   }
   var t=it.d,lb=String(t.label||t.text||''),lines=printTextLines(lb,it.mini?14:21);
   var fullH,oneH;
-  if(it.mini){oneH=MIN_TK;fullH=Math.max(MIN_TK,2.2+Math.min(lines,2)*2.9)}
+  /* v231：单行 mini 卡文字行框约 14px，MIN_TK=2.9mm 会裁掉 3px 字脚，提到 4.1mm 留足上下余量 */
+  if(it.mini){oneH=4.1;fullH=Math.max(4.1,2.2+Math.min(lines,2)*2.9)}
   /* v228：普通卡实际需要 tc-top(约13px)+两行 tc-nm(约30px)+padding ≈ 50px ≈ 13.2mm，
      旧公式 3.4+lines*3.2 对 43min(10.9mm) 的卡片估低了，第二行被 overflow:hidden 裁掉造成叠字。
      提到 4.9+lines*4.3（两行 13.5mm），单行退化至少 8.8mm，保证文字完整不裁切。 */
