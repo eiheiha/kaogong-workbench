@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v228';
+var APP_VER='v229';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -6351,9 +6351,10 @@ function printLabel(task){
 function printTasksOf(d){
  var plan=buildPlan(d);
  return (plan.assigned||[]).map(function(a,i){
-  var t=a.task,lab=printLabel(t);
+  var t=a.task,lab=printLabel(t),rc=t&&t.custom;
+  var showReal=rc&&rc.type==='recite'&&rc.start!=null&&rc.end!=null;
   var est=num(t.dispEst)!=null?num(t.dispEst):(num(t.est)||Math.max(1,Math.round((a.end-a.start))));
-  return {code:'A'+pad(i+1),key:String((t&&t.key)||''),start:fmtMin(a.start),end:fmtMin(a.end),est:est,
+  return {code:'A'+pad(i+1),key:String((t&&t.key)||''),start:fmtMin(showReal?rc.start:a.start),end:fmtMin(showReal?rc.end:a.end),est:est,
    label:lab,short:lab.length>16?lab.slice(0,16)+'…':lab,text:lab,cls:printClsOf(t),phase:printPhaseOf(t)};
  });
 }
@@ -6470,24 +6471,27 @@ function printPageHTML(d){
      旧公式 3.4+lines*3.2 对 43min(10.9mm) 的卡片估低了，第二行被 overflow:hidden 裁掉造成叠字。
      提到 4.9+lines*4.3（两行 13.5mm），单行退化至少 8.8mm，保证文字完整不裁切。 */
   else{fullH=Math.max(it.h,4.9+Math.min(lines,2)*4.3);oneH=Math.max(it.h,8.8)}
+  /* v229：普通卡(非mini)一律给足两行所需高度，绝不因「到下一张空隙不够」而压矮——
+     压矮会让 .tc-nm 被 overflow:hidden 裁掉（A02 10.9mm/需13.2mm、A05 3.35mm/需13.2mm），
+     紧挨下一张时视觉上像字叠在一起。后续卡片由下面的 cursor 顺延自动避让；
+     mini 卡仍允许在挤不下时退化成单行精简标签（单行高度 MIN_TK 足够）。 */
   var baseH=it.h,own=baseH>=fullH-0.4,below=room>=fullH+0.3,up=0,above=false;
-  if(!own&&!below&&it.mini){up=fullH-baseH;above=(it.anchor-prevBottom)>=up+0.3}
-  if(own||below||above){it.h=Math.min(fullH,MAXB-it.anchor);if(above)it.up=up;it.full=true}
-  else{it.h=Math.min(oneH,Math.max(MIN_TK,room-0.2),MAXB-it.anchor);it.full=false}
+  if(!it.mini){
+   it.h=Math.min(fullH,MAXB-it.anchor);it.full=true;
+  }else{
+   if(!own&&!below){up=fullH-baseH;above=(it.anchor-prevBottom)>=up+0.3}
+   if(own||below||above){it.h=Math.min(fullH,MAXB-it.anchor);if(above)it.up=up;it.full=true}
+   else{it.h=Math.min(oneH,MAXB-it.anchor);it.full=false}
+  }
   if(it.h<MIN_TK-0.5)it.h=Math.min(MIN_TK,MAXB-it.anchor);
   prevBottom=it.anchor-(it.up||0)+it.h;
  });
- /* 顶部锚定 + 局部小幅避让：只在真正重叠时下移，遇到空隙自动归位，不跨空隙累积 */
+ /* 顶部锚定 + 只向下顺延：绝不把卡片压矮，遇到空隙自动归位，不跨空隙累积 */
  var cursor=-99;
  items.forEach(function(it){
   it.top=Math.max(it.anchor-(it.up||0),cursor+0.25);
-  /* v183：贴底时不能再按 anchor 回弹（会压到前一张）；先压到 258mm 内，
-     实在放不下就压缩最后一张的高度，始终保证 0 重叠。 */
-  if(it.top+it.h>MAXB){
-   var upTop=Math.max(cursor+0.25,MAXB-it.h);
-   if(upTop+it.h<=MAXB)it.top=upTop;                 /* 优先整体上移，保住两行高度 */
-   else{it.top=cursor+0.25;it.h=Math.max(MIN_TK,MAXB-it.top)}  /* 真没空间才压到一行高度，徽章仍放得下 */
-  }
+  /* v229：贴底时优先整体上移保住卡片高度（后面还有整簇上移吃空隙），不再压矮文字 */
+  if(it.top+it.h>MAXB)it.top=Math.max(cursor+0.25,MAXB-it.h);
   cursor=it.top+it.h;
  });
  /* v183：末尾一簇仍越过 23 刻度时，把整簇一起上移，吃掉的只是簇上方真实空隙，

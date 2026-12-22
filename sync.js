@@ -109,10 +109,9 @@ function doPull(force){
    if(!force&&STATE.dirty)return doPush('dirty-before-idle'); /* 云端没新但本地有改动，补传 */
    STATE.lastResult={ok:true,at:Date.now(),dir:'pull',changed:false};emit({type:'pull-same'});return {changed:false}
   }
-  /* 本地有未上传改动且不是强制：先传本地，避免覆盖 */
-  if(STATE.dirty&&!force){
-   return doPush('dirty-before-pull').then(function(){return {changed:false}});
-  }
+  /* v229：此处只在云端时间戳更新(rts>lts)时到达。旧逻辑先 push 本地，
+     导致启动 normalize 产生的「假 dirty」把旧数据反推上云端（12-22 曾把已恢复的 42 条 est 覆盖回去）。
+     改为以云端为准覆盖本地，旧数据留在 kg-sync-backup 可回退；云端无更新时上面的分支已处理本地补传。 */
   /* 完整性校验：云端缺关键字段就拒绝覆盖，防止坏数据毁掉本机 */
   var rd=remote.data;
   if(!rd||!Array.isArray(rd.tasks)||!Array.isArray(rd.papers)||!rd.settings){
