@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v243';
+var APP_VER='v244';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -6649,7 +6649,7 @@ function printFontMissing(doc,liteFontObj){
  }
  return false;
 }
-function renderPrintPDFVector(f,pg){
+function renderPrintPDFVector(f,pg,spread){
  pg=pg||function(){};
  pg(5,'正在准备组件','加载矢量 PDF 组件');
  return loadVendor('pdf-lib.min.js',function(){return !!(window.PDFLib&&window.PDFLib.PDFDocument)})
@@ -6680,25 +6680,28 @@ function renderPrintPDFVector(f,pg){
        var fullBytes=await loadPrintFontBytes(false);
        font=await doc.embedFont(fullBytes);
       }
-      var total=papers.length;
-      pg(40,'页面已就绪','共 '+total+' 页 · 文字版');
-      for(var i=0;i<papers.length;i++){
-       pg(40+48*i/total,'正在绘制第 '+(i+1)+'/'+total+' 页','矢量文字与勾框');
-       await drawPrintPaperVector(doc,font,ascii,asciiBold,kaiFont,papers[i],fr.contentWindow);
-       pg(40+48*(i+1)/total,'已绘制第 '+(i+1)+'/'+total+' 页','矢量文字与勾框');
+      var total=papers.length,outPages=spread?Math.ceil(total/2):total;
+      pg(40,'页面已就绪','共 '+outPages+' 页 · 矢量文字版');
+      var spreadPage=null;
+      for(var i=0;i<total;i++){
+       pg(40+48*i/total,'正在绘制第 '+(Math.floor(i/(spread?2:1))+1)+'/'+outPages+' 页','矢量文字与勾框');
+       if(spread&&i%2===0)spreadPage=doc.addPage([841.89,595.28]);
+       await drawPrintPaperVector(doc,font,ascii,asciiBold,kaiFont,papers[i],fr.contentWindow,
+        spread?{page:spreadPage,ox:(i%2)*420.945,oy:0,pw:420.945,ph:595.28}:null);
+       pg(40+48*(i+1)/total,'已绘制第 '+(Math.floor(i/(spread?2:1))+1)+'/'+outPages+' 页','矢量文字与勾框');
       }
-      pg(94,'正在写入 PDF 文件','共 '+total+' 页');
+      pg(94,'正在写入 PDF 文件','共 '+outPages+' 页');
       var bytes=await doc.save();clearTimeout(tm);fr.remove();
-      pg(98,'文件已生成','共 '+total+' 页');
-      res({blob:new Blob([bytes],{type:'application/pdf'}),pages:papers.length});
+      pg(98,'文件已生成','共 '+outPages+' 页');
+      res({blob:new Blob([bytes],{type:'application/pdf'}),pages:outPages,spread:!!spread});
      })().catch(function(e){clearTimeout(tm);try{fr.remove()}catch(x){};rej(e)});
     },120)};
     document.body.appendChild(fr);
    });
   });
 }
-async function drawPrintPaperVector(doc,font,ascii,asciiBold,kaiFont,paper,win){
- var PDFLib=window.PDFLib,PW=595.28,PH=841.89,page=doc.addPage([PW,PH]);
+async function drawPrintPaperVector(doc,font,ascii,asciiBold,kaiFont,paper,win,opt){
+ var PDFLib=window.PDFLib,PW=opt?opt.pw:595.28,PH=opt?opt.ph:841.89,ox=opt?opt.ox:0,oy=opt?opt.oy:0,page=opt?opt.page:doc.addPage([PW,PH]);
  var pr=paper.getBoundingClientRect(),sx=PW/pr.width,sy=PH/pr.height;
  function pc(v){
   v=String(v||'').trim();if(!v||v==='transparent')return null;
@@ -6715,7 +6718,7 @@ async function drawPrintPaperVector(doc,font,ascii,asciiBold,kaiFont,paper,win){
   k=k==null?.80:k;
   return PDFLib.rgb(Math.round(c.r*k)/255,Math.round(c.g*k)/255,Math.round(c.b*k)/255);
  }
- function R(r){return {x:(r.left-pr.left)*sx,y:PH-(r.top-pr.top+r.height)*sy,w:r.width*sx,h:r.height*sy}}
+ function R(r){return {x:ox+(r.left-pr.left)*sx,y:oy+PH-(r.top-pr.top+r.height)*sy,w:r.width*sx,h:r.height*sy}}
  function bw(cs,s){var w=parseFloat(cs['border'+s+'Width']);return (!w||cs['border'+s+'Style']==='none')?0:w}
  /* v240：圆角矩形（SVG路径，pdf-lib 内部翻转 y 轴）；兼顾柔和外观与矢量锐利 */
  function rrPath(w,h,r){
@@ -6781,13 +6784,13 @@ async function drawPrintPaperVector(doc,font,ascii,asciiBold,kaiFont,paper,win){
    if(!line)return;
    var xPx=Math.max(left,clip.left),base=top+fs*.80;
    if(xPx<clip.right&&base>=clip.top&&top<=clip.bottom+1&&(!clamp||lineNo<=clamp)){
-    var s=String(line).replace(/\s+/g,' ').replace(/[–—−]/g,'-'),y=PH-(base-pr.top)*sy,i=0;
+    var s=String(line).replace(/\s+/g,' ').replace(/[–—−]/g,'-'),y=oy+PH-(base-pr.top)*sy,i=0;
     while(i<s.length&&xPx<clip.right){
      var f=runFont(s.charAt(i),bold,useKai),j=i+1;
      while(j<s.length&&runFont(s.charAt(j),bold,useKai)===f)j++;
      var run=trimWith(f,s.slice(i,j),(clip.right-xPx)*sy,size);
      if(!run)break;
-     page.drawText(run,{x:(xPx-pr.left)*sx,y:y,size:size,font:f,color:c});
+     page.drawText(run,{x:ox+(xPx-pr.left)*sx,y:y,size:size,font:f,color:c});
      xPx+=f.widthOfTextAtSize(run,size)/sx;i=j;
     }
    }
@@ -6807,7 +6810,7 @@ async function drawPrintPaperVector(doc,font,ascii,asciiBold,kaiFont,paper,win){
   function P(x,y){return{x:sr.left+(x-vb[0])*sr.width/vW,y:sr.top+(y-vb[1])*sr.height/vH}}
   Array.prototype.forEach.call(svg.querySelectorAll('circle'),function(c){
    var q=c.getBoundingClientRect(),fc=col(c.getAttribute('fill')||win.getComputedStyle(c).fill);
-   if(fc&&q.width)page.drawCircle({x:(q.left+q.width/2-pr.left)*sx,y:PH-(q.top+q.height/2-pr.top)*sy,size:Math.max(q.width,q.height)/2*sx,color:fc});
+   if(fc&&q.width)page.drawCircle({x:ox+(q.left+q.width/2-pr.left)*sx,y:oy+PH-(q.top+q.height/2-pr.top)*sy,size:Math.max(q.width,q.height)/2*sx,color:fc});
   });
   /* v184：表情的眉毛/嘴巴在 SVG 里是 path（二次贝塞尔/直线），旧版只画 circle 会丢表情，
      只剩圆圈和眼睛点。这里把 path 按 viewBox→屏幕比例采样成短线段画出来，恢复完整笑脸。 */
@@ -6819,7 +6822,7 @@ async function drawPrintPaperVector(doc,font,ascii,asciiBold,kaiFont,paper,win){
    function nx(){return parseFloat(toks[i++])}
    function seg(x0,y0,x1,y1){
     var a=P(x0,y0),b=P(x1,y1);
-    page.drawLine({start:{x:(a.x-pr.left)*sx,y:PH-(a.y-pr.top)*sy},end:{x:(b.x-pr.left)*sx,y:PH-(b.y-pr.top)*sy},thickness:th,color:stroke});
+    page.drawLine({start:{x:ox+(a.x-pr.left)*sx,y:oy+PH-(a.y-pr.top)*sy},end:{x:ox+(b.x-pr.left)*sx,y:oy+PH-(b.y-pr.top)*sy},thickness:th,color:stroke});
    }
    function quad(x0,y0,c1x,c1y,x1,y1){var px=x0,py=y0;
     for(var k=1;k<=10;k++){var t=k/10,m=1-t,a=m*m,b=2*m*t,c=t*t,xx=a*x0+b*c1x+c*x1,yy=a*y0+b*c1y+c*y1;seg(px,py,xx,yy);px=xx;py=yy}}
@@ -6858,9 +6861,9 @@ async function drawPrintPaperVector(doc,font,ascii,asciiBold,kaiFont,paper,win){
   });
  }
  /* 淡格线：矢量画，不出噪点 */
- var grid=col('#EDF1EA'),step=7/25.4*72;
- for(var gx=0;gx<=PW+.1;gx+=step)page.drawLine({start:{x:gx,y:0},end:{x:gx,y:PH},thickness:.35,color:grid});
- for(var gy=0;gy<=PH+.1;gy+=step)page.drawLine({start:{x:0,y:gy},end:{x:PW,y:gy},thickness:.35,color:grid});
+ var grid=col('#EDF1EA'),k=PW/595.28,step=7/25.4*72*k;
+ for(var gx=0;gx<=PW+.1;gx+=step)page.drawLine({start:{x:ox+gx,y:oy},end:{x:ox+gx,y:oy+PH},thickness:.35*k,color:grid});
+ for(var gy=0;gy<=PH+.1;gy+=step)page.drawLine({start:{x:ox,y:oy+gy},end:{x:ox+PW,y:oy+gy},thickness:.35*k,color:grid});
  Array.prototype.forEach.call(paper.childNodes,function(n){if(n.nodeType===1)walk(n)});
 }
 /* v220：把生成的文件落到用户能拿到的地方（PDF/JSON/Excel 通用）。
@@ -6898,22 +6901,7 @@ function deliverPDF(blob,name){return deliverBlob(blob,name)}
    每半幅 420.945×595.28pt 满幅无白边；纯矢量（0 位图），绕开 WPS/Edge 每张 2 页的 6% 缩放白边。 */
 async function renderPrintPDF2Up(f,pg){
  pg=pg||function(){};
- var r=await renderPrintPDFVector(f,pg);
- var PDFLib=window.PDFLib;
- var src=await PDFLib.PDFDocument.load(await r.blob.arrayBuffer());
- var out=await PDFLib.PDFDocument.create();
- var LW=841.89,LH=595.28,rows=Math.ceil(src.getPageCount()/2);
- for(var i=0;i<rows;i++){
-  var half=out.addPage([LW,LH]);
-  for(var j=0;j<2;j++){
-   var k=i*2+j;if(k>=src.getPageCount())break;
-   var emb=await out.embedPage(src.getPage(k));
-   half.drawPage(emb,{x:j*(LW/2),y:0,width:LW/2,height:LH});
-  }
-  pg(92+7*(i+1)/rows,'正在拼版','第 '+(i+1)+'/'+rows+' 张 A4 横向');
- }
- var bytes=await out.save();
- return {blob:new Blob([bytes],{type:'application/pdf'}),pages:rows};
+ return renderPrintPDFVector(f,pg,true);
 }
 function exportPrintPDF2Up(){
  readPrintForm();var f=UI.printForm||defaultPrintForm();
