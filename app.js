@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v239';
+var APP_VER='v240';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -6673,6 +6673,8 @@ function renderPrintPDFVector(f,pg){
       var papers=fr.contentDocument.querySelectorAll('.paper');
       if(!papers.length)throw new Error('没有可导出的打印页');
       var font=fontLite;                                            /* 默认精简；生僻字时回退全量 */
+      var kaiFont=null;                                             /* v240：系统楷体子集，仅用于手写清单 */
+      try{var kr=await fetch('fonts/simkai.ttf');if(kr&&kr.ok)kaiFont=await doc.embedFont(new Uint8Array(await kr.arrayBuffer()),{subset:true})}catch(e){}
       if(printFontMissing(fr.contentDocument,liteObj)){
        pg(30,'检测到生僻字','改用完整字体，稍候…');
        var fullBytes=await loadPrintFontBytes(false);
@@ -6682,7 +6684,7 @@ function renderPrintPDFVector(f,pg){
       pg(40,'页面已就绪','共 '+total+' 页 · 文字版');
       for(var i=0;i<papers.length;i++){
        pg(40+48*i/total,'正在绘制第 '+(i+1)+'/'+total+' 页','矢量文字与勾框');
-       await drawPrintPaperVector(doc,font,ascii,asciiBold,papers[i],fr.contentWindow);
+       await drawPrintPaperVector(doc,font,ascii,asciiBold,kaiFont,papers[i],fr.contentWindow);
        pg(40+48*(i+1)/total,'已绘制第 '+(i+1)+'/'+total+' 页','矢量文字与勾框');
       }
       pg(94,'正在写入 PDF 文件','共 '+total+' 页');
@@ -6695,7 +6697,7 @@ function renderPrintPDFVector(f,pg){
    });
   });
 }
-async function drawPrintPaperVector(doc,font,ascii,asciiBold,paper,win){
+async function drawPrintPaperVector(doc,font,ascii,asciiBold,kaiFont,paper,win){
  var PDFLib=window.PDFLib,PW=595.28,PH=841.89,page=doc.addPage([PW,PH]);
  var pr=paper.getBoundingClientRect(),sx=PW/pr.width,sy=PH/pr.height;
  function pc(v){
@@ -6710,24 +6712,43 @@ async function drawPrintPaperVector(doc,font,ascii,asciiBold,paper,win){
  /* v176：打印加深——屏幕上的浅灰字/浅边框在纸上发虚，只压文字与边框的亮度，背景和网格不动 */
  function ink(v,k){
   var c=flat(pc(v));if(!c)return null;
-  k=k==null?.72:k;
+  k=k==null?.80:k;
   return PDFLib.rgb(Math.round(c.r*k)/255,Math.round(c.g*k)/255,Math.round(c.b*k)/255);
  }
  function R(r){return {x:(r.left-pr.left)*sx,y:PH-(r.top-pr.top+r.height)*sy,w:r.width*sx,h:r.height*sy}}
  function bw(cs,s){var w=parseFloat(cs['border'+s+'Width']);return (!w||cs['border'+s+'Style']==='none')?0:w}
+ /* v240：圆角矩形（SVG路径，pdf-lib 内部翻转 y 轴）；兼顾柔和外观与矢量锐利 */
+ function rrPath(w,h,r){
+  r=Math.max(0,Math.min(r,w/2,h/2));
+  if(r<.3)return 'M 0 0 L '+w+' 0 L '+w+' '+h+' L 0 '+h+' Z';
+  return 'M '+r+' 0 L '+(w-r)+' 0 Q '+w+' 0 '+w+' '+r+' L '+w+' '+(h-r)+' Q '+w+' '+h+' '+(w-r)+' '+h+' L '+r+' '+h+' Q 0 '+h+' 0 '+(h-r)+' L 0 '+r+' Q 0 0 '+r+' 0 Z';
+ }
  function drawBox(el,cs,r){
   if(el===paper)return;
   var rr={left:Math.max(r.left,pr.left),top:Math.max(r.top,pr.top),right:Math.min(r.right,pr.right),bottom:Math.min(r.bottom,pr.bottom)};
   if(rr.right<=rr.left||rr.bottom<=rr.top)return;
   var q=R({left:rr.left,top:rr.top,width:rr.right-rr.left,height:rr.bottom-rr.top}),bg=col(cs.backgroundColor);
-  if(bg)page.drawRectangle({x:q.x,y:q.y,width:q.w,height:q.h,color:bg});
-  ['Left','Right','Top','Bottom'].forEach(function(s){
-   var w=bw(cs,s);if(!w)return;
-   var c=ink(cs['border'+s+'Color'],.68)||PDFLib.rgb(.55,.55,.55),t=Math.min(w*(s==='Top'||s==='Bottom'?sy:sx),s==='Top'||s==='Bottom'?q.h:q.w);
-   if(s==='Left')page.drawRectangle({x:q.x,y:q.y,width:t,height:q.h,color:c});
-   else if(s==='Right')page.drawRectangle({x:q.x+q.w-t,y:q.y,width:t,height:q.h,color:c});
-   else if(s==='Top')page.drawRectangle({x:q.x,y:q.y+q.h-t,width:q.w,height:t,color:c});
-   else page.drawRectangle({x:q.x,y:q.y,width:q.w,height:t,color:c});
+  var radPx=parseFloat(cs.borderTopLeftRadius)||parseFloat(cs.borderRadius)||0;
+  var rad=Math.min(radPx*sx,q.w/2,q.h/2);
+  var sides=['Left','Right','Top','Bottom'].map(function(s){
+   var w=bw(cs,s);
+   return {s:s,w:w?Math.min(w*(s==='Top'||s==='Bottom'?sy:sx),s==='Top'||s==='Bottom'?q.h:q.w):0,
+    c:ink(cs['border'+s+'Color'],.80)||PDFLib.rgb(.55,.55,.55)};
+  });
+  var same=sides.every(function(x){return x.w===sides[0].w&&x.c.r===sides[0].c.r&&x.c.g===sides[0].c.g&&x.c.b===sides[0].c.b});
+  if(rad>=.5&&bg&&same&&sides[0].w>0){
+   var sw=Math.min(sides[0].w,Math.min(q.w,q.h)/2);
+   page.drawSvgPath(rrPath(q.w-sw,q.h-sw,Math.max(0,rad-sw/2)),{x:q.x+sw/2,y:q.y+q.h-sw/2,color:bg,borderColor:sides[0].c,borderWidth:sw});
+   return;
+  }
+  if(rad>=.5&&bg)page.drawSvgPath(rrPath(q.w,q.h,rad),{x:q.x,y:q.y+q.h,color:bg});
+  else if(bg)page.drawRectangle({x:q.x,y:q.y,width:q.w,height:q.h,color:bg});
+  sides.forEach(function(x){
+   if(!x.w)return;
+   if(x.s==='Left')page.drawRectangle({x:q.x,y:q.y,width:x.w,height:q.h,color:x.c});
+   else if(x.s==='Right')page.drawRectangle({x:q.x+q.w-x.w,y:q.y,width:x.w,height:q.h,color:x.c});
+   else if(x.s==='Top')page.drawRectangle({x:q.x,y:q.y+q.h-x.w,width:q.w,height:x.w,color:x.c});
+   else page.drawRectangle({x:q.x,y:q.y,width:q.w,height:x.w,color:x.c});
   });
  }
  function clipOf(el){
@@ -6741,7 +6762,7 @@ async function drawPrintPaperVector(doc,font,ascii,asciiBold,paper,win){
   }
   return c;
  }
- function runFont(ch,bold){return ch.charCodeAt(0)>255?font:(bold?asciiBold:ascii)}
+ function runFont(ch,bold,useKai){return useKai&&kaiFont?kaiFont:(ch.charCodeAt(0)>255?font:(bold?asciiBold:ascii))}
  function trimWith(f,s,maxW,size){
   s=String(s||'');
   if(f.widthOfTextAtSize(s,size)<=maxW)return s;
@@ -6750,7 +6771,7 @@ async function drawPrintPaperVector(doc,font,ascii,asciiBold,paper,win){
  }
  function drawTextNode(node,el,cs){
   var text=String(node.nodeValue||'');if(!text||!/[^\s]/.test(text))return;
-  var c=ink(cs.color,.66)||PDFLib.rgb(.18,.18,.18),fs=parseFloat(cs.fontSize)||11,size=fs*sy;
+  var c=ink(cs.color,.80)||PDFLib.rgb(.18,.18,.18),fs=parseFloat(cs.fontSize)||11,size=fs*sy,useKai=/KaiTi|Kaiti|\u6977\u4f53/i.test(cs.fontFamily||'');
   var bold=parseInt(cs.fontWeight,10)>=600||cs.fontWeight==='bold',clip=clipOf(el);
   /* v222：尊重 CSS 的 -webkit-line-clamp——被 clamp 隐藏的行在 DOM 里仍有字符坐标，
      PDF 逐字符绘制时必须跳过，否则超长文案的多余行会画到相邻条目上造成叠字。 */
@@ -6762,8 +6783,8 @@ async function drawPrintPaperVector(doc,font,ascii,asciiBold,paper,win){
    if(xPx<clip.right&&base>=clip.top&&top<=clip.bottom+1&&(!clamp||lineNo<=clamp)){
     var s=String(line).replace(/\s+/g,' ').replace(/[–—−]/g,'-'),y=PH-(base-pr.top)*sy,i=0;
     while(i<s.length&&xPx<clip.right){
-     var f=runFont(s.charAt(i),bold),j=i+1;
-     while(j<s.length&&runFont(s.charAt(j),bold)===f)j++;
+     var f=runFont(s.charAt(i),bold,useKai),j=i+1;
+     while(j<s.length&&runFont(s.charAt(j),bold,useKai)===f)j++;
      var run=trimWith(f,s.slice(i,j),(clip.right-xPx)*sy,size);
      if(!run)break;
      page.drawText(run,{x:(xPx-pr.left)*sx,y:y,size:size,font:f,color:c});
@@ -6819,6 +6840,12 @@ async function drawPrintPaperVector(doc,font,ascii,asciiBold,paper,win){
   });
  }
  function walk(el){
+  var bef=win.getComputedStyle(el,':before');
+  if(bef&&bef.content&&bef.content!=='none'&&bef.content!=='normal'){
+   var bw2=parseFloat(bef.width),bh2=parseFloat(bef.height),bc2=col(bef.backgroundColor);
+   if(bw2>0&&bh2>0&&bc2){var eq=el.getBoundingClientRect();
+    var bq=R({left:eq.left+.5,top:eq.top+(eq.height-bh2)/2,width:bw2,height:bh2});
+    if(bq.w>0&&bq.h>0)page.drawSvgPath(rrPath(bq.w,bq.h,Math.min(bq.w,bq.h)/2),{x:bq.x,y:bq.y+bq.h,color:bc2})}}
   if(el.nodeName==='svg'){drawSvg(el);return}
   if(el.nodeName==='SCRIPT'||el.nodeName==='STYLE')return;
   var cs=win.getComputedStyle(el),q=el.getBoundingClientRect();
