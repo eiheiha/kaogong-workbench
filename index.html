@@ -6,7 +6,7 @@
 /* v233 自愈引导：注销旧 Service Worker、清空旧缓存，强制加载当前版本代码。
    根治 localhost / 127.0.0.1 双源旧缓存锁死导致新版打印页/同步代码不生效。 */
 (function(){
- var V='233';
+ var V='234';
  function clean(){
   var a=Promise.resolve(),b=Promise.resolve();
   try{if(navigator.serviceWorker)a=navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))})}catch(e){}
@@ -437,8 +437,8 @@ body.sb-collapsed #main{margin-left:0}
 <script src="idioms.js"></script>
 <script src="affairs.js"></script>
 <script src="sync-config.js"></script>
-<script src="sync.js?v=233"></script>
+<script src="sync.js?v=234"></script>
 <script src="course-links.js"></script>
-<script src="app.js?v=233"></script>
+<script src="app.js?v=234"></script>
 </body>
 </html>

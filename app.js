@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v233';
+var APP_VER='v234';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -6192,8 +6192,10 @@ var PRINT_CSS=[
 ".tcard.mini{display:flex;align-items:center;gap:3px;padding:0 4px;font-size:10px;line-height:1.1;overflow:hidden;white-space:nowrap}",
 ".tcard.mini .cb{width:10px;height:10px;border-radius:2px;flex:0 0 auto}",
 ".tcard.mini .tc-nm{margin:0;font-size:10px;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:clip;flex:1;min-width:0}",
-".tcard.mini.two{white-space:normal;align-items:flex-start;padding:2px 4px}",
-".tcard.mini.two .tc-nm{white-space:normal;font-size:9px;line-height:1.2;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}",".tcard.mini.two .code,.tcard.mini.two .tm{font-size:9px}",
+".tcard.mini.two,.tcard.mini.wrap{white-space:normal;align-items:flex-start;padding:2px 4px}",
+".tcard.mini.two .tc-nm{white-space:normal;font-size:9px;line-height:1.2;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}",
+".tcard.mini.wrap .tc-nm{white-space:normal;font-size:9px;line-height:1.2;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:5}",
+".tcard.mini.two .code,.tcard.mini.two .tm,.tcard.mini.wrap .code,.tcard.mini.wrap .tm{font-size:9px}",
 ".tcard.mini .code{font-size:10px;padding:0 2px}",".tcard.mini .tm{font-size:10px}",
 ".lists{flex:1;display:flex;flex-direction:column;min-height:0}",
 ".li{flex:0 0 7mm;height:7mm;position:relative;overflow:hidden}",
@@ -6467,7 +6469,8 @@ function printPageHTML(d){
   var t=it.d,lb=String(t.label||t.text||''),lines=printTextLines(lb,it.mini?14:21);
   var fullH,oneH;
   /* v231：单行 mini 卡文字行框约 14px，MIN_TK=2.9mm 会裁掉 3px 字脚，提到 4.1mm 留足上下余量 */
-  if(it.mini){oneH=4.1;fullH=Math.max(4.1,2.2+Math.min(lines,2)*2.9)}
+  /* v234：mini 卡长标题不再横向裁切，按实际行数放开 2–5 行高度，后续卡片顺延 */
+  if(it.mini){oneH=4.1;fullH=Math.max(4.4,2.2+Math.min(lines,5)*2.9)}
   /* v228：普通卡实际需要 tc-top(约13px)+两行 tc-nm(约30px)+padding ≈ 50px ≈ 13.2mm，
      旧公式 3.4+lines*3.2 对 43min(10.9mm) 的卡片估低了，第二行被 overflow:hidden 裁掉造成叠字。
      提到 4.9+lines*4.3（两行 13.5mm），单行退化至少 8.8mm，保证文字完整不裁切。 */
@@ -6480,9 +6483,8 @@ function printPageHTML(d){
   if(!it.mini){
    it.h=Math.min(fullH,MAXB-it.anchor);it.full=true;
   }else{
-   if(!own&&!below){up=fullH-baseH;above=(it.anchor-prevBottom)>=up+0.3}
-   if(own||below||above){it.h=Math.min(fullH,MAXB-it.anchor);if(above)it.up=up;it.full=true}
-   else{it.h=Math.min(oneH,MAXB-it.anchor);it.full=false}
+   /* v234：一律给足行数所需高度，绝不退化成单行 nowrap（会横向截断文字） */
+   it.h=Math.min(fullH,MAXB-it.anchor);it.full=true;
   }
   if(it.h<MIN_TK-0.5)it.h=Math.min(MIN_TK,MAXB-it.anchor);
   prevBottom=it.anchor-(it.up||0)+it.h;
@@ -6516,8 +6518,9 @@ function printPageHTML(d){
    var t=it.d,lb=t.label||t.text;
    /* v183：短卡一律去掉冗余日期前缀（整页顶部已有日期）；两行卡保留全文尾巴，
       只有退化成单行才进一步删「错题归类＋方法卡」尾巴。 */
-   if(it.mini)lb=it.full?printDateLessLabel(lb):printTightLabel(lb);
-   var two=it.mini&&it.full&&h>=5.5?' two':'';           /* 有余量的短卡显示两行 */
+   if(it.mini)lb=printDateLessLabel(lb);
+   var ln=printTextLines(lb,it.mini?14:21);
+   var two=it.mini?(ln>=3?' wrap':(ln>=2||h>=5.5?' two':'')):'';  /* v234：3行以上用 wrap 放开到5行，杜绝横向截断 */
    var ph=printPhaseTag(t.phase);
    body+='<div class="tcard '+t.cls+(it.mini?' mini':'')+two+'" style="top:'+top+'mm;height:'+h+'mm" data-id="'+t.code+'" title="'+printEsc(t.text)+'">'
     +(it.mini?'<span class="cb"></span>'+ph+'<span class="code">'+t.code+'</span><span class="tm">'+t.start+'–'+t.end+'</span><span class="tc-nm">'+printEsc(lb)+'</span>'
@@ -10123,7 +10126,7 @@ renderNav();render();initImgViewer();
 if(UI.rebased>0)setTimeout(function(){toast('断更的 '+UI.rebased+' 项复习已摊到后面几天，慢慢来 ✅')},500);
 if(window.innerWidth>820&&ST.sbCollapsed)document.body.classList.add('sb-collapsed');
 renderSidebar();
-if('serviceWorker' in navigator&&location.protocol!=='file:')window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js?v=233').catch(function(){})});
+if('serviceWorker' in navigator&&location.protocol!=='file:')window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js?v=234').catch(function(){})});
 /* v201：守卫页内嵌高度自适应——iframe 把内容高度报上来，跟着长高 */
 window.addEventListener('message',function(e){if(!e||!e.data||e.data.type!=='guard-h')return;var f=document.getElementById('guardEmbed');if(f&&e.data.h>0)f.style.height=e.data.h+'px'});
 /* v201：把顶层 Capacitor 桥注入内嵌守卫页，否则 iframe 里拿不到原生插件 */
