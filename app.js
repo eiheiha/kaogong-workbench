@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v236';
+var APP_VER='v237';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -6227,8 +6227,8 @@ var PRINT_CSS=[
 ".hbitem .hc{font-size:8px;color:#B39B76}",
 ".foot{height:7mm;display:flex;align-items:center;justify-content:space-between;font-size:7.5px;color:var(--mut)}",
 ".tip{background:var(--amberbg);border:1px solid #EAD9B8;border-radius:999px;padding:1px 7px;color:#9A6A18;font-size:7.5px}",
-"@page{size:A4;margin:0}",
-"@media print{body{background:#fff;padding:0;gap:0;display:block}.paper{box-shadow:none;border-radius:0;margin:0;page-break-after:always;break-after:page}.paper:last-child{page-break-after:auto;break-after:auto}}"
+"@page{size:A4;margin:2mm}  /* v237：HP IPP 驱动不支持无边距满幅作业，留 2mm 物理边距 */",
+"@media print{body{background:#fff;padding:0;gap:0;display:block}.paper{width:206mm;height:293mm;padding:5mm;box-shadow:none;border-radius:0;margin:0;page-break-after:always;break-after:page}.paper:last-child{page-break-after:auto;break-after:auto}}"
 ].join("\n");
 
 function defaultPrintForm(){var t=today();return {mode:2,from:t,to:addDays(t,1)}}
@@ -6562,14 +6562,15 @@ function buildPrintHTML(f){
 }
 function openPrintDoc(auto){
  var f=UI.printForm||defaultPrintForm(),html=buildPrintHTML(f);
- var blob=new Blob([html],{type:'text/html;charset=utf-8'}),url=URL.createObjectURL(blob);
- var w=window.open(url,'_blank');
- if(!w){toast('弹窗被拦截，请允许本站弹窗后重试');URL.revokeObjectURL(url);return}
+ /* v237：不再用 blob: 临时地址打印（Edge + IPP 驱动易生成卡死作业），
+    改为同源 about:blank 文档直写，打印引擎兼容性最好；版式完全一致。 */
+ var w=window.open('','_blank');
+ if(!w){toast('弹窗被拦截，请允许本站弹窗后重试');return}
+ try{w.document.open();w.document.write(html);w.document.close()}catch(e){toast('打印页打开失败：'+e.message);return}
  if(auto){
-  var t=setInterval(function(){if(w.document&&w.document.readyState==='complete'){clearInterval(t);try{w.focus();w.print()}catch(e){}}},200);
+  var t=setInterval(function(){if(w.document&&w.document.readyState==='complete'){clearInterval(t);try{w.focus();w.print()}catch(e){toast('打印未唤起，请在打印页按 Ctrl+P')}}},200);
   setTimeout(function(){clearInterval(t)},6000);
  }
- setTimeout(function(){URL.revokeObjectURL(url)},60000);
 }
 
 /* ============ v173 直出 PDF：打印页渲染成图片塞进 jsPDF，手机不用碰打印对话框 ============ */
@@ -10119,7 +10120,7 @@ renderNav();render();initImgViewer();
 if(UI.rebased>0)setTimeout(function(){toast('断更的 '+UI.rebased+' 项复习已摊到后面几天，慢慢来 ✅')},500);
 if(window.innerWidth>820&&ST.sbCollapsed)document.body.classList.add('sb-collapsed');
 renderSidebar();
-if('serviceWorker' in navigator&&location.protocol!=='file:')window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js?v=236').catch(function(){})});
+if('serviceWorker' in navigator&&location.protocol!=='file:')window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js?v=237').catch(function(){})});
 /* v201：守卫页内嵌高度自适应——iframe 把内容高度报上来，跟着长高 */
 window.addEventListener('message',function(e){if(!e||!e.data||e.data.type!=='guard-h')return;var f=document.getElementById('guardEmbed');if(f&&e.data.h>0)f.style.height=e.data.h+'px'});
 /* v201：把顶层 Capacitor 桥注入内嵌守卫页，否则 iframe 里拿不到原生插件 */
