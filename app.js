@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v234';
+var APP_VER='v235';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -6361,19 +6361,12 @@ function printTasksOf(d){
  });
 }
 function printListOf(d){
- var out=[],seen={},REV={c:'复',cls:'rev',bg:'purple'};
+ var out=[],seen={};
  function add(x,p){x=String(x||'').trim();if(x&&!seen[x]){seen[x]=1;out.push({label:x,phase:p||printPhaseFromText(x)})}}
- /* v166：清单条目也用原文清洗，不显示「第N讲」——与左栏规划口径一致 */
- collectTasks(d).forEach(function(x){add(printLabel(x),printPhaseOf(x))});
- (ST.tasks||[]).filter(function(x){return x.date===d}).forEach(function(x){var k='t'+x.id;add(printLabel({key:k}),printPhaseOf({key:k}))});
- /* 回看条目：用课表里的讲次标题代替「第N讲」，看得出要回看什么 */
- (ST.courses||[]).forEach(function(c){(c.reviews||[]).forEach(function(rv){
-  if(rv.done)return;
-  var ls=(c.lessons||[]).find(function(y){return num(y.no)===num(rv.lesson)});
-  var nm=ls&&String(ls.name||'').replace(/^第\s*[0-9零一二三四五六七八九十百]+\s*讲[\s·:：、—-]*/,'').trim();
-  add('回看 · '+c.name+(nm?' · '+nm:''),REV);
- })});
- (ST.materials||[]).forEach(function(m){(m.topics||[]).forEach(function(tp){(tp.reviews||[]).forEach(function(rv){if(!rv.done)add('回看 · '+m.name+' '+tp.name,REV)})})});
+ /* v235：清单与左栏「今日规划」严格同源、一一对应，都来自 buildPlan(d).assigned。
+    旧版额外 append ST.tasks[date===d]，绕过了 rampVisible，把恢复期隐藏/顺延的任务
+    和未排入当天的回看池塞进清单，导致「清单比规划多一堆」；现在彻底对齐。 */
+ printTasksOf(d).forEach(function(t){add(t.label,t.phase)});
  return out.slice(0,24);
 }
 function printHabitsOf(d){
@@ -10126,7 +10119,7 @@ renderNav();render();initImgViewer();
 if(UI.rebased>0)setTimeout(function(){toast('断更的 '+UI.rebased+' 项复习已摊到后面几天，慢慢来 ✅')},500);
 if(window.innerWidth>820&&ST.sbCollapsed)document.body.classList.add('sb-collapsed');
 renderSidebar();
-if('serviceWorker' in navigator&&location.protocol!=='file:')window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js?v=234').catch(function(){})});
+if('serviceWorker' in navigator&&location.protocol!=='file:')window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js?v=235').catch(function(){})});
 /* v201：守卫页内嵌高度自适应——iframe 把内容高度报上来，跟着长高 */
 window.addEventListener('message',function(e){if(!e||!e.data||e.data.type!=='guard-h')return;var f=document.getElementById('guardEmbed');if(f&&e.data.h>0)f.style.height=e.data.h+'px'});
 /* v201：把顶层 Capacitor 桥注入内嵌守卫页，否则 iframe 里拿不到原生插件 */
