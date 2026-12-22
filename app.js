@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v238';
+var APP_VER='v239';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -6228,7 +6228,7 @@ var PRINT_CSS=[
 ".foot{height:7mm;display:flex;align-items:center;justify-content:space-between;font-size:7.5px;color:var(--mut)}",
 ".tip{background:var(--amberbg);border:1px solid #EAD9B8;border-radius:999px;padding:1px 7px;color:#9A6A18;font-size:7.5px}",
 "@page{size:A4;margin:2mm}  /* v237：HP IPP 驱动不支持无边距满幅作业，留 2mm 物理边距 */",
-"@media print{body{background:#fff;padding:0;gap:0;display:block}.paper{width:206mm;height:293mm;padding:5mm;box-shadow:none;border-radius:0;margin:0;page-break-after:always;break-after:page}.paper:last-child{page-break-after:auto;break-after:auto}}"
+"@media print{body{background:#fff;padding:0;gap:0;display:block;-webkit-print-color-adjust:exact;print-color-adjust:exact}.paper{width:206mm;height:293mm;padding:5mm;box-shadow:none;border-radius:0;margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact;page-break-after:always;break-after:page}.paper:last-child{page-break-after:auto;break-after:auto}.fx,.fx.study,.fx.recite,.fx.xs,.tt-body,.sd-body{background-color:#fff}}"
 ].join("\n");
 
 function defaultPrintForm(){var t=today();return {mode:2,from:t,to:addDays(t,1)}}
@@ -6251,9 +6251,9 @@ function printPlanSheet(){
   +'<div class="field"><label>结束日'+(f.mode?' · 自动':'')+'</label><input id="pp-to" type="date" value="'+esc(f.to)+'" '+(f.mode?'disabled':'')+' onchange="readPrintForm()"></div></div>';
  h+='<div id="pp-range" class="tiny muted" style="margin:8px 0 12px"></div>';
  h+='<div class="grid2"><button class="btn" data-act="print-preview">打印预览</button><button class="btn primary" data-act="print-go">生成打印页</button></div>'
-  +'<button class="btn wide primary" data-act="print-export-pdf" style="margin-top:6px">导出 PDF · 与打印页同款（推荐）</button>'
-  +'<button class="btn wide" data-act="print-export-vector" style="margin-top:6px">导出 PDF · 极简文字版（可选中文字）</button>'
-  +'<div class="tiny muted" style="margin-top:8px">同款 PDF 与「生成打印页」版式完全一致（含四角认勾黑块），约 1–2 秒；若浏览器直接打印报错，可导出后导入 WPS 打印。</div>';
+  +'<button class="btn wide primary" data-act="print-export-pdf" style="margin-top:6px">导出 PDF · 矢量清晰版（推荐）</button>'
+  +'<button class="btn wide" data-act="print-export-image" style="margin-top:6px">导出 PDF · 图片版（与网页完全同外观）</button>'
+  +'<div class="tiny muted" style="margin-top:8px">矢量清晰版：文字锐利可选中、保留淡格线与柔和底色、含四角认勾黑块，约 0.8 秒；若浏览器直接打印报错，可导出后导入 WPS 打印。</div>';
  h+='<button class="btn wide" data-act="sheet-close" style="margin-top:8px">关闭</button>';
  showSheet(h);refreshPrintRange();
 }
@@ -6599,14 +6599,14 @@ function renderPrintPDF(f,pg){
       var papers=fr.contentDocument.querySelectorAll('.paper');
       if(!papers.length)throw new Error('没有可导出的打印页');
       var total=papers.length;
-      pg(28,'页面已就绪','共 '+total+' 页 · 与打印页同款');
+      pg(28,'页面已就绪','共 '+total+' 页 · 图片版');
       var jsPDF=window.jspdf.jsPDF,pdf=new jsPDF({unit:'mm',format:'a4',compress:true}),chain=Promise.resolve();
       Array.prototype.forEach.call(papers,function(paper,i){
        chain=chain.then(function(){
         if(i)pdf.addPage();
         return window.html2canvas(paper,{scale:2,backgroundColor:'#fff',logging:false,useCORS:true,windowWidth:820,windowHeight:1300}).then(function(cv){
          pdf.addImage(cv.toDataURL('image/jpeg',0.92),'JPEG',0,0,210,297,undefined,'FAST');
-         pg(28+62*(i+1)/total,'正在生成第 '+(i+1)+'/'+total+' 页','同版式渲染 · 与生成打印页一致');
+         pg(28+62*(i+1)/total,'正在生成第 '+(i+1)+'/'+total+' 页','图片版渲染');
         });
        });
       });
@@ -6865,29 +6865,26 @@ function deliverBlob(blob,name){
  });
 }
 function deliverPDF(blob,name){return deliverBlob(blob,name)}
-/* v238：默认导出「与生成打印页完全同款」的 PDF（速度实测 2 页 1.5s，
-   仅比矢量版慢 0.8s，却完整保留网格/圆角/柔和配色/徽章/四角黑块）。
-   矢量文字版保留为可选，满足「可选中文字」的需求。 */
-function exportPrintPDF(){
+/* v239：默认导出矢量清晰版（文字锐利可选中，含淡格线/柔和底色/四角黑块，~0.8s）；
+   图片版（html2canvas 与网页外观 100% 一致，放大后位图会糊）降为可选。 */
+function exportPrintPDF(){exportPrintPDFVector()}
+function exportPrintPDFImage(){
  readPrintForm();var f=UI.printForm||defaultPrintForm();
- pdfProgShow(2,'正在读取设置','准备导出与打印页同款的 PDF');
+ pdfProgShow(2,'正在读取设置','准备导出日计划 PDF（图片版）');
  var cb=function(p,s,d){pdfProgShow(p,s,d)};
  renderPrintPDF(f,cb).then(function(pdf){
   var blob=pdf.output?pdf.output('blob'):null;
-  if(!blob||!blob.size)throw new Error('同款 PDF 未生成文件');
+  if(!blob||!blob.size)throw new Error('图片版 PDF 未生成文件');
   return deliverPDF(blob,printPDFName(f)).then(function(out){
-   pdfProgShow(100,'导出完成','已生成 '+printDays(f).length+' 页 · 与打印页同款');
+   pdfProgShow(100,'导出完成','已生成 '+printDays(f).length+' 页 · 图片版');
    setTimeout(pdfProgHide,700);
-   toast(out&&out.native?('PDF 已保存到 '+out.path+'（同款版式）'):('同款 PDF 已导出 '+printDays(f).length+' 页'));
+   toast(out&&out.native?('PDF 已保存到 '+out.path+'（图片版）'):('图片版 PDF 已导出 '+printDays(f).length+' 页'));
   });
- }).catch(function(e){
-  pdfProgHide();toast('同款版式失败，改用文字版：'+(e&&e.message||e));
-  exportPrintPDFVector();
- });
+ }).catch(function(e){pdfProgHide();toast('图片版导出失败：'+(e&&e.message||e))});
 }
 function exportPrintPDFVector(){
  readPrintForm();var f=UI.printForm||defaultPrintForm();
- pdfProgShow(2,'正在读取设置','准备导出日计划 PDF');
+ pdfProgShow(2,'正在读取设置','准备导出矢量清晰版 PDF');
  var cb=function(p,s,d){pdfProgShow(p,s,d)};
  renderPrintPDFVector(f,cb).then(function(r){
   return deliverPDF(r.blob,printPDFName(f)).then(function(out){
@@ -9993,7 +9990,7 @@ else if(a==='new-mistake'){UI.newImg='';UI.newAimg='';UI.newStem='';UI.rmImg=fal
  else if(a==='print-preview'){readPrintForm();openPrintDoc(false)}
  else if(a==='print-go'){readPrintForm();openPrintDoc(true)}
  else if(a==='print-export-pdf'){exportPrintPDF()}
- else if(a==='print-export-vector'){exportPrintPDFVector()}
+ else if(a==='print-export-image'){exportPrintPDFImage()}
  else if(a==='scan-check-sheet'){scanCheckSheet()}
  else if(a==='scan-pick'){scanPick()}
  else if(a==='scan-detect'){scanDetect()}
@@ -10143,7 +10140,7 @@ renderNav();render();initImgViewer();
 if(UI.rebased>0)setTimeout(function(){toast('断更的 '+UI.rebased+' 项复习已摊到后面几天，慢慢来 ✅')},500);
 if(window.innerWidth>820&&ST.sbCollapsed)document.body.classList.add('sb-collapsed');
 renderSidebar();
-if('serviceWorker' in navigator&&location.protocol!=='file:')window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js?v=238').catch(function(){})});
+if('serviceWorker' in navigator&&location.protocol!=='file:')window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js?v=239').catch(function(){})});
 /* v201：守卫页内嵌高度自适应——iframe 把内容高度报上来，跟着长高 */
 window.addEventListener('message',function(e){if(!e||!e.data||e.data.type!=='guard-h')return;var f=document.getElementById('guardEmbed');if(f&&e.data.h>0)f.style.height=e.data.h+'px'});
 /* v201：把顶层 Capacitor 桥注入内嵌守卫页，否则 iframe 里拿不到原生插件 */
