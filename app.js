@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v242';
+var APP_VER='v243';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -6250,10 +6250,10 @@ function printPlanSheet(){
  h+='<div class="grid2"><div class="field"><label>起始日</label><input id="pp-from" type="date" value="'+esc(f.from)+'" onchange="readPrintForm()"></div>'
   +'<div class="field"><label>结束日'+(f.mode?' · 自动':'')+'</label><input id="pp-to" type="date" value="'+esc(f.to)+'" '+(f.mode?'disabled':'')+' onchange="readPrintForm()"></div></div>';
  h+='<div id="pp-range" class="tiny muted" style="margin:8px 0 12px"></div>';
- h+='<div class="grid2"><button class="btn" data-act="print-preview">打印预览</button><button class="btn primary" data-act="print-go">生成打印页</button></div>'
-  +'<button class="btn wide primary" data-act="print-export-pdf" style="margin-top:6px">导出 PDF · 矢量清晰版（推荐）</button>'
-  +'<button class="btn wide" data-act="print-export-image" style="margin-top:6px">导出 PDF · 图片版（与网页完全同外观）</button>'
-  +'<div class="tiny muted" style="margin-top:8px">矢量清晰版：文字锐利可选中、保留淡格线与柔和底色、含四角认勾黑块，约 0.8 秒；若浏览器直接打印报错，可导出后导入 WPS 打印。</div>';
+ h+='<div class="grid2"><button class="btn" data-act="print-preview">打印预览</button><button class="btn" data-act="print-go">生成打印页（单页 A4）</button></div>'
+  +'<button class="btn wide primary" data-act="print-export-2up" style="margin-top:6px">导出 PDF · 双页拼版（A4 横向·无白边·推荐）</button>'
+  +'<div class="grid2" style="margin-top:6px"><button class="btn" data-act="print-export-pdf">单页 A4 矢量 PDF</button><button class="btn" data-act="print-export-image">图片版 PDF</button></div>'
+  +'<div class="tiny muted" style="margin-top:8px">双页拼版已把两天直接排满 1 张 A4 横向纸，打印时选「每张 1 页 / 实际大小(100%) / 无边距」，不要再选「每张 2 页」（会二次缩小产生白边）。纯矢量文字可选中，保留淡格线、柔和底色与四角认勾黑块。</div>';
  h+='<button class="btn wide" data-act="sheet-close" style="margin-top:8px">关闭</button>';
  showSheet(h);refreshPrintRange();
 }
@@ -6894,6 +6894,40 @@ function deliverBlob(blob,name){
 function deliverPDF(blob,name){return deliverBlob(blob,name)}
 /* v239：默认导出矢量清晰版（文字锐利可选中，含淡格线/柔和底色/四角黑块，~0.8s）；
    图片版（html2canvas 与网页外观 100% 一致，放大后位图会糊）降为可选。 */
+/* v243：双页拼版 PDF——把矢量 A4 单页两两拼到 1 张 A4 横向纸（841.89×595.28pt），
+   每半幅 420.945×595.28pt 满幅无白边；纯矢量（0 位图），绕开 WPS/Edge 每张 2 页的 6% 缩放白边。 */
+async function renderPrintPDF2Up(f,pg){
+ pg=pg||function(){};
+ var r=await renderPrintPDFVector(f,pg);
+ var PDFLib=window.PDFLib;
+ var src=await PDFLib.PDFDocument.load(await r.blob.arrayBuffer());
+ var out=await PDFLib.PDFDocument.create();
+ var LW=841.89,LH=595.28,rows=Math.ceil(src.getPageCount()/2);
+ for(var i=0;i<rows;i++){
+  var half=out.addPage([LW,LH]);
+  for(var j=0;j<2;j++){
+   var k=i*2+j;if(k>=src.getPageCount())break;
+   var emb=await out.embedPage(src.getPage(k));
+   half.drawPage(emb,{x:j*(LW/2),y:0,width:LW/2,height:LH});
+  }
+  pg(92+7*(i+1)/rows,'正在拼版','第 '+(i+1)+'/'+rows+' 张 A4 横向');
+ }
+ var bytes=await out.save();
+ return {blob:new Blob([bytes],{type:'application/pdf'}),pages:rows};
+}
+function exportPrintPDF2Up(){
+ readPrintForm();var f=UI.printForm||defaultPrintForm();
+ pdfProgShow(2,'正在读取设置','准备导出双页拼版 PDF（A4 横向·无白边）');
+ var cb=function(p,s,d){pdfProgShow(p,s,d)};
+ renderPrintPDF2Up(f,cb).then(function(r){
+  var nm=printPDFName(f).replace(/\.pdf$/i,'');
+  return deliverPDF(r.blob,'日计划-双页拼版-'+nm+'.pdf').then(function(out){
+   pdfProgShow(100,'导出完成','已生成 '+r.pages+' 张 A4 横向 · 满幅无白边');
+   setTimeout(pdfProgHide,700);
+   toast(out&&out.native?('PDF 已保存到 '+out.path+'（双页拼版）'):('双页拼版 PDF 已导出 '+r.pages+' 张'));
+  });
+ }).catch(function(e){pdfProgHide();toast('双页拼版导出失败：'+(e&&e.message||e))});
+}
 function exportPrintPDF(){exportPrintPDFVector()}
 function exportPrintPDFImage(){
  readPrintForm();var f=UI.printForm||defaultPrintForm();
@@ -10016,6 +10050,7 @@ else if(a==='new-mistake'){UI.newImg='';UI.newAimg='';UI.newStem='';UI.rmImg=fal
  else if(a==='print-mode'){readPrintForm();UI.printForm.mode=parseInt(v,10)||0;if(UI.printForm.mode===2)UI.printForm.to=addDays(UI.printForm.from,1);else if(UI.printForm.mode===4)UI.printForm.to=addDays(UI.printForm.from,3);printPlanSheet()}
  else if(a==='print-preview'){readPrintForm();openPrintDoc(false)}
  else if(a==='print-go'){readPrintForm();openPrintDoc(true)}
+ else if(a==='print-export-2up'){exportPrintPDF2Up()}
  else if(a==='print-export-pdf'){exportPrintPDF()}
  else if(a==='print-export-image'){exportPrintPDFImage()}
  else if(a==='scan-check-sheet'){scanCheckSheet()}
