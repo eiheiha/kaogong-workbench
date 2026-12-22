@@ -2,6 +2,27 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
+<script>
+/* v233 自愈引导：注销旧 Service Worker、清空旧缓存，强制加载当前版本代码。
+   根治 localhost / 127.0.0.1 双源旧缓存锁死导致新版打印页/同步代码不生效。 */
+(function(){
+ var V='233';
+ function clean(){
+  var a=Promise.resolve(),b=Promise.resolve();
+  try{if(navigator.serviceWorker)a=navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))})}catch(e){}
+  try{if(window.caches)b=caches.keys().then(function(ks){return Promise.all(ks.map(function(k){return caches.delete(k)}))})}catch(e){}
+  return Promise.all([a,b]).catch(function(){});
+ }
+ if(location.search.indexOf('v='+V)===-1){
+  clean().then(function(){location.replace(location.pathname+'?v='+V)});
+  return;
+ }
+ clean().then(function(){
+  if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js?v='+V).catch(function(){});
+ });
+})();
+</script>
+
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
 <meta name="theme-color" content="#F7F7F3">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -416,8 +437,8 @@ body.sb-collapsed #main{margin-left:0}
 <script src="idioms.js"></script>
 <script src="affairs.js"></script>
 <script src="sync-config.js"></script>
-<script src="sync.js?v=232"></script>
+<script src="sync.js?v=233"></script>
 <script src="course-links.js"></script>
-<script src="app.js?v=232"></script>
+<script src="app.js?v=233"></script>
 </body>
 </html>
