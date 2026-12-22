@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v240';
+var APP_VER='v241';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -6227,8 +6227,8 @@ var PRINT_CSS=[
 ".hbitem .hc{font-size:8px;color:#B39B76}",
 ".foot{height:7mm;display:flex;align-items:center;justify-content:space-between;font-size:7.5px;color:var(--mut)}",
 ".tip{background:var(--amberbg);border:1px solid #EAD9B8;border-radius:999px;padding:1px 7px;color:#9A6A18;font-size:7.5px}",
-"@page{size:A4;margin:2mm}  /* v237：HP IPP 驱动不支持无边距满幅作业，留 2mm 物理边距 */",
-"@media print{body{background:#fff;padding:0;gap:0;display:block;-webkit-print-color-adjust:exact;print-color-adjust:exact}.paper{width:206mm;height:293mm;padding:5mm;box-shadow:none;border-radius:0;margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact;page-break-after:always;break-after:page}.paper:last-child{page-break-after:auto;break-after:auto}.fx,.fx.study,.fx.recite,.fx.xs,.tt-body,.sd-body{background-color:#fff}}"
+"@page{size:A4;margin:0}  /* v241：恢复满幅 A4，消除 WPS 双页排版叠加页边距的大白边 */",
+"@media print{body{background:#fff;padding:0;gap:0;display:block;-webkit-print-color-adjust:exact;print-color-adjust:exact}.paper{box-shadow:none;border-radius:0;margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact;page-break-after:always;break-after:page}.paper:last-child{page-break-after:auto;break-after:auto}}"
 ].join("\n");
 
 function defaultPrintForm(){var t=today();return {mode:2,from:t,to:addDays(t,1)}}
