@@ -75,6 +75,7 @@ function render(){
  h+='<input type="file" id="mdc-file" accept="image/*" capture="environment" style="display:none">';
  h+='<div class="mdc-tabs"><button class="'+(state.tab==='card'?'on':'')+'" id="mdc-tab-card">答题卡</button><button class="'+(state.tab==='check'?'on':'')+'" id="mdc-tab-check">核对 / 解析</button><button class="'+(state.tab==='import'?'on':'')+'" id="mdc-tab-import">换卷 / 导入 MD</button></div>';
  if(state.tab==='card'){
+  if(!q.length)h+='<div class="mdc-empty">本卷为「全文打印版」（如申论或非选择题卷），点上方「📄 打印试卷 / 导出PDF」使用；涂卡判分请选行测卷。</div>';
   for(var start=1;start<=q.length;start+=20){
    var end=Math.min(start+19,q.length);
    h+='<div class="mdc-row"><div class="mdc-nums">';
@@ -140,18 +141,25 @@ function render(){
   root.querySelector('#mdc-cat-load').onclick=function(){
    var cat=window.MDPAPER_CATALOG||[],c=cat[+root.querySelector('#mdc-catalog').value],msg=root.querySelector('#mdc-cat-msg');
    if(!c)return;
-   if(c.builtin){setPaper(loadBuiltin());msg.textContent='已载入内置真题（含 29 张图表）';return}
-   var key='kg_mdpaper_'+c.id,cached='';
-   try{cached=localStorage.getItem(key)||''}catch(e){}
-   if(cached.length>10000){try{var cp=parseMD(cached);cp.md=cached;cp.name=c.label;setPaper(cp);msg.textContent='已从本地缓存载入';return}catch(e){}}
-   msg.textContent='正在联网下载 '+c.label+' …';
+   msg.style.color='#0F6E56';
+   function apply(txt){
+    var p=null;try{p=parseMD(txt)}catch(e){}
+    if(!p||!p.qs.length)p={name:c.label,mods:[],qs:[],md:txt};
+    else{p.md=txt;p.name=c.label}
+    setPaper(p);
+    var m2=root.querySelector('#mdc-cat-msg');if(m2){m2.style.color='#0F6E56';
+     m2.textContent=p.qs.length?('✅ 已载入：'+c.label+'（'+p.qs.length+' 题，可涂卡判分）'):('✅ 已载入：'+c.label+'（全文打印版，申论/非选择题不涂卡）')}
+   }
+   if(c.builtin){setPaper(loadBuiltin());var mb=root.querySelector('#mdc-cat-msg');if(mb){mb.style.color='#0F6E56';mb.textContent='✅ 已载入内置真题（含 29 张图表）'}return}
+   var bank=window.MDPAPER_BANK||{},key='kg_mdpaper_'+c.id,cached='';
+   if(bank[c.id])cached=bank[c.id];
+   else try{cached=localStorage.getItem(key)||''}catch(e){}
+   if(cached.length>10000){apply(cached);return}
+   msg.style.color='#534AB7';msg.textContent='正在联网下载 '+c.label+' …';
    fetch('https://raw.githubusercontent.com/BoGong2000/gwy-zhenti/main/'+encodeURI(c.path))
     .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.text()})
-    .then(function(txt){
-     var p=parseMD(txt);p.md=txt;p.name=c.label;
-     try{localStorage.setItem(key,txt)}catch(e){}
-     setPaper(p);
-    }).catch(function(e){msg.textContent='下载失败：'+e.message+'（需联网，或粘贴 Markdown 导入）'});
+    .then(function(txt){try{localStorage.setItem(key,txt)}catch(e){}apply(txt)})
+    .catch(function(e){msg.style.color='#A32D2D';msg.textContent='❌ 下载失败：'+e.message+'（可粘贴 Markdown 导入）';CTX.toast('试卷载入失败：'+e.message)});
   };
   root.querySelector('#mdc-parse').onclick=function(){
    try{setPaper(parseMD(root.querySelector('#mdc-md').value))}
@@ -161,7 +169,7 @@ function render(){
  root.querySelector('#mdc-print-paper').onclick=function(){
   if(!window.MDPAPER){CTX.toast('请刷新页面加载打印模块');return}
   var md=state.paper.md||(window.MDPAPER_DATA&&window.MDPAPER_DATA.md)||'';
-  MDPAPER.preview(MDPAPER.paperHTML(md,state.paper.name),state.paper.name,CTX.toast);
+  MDPAPER.preview(MDPAPER.paperHTML(md,state.paper.name),state.paper.name,CTX.toast,true);
  };
  root.querySelector('#mdc-print-card').onclick=function(){
   if(!window.MDPAPER){CTX.toast('请刷新页面加载打印模块');return}
@@ -193,7 +201,8 @@ function render(){
 
 function setPaper(p){
  if(!p){CTX.toast('没有内置试卷数据');return}
- state={paper:p,pick:{},tab:'card',showAll:false,elapsed:0,scanInfo:''};
+ var prevTab=state&&state.tab;
+ state={paper:p,pick:{},tab:prevTab||'card',showAll:false,elapsed:0,scanInfo:''};
  startAt=Date.now();clearInterval(timer);
  timer=setInterval(function(){if(state){state.elapsed=Date.now()-startAt;var b=document.getElementById('mdc-elapsed');if(b)b.textContent=mmss(state.elapsed)}},1000);
  render();

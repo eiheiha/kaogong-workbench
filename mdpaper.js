@@ -122,7 +122,7 @@ function cardHTML(){
  +'</style></head><body>'+h+'</body></html>';
 }
 /* 同页全屏预览：自带返回键与导出 PDF，不新开窗口，手机返回键不会退出 APP */
-function preview(html,name,toast){
+function preview(html,name,toast,pad){
  var old=document.getElementById('mdp-preview');if(old)old.remove();
  var tip=toast||function(){};
  var box=document.createElement('div');box.id='mdp-preview';
@@ -131,25 +131,44 @@ function preview(html,name,toast){
   +'<button id="mdp-back" style="border:1px solid #D8D4EC;background:#fff;color:#534AB7;border-radius:9px;padding:7px 10px;font-size:12px;font-weight:600;cursor:pointer;flex:none">← 返回</button>'
   +'<b style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px">🖨 '+esc(name||'A4 打印页')+'</b>'
   +'<button id="mdp-pdf" style="border:1px solid #534AB7;background:#534AB7;color:#fff;border-radius:9px;padding:7px 10px;font-size:12px;font-weight:600;cursor:pointer;flex:none">📥 导出 PDF</button>'
-  +'</div><div id="mdp-tip" style="flex:none;background:#fff;border-bottom:1px solid #E8E8E2;padding:5px 10px;font:10.5px/1.4 \"Microsoft YaHei\",sans-serif;color:#6B6B7B">A4 版式已按 100% 排好；点「导出 PDF」保存后可直接打印，电脑端也可在 PDF 中 Ctrl+P。</div>'
+  +'</div><div id="mdp-tip" style="flex:none;background:#fff;border-bottom:1px solid #E8E8E2;padding:6px 10px;font:10.5px/1.4 \"Microsoft YaHei\",sans-serif;color:#6B6B7B">A4 版式已按 100% 排好；点「导出 PDF」保存后可直接打印。</div>'
+  +'<div id="mdp-prog" style="display:none;flex:none;height:4px;background:#E8E8E2"><div id="mdp-progbar" style="height:100%;width:0;background:#534AB7;transition:width .3s"></div></div>'
   +'<iframe id="mdp-frame" title="A4预览" style="flex:1;width:100%;border:0;background:#fff"></iframe>';
  document.body.appendChild(box);
- function back(){document.removeEventListener('keydown',onKey);box.remove()}
+ function back(){document.removeEventListener('keydown',onKey);clearInterval(pg);box.remove()}
  function onKey(e){if(e.key==='Escape')back()}
  document.addEventListener('keydown',onKey);
+ var pg=null;
  box.querySelector('#mdp-back').onclick=back;
  box.querySelector('#mdp-pdf').onclick=function(){
-  var btn=box.querySelector('#mdp-pdf');btn.disabled=true;btn.textContent='生成中…';tip('正在生成「'+(name||'打印页')+'」PDF…');
-  exportPDF(html,String(name||'打印页').replace(/[\\/:*?"<>|]/g,''))
-   .then(function(r){btn.disabled=false;btn.textContent='📥 导出 PDF';tip('PDF 已导出：'+r.pages+' 页，可在「文件管理/Download/考公罗盘」打开打印')})
-   .catch(function(e){btn.disabled=false;btn.textContent='📥 导出 PDF';tip('导出失败：'+e.message)});
+  var btn=box.querySelector('#mdp-pdf'),tipEl=box.querySelector('#mdp-tip'),pr=box.querySelector('#mdp-prog'),bar=box.querySelector('#mdp-progbar');
+  var pct=0;pr.style.display='';bar.style.width='0%';
+  tipEl.style.background='#EEEDFE';tipEl.style.color='#534AB7';tipEl.style.fontWeight='600';
+  tipEl.textContent='⏳ 正在生成「'+(name||'打印页')+'」PDF…请勿退出，约需 10 秒';
+  clearInterval(pg);pg=setInterval(function(){pct=Math.min(90,pct+7);bar.style.width=pct+'%'},350);
+  btn.disabled=true;btn.textContent='生成中…';
+  exportPDF(html,String(name||'打印页').replace(/[\\/:*?"<>|]/g,''),!!pad)
+   .then(function(r){
+    clearInterval(pg);bar.style.width='100%';setTimeout(function(){pr.style.display='none'},600);
+    btn.disabled=false;btn.textContent='📥 导出 PDF';
+    tipEl.style.background='#E1F5EE';tipEl.style.color='#0F6E56';
+    tipEl.textContent='✅ 已导出「'+String(name||'打印页')+'」PDF（'+r.pages+' 页）→ 文件管理 / Download / 考公罗盘';
+    tip('已导出 PDF：'+r.pages+' 页');
+   })
+   .catch(function(e){
+    clearInterval(pg);pr.style.display='none';
+    btn.disabled=false;btn.textContent='📥 导出 PDF';
+    tipEl.style.background='#FCE8E6';tipEl.style.color='#A32D2D';
+    tipEl.textContent='❌ 导出失败：'+e.message+'（请重试或换用电脑端）';
+    tip('导出失败：'+e.message);
+   });
  };
  box.querySelector('#mdp-frame').srcdoc=html;
  return true;
 }
 function openPrintDoc(html,title){return preview(html,title)}
 /* 直接导出 PDF：隐藏 iframe 按 A4 高度分片截图 → jsPDF 逐页 → 走 APP 的 deliverBlob 落地 */
-function exportPDF(html,name){
+function exportPDF(html,name,pad){
  function load(src,chk){return new Promise(function(res,rej){
   if(chk())return res();
   var s=document.createElement('script');s.src=src;s.onload=res;s.onerror=function(){rej(new Error('加载 '+src+' 失败'))};document.head.appendChild(s);
@@ -158,21 +177,26 @@ function exportPDF(html,name){
  .then(function(){return load('vendor/jspdf.umd.min.js',function(){return !!(window.jspdf&&window.jspdf.jsPDF)})})
  .then(function(){
   return new Promise(function(res,rej){
+   var S=1.25,cw=pad?Math.round(794-2*13/25.4*96):794;
    var fr=document.createElement('iframe');
-   fr.style.cssText='position:fixed;left:-99999px;top:0;width:794px;height:1123px;border:0';
+   fr.style.cssText='position:fixed;left:-99999px;top:0;width:'+cw+'px;height:1123px;border:0';
    fr.srcdoc=html;
    fr.onload=function(){setTimeout(function(){
     try{
      var doc=fr.contentDocument,bar=doc.querySelector('.bar');if(bar)bar.remove();
-     return window.html2canvas(doc.body,{scale:1.25,useCORS:true,backgroundColor:'#fff',width:794,windowWidth:794})
+     return window.html2canvas(doc.body,{scale:S,useCORS:true,backgroundColor:'#fff',width:cw,windowWidth:cw})
      .then(function(cv){
       var pdf=new window.jspdf.jsPDF({unit:'mm',format:'a4',compress:true});
-      var pageH=Math.round(1123*1.25),off=0,first=true;
+      var pageW=Math.round(794*S),pageH=Math.round(1123*S);
+      var marX=pad?Math.round(13/25.4*96*S):0,marY=pad?Math.round(14/25.4*96*S):0;
+      var seg=pageH-2*marY,off=0,first=true;
       while(off<cv.height){
-       var sh=Math.min(pageH,cv.height-off),pc=document.createElement('canvas');
-       pc.width=cv.width;pc.height=sh;pc.getContext('2d').drawImage(cv,0,off,cv.width,sh,0,0,cv.width,sh);
+       var sh=Math.min(seg,cv.height-off),pc=document.createElement('canvas');
+       pc.width=pageW;pc.height=pageH;
+       var ctx=pc.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,pageW,pageH);
+       ctx.drawImage(cv,0,off,cv.width,sh,marX,marY,cv.width,sh);
        if(!first)pdf.addPage();first=false;
-       pdf.addImage(pc.toDataURL('image/jpeg',0.92),'JPEG',0,0,210,sh*210/cv.width);
+       pdf.addImage(pc.toDataURL('image/jpeg',0.92),'JPEG',0,0,210,297);
        off+=sh;
       }
       var blob=pdf.output('blob');
