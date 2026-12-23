@@ -13,6 +13,10 @@ var CSS='#mdc-root *{box-sizing:border-box}#mdc-root .mdc-wrap{width:100%;max-wi
 +'#mdc-root .mdc-foot{position:sticky;bottom:0;background:var(--bg,#F7F7F3);padding-top:8px}#mdc-root .mdc-foot .mdc-btn{margin:0}'
 +'#mdc-root .mdc-sum{font-size:12px;margin-bottom:8px}#mdc-root .mdc-toggles{display:flex;gap:8px;margin-bottom:10px}#mdc-root .mdc-toggles button{flex:1;border:1px solid var(--line,#E8E8E2);background:var(--card,#fff);border-radius:10px;padding:7px;font-size:11.5px;cursor:pointer}'
 +'#mdc-root .mdc-empty{background:var(--tealbg,#E1F5EE);color:var(--teal,#0F6E56);border-radius:12px;padding:14px;text-align:center;font-size:12px}'
++'#mdc-root .mdc-tools{display:flex;gap:6px;margin-bottom:10px}#mdc-root .mdc-tools button{flex:1;border:1px solid #D8D4EC;background:#F5F3FF;color:#534AB7;border-radius:11px;padding:8px 3px;font-size:11px;font-weight:600;cursor:pointer}#mdc-root .mdc-tools button:active{background:#E7E3FA}'
++'#mdc-root .mdc-scaninfo{background:#E1F5EE;color:#0F6E56;border-radius:11px;padding:9px 11px;margin-bottom:9px;font-size:11.5px;line-height:1.5}'
++'#mdc-root .mdc-modrow{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:9px}#mdc-root .mdc-modrow span{font-size:10.5px;background:#F4F4F0;border-radius:7px;padding:3px 6px;color:#5F5E5A}'
++'#mdc-root .mdc-fix{cursor:pointer}#mdc-root .mdc-fix.mine{font-weight:700;color:#0F6E56;background:#E1F5EE;border-radius:4px;padding-left:3px}'
 +'#mdc-root .mdc-q{background:var(--card,#fff);border:1px solid var(--line,#E8E8E2);border-radius:12px;padding:10px;margin-bottom:8px}#mdc-root .mdc-qt{font-size:11px;font-weight:700;color:var(--purple,#534AB7)}#mdc-root .mdc-qs{font-size:12px;margin:5px 0;line-height:1.5}#mdc-root .mdc-qo div{font-size:11px;color:var(--muted2,#5F5E5A);padding:2px 0}#mdc-root .mdc-qo .ok{color:var(--teal,#0F6E56);font-weight:600}#mdc-root .mdc-exp{font-size:11px;color:var(--muted2,#5F5E5A);margin-top:6px}#mdc-root .mdc-exp summary{cursor:pointer}';
 
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
@@ -42,13 +46,13 @@ function parseMD(txt){
  }
  if(!qs.length)throw new Error('没解析出题目：请确认是「### 第 N 题」+「<details> 参考答案」格式的 Markdown');
  var nm=(txt.match(/^#\s*(.+)$/m)||[])[1]||'导入的 Markdown 试卷';
- return {name:nm.replace(/^#\s*/,''),mods:mods,qs:qs};
+ return {name:nm.replace(/^#\s*/,''),mods:mods,qs:qs,md:txt};
 }
 
 function loadBuiltin(){
  var d=window.MDCARD_DATA;
  if(!d)return null;
- return {name:d.name,mods:d.mods,qs:d.qs};
+ return {name:d.name,mods:d.mods,qs:d.qs,md:(window.MDPAPER_DATA&&window.MDPAPER_DATA.md)||''};
 }
 
 function stats(){
@@ -67,6 +71,8 @@ function render(){
  var h='<div class="mdc-wrap">';
  h+='<div class="mdc-head"><div><b v>📝 Markdown 答题卡</b><div class="mdc-sub">'+esc(p.name)+' · '+q.length+' 题</div></div><button class="mdc-x" id="mdc-close">✕</button></div>';
  h+='<div class="mdc-bar"><span>已答 <b>'+st.done+'</b>/'+st.total+'</span><span>答对 <b>'+st.right+'</b></span><span>正确率 <b>'+st.rate+'%</b></span><span>用时 <b>'+mmss(state.elapsed)+'</b></span></div>';
+ h+='<div class="mdc-tools"><button id="mdc-print-paper">📄 打印试卷</button><button id="mdc-print-card">🗂 打印答题卡</button><button id="mdc-scan">📷 拍照识别</button></div>';
+ h+='<input type="file" id="mdc-file" accept="image/*" capture="environment" style="display:none">';
  h+='<div class="mdc-tabs"><button class="'+(state.tab==='card'?'on':'')+'" id="mdc-tab-card">答题卡</button><button class="'+(state.tab==='check'?'on':'')+'" id="mdc-tab-check">核对 / 解析</button><button class="'+(state.tab==='import'?'on':'')+'" id="mdc-tab-import">换卷 / 导入 MD</button></div>';
  if(state.tab==='card'){
   for(var start=1;start<=q.length;start+=20){
@@ -88,6 +94,8 @@ function render(){
  }else if(state.tab==='check'){
   state.showAll=state.showAll||false;
   var wrong=q.filter(function(x){return state.pick[x.n]&&state.pick[x.n]!==x.a});
+  if(state.scanInfo)h+='<div class="mdc-scaninfo">'+esc(state.scanInfo)+'</div>';
+  h+='<div class="mdc-modrow">'+MODS.map(function(k){var b=st.by[k[0]];return b&&b.t?'<span>'+k[1]+' '+b.c+'/'+b.t+'</span>':''}).join('')+'</div>';
   h+='<div class="mdc-sum">'+(st.done<st.total?'还有 '+(st.total-st.done)+' 题未答。':'全部已答。')+' 错题 <b>'+wrong.length+'</b> 道'+(state.showAll?'（显示全部 '+q.length+' 题）':'（仅显示错题）')+'</div>';
   h+='<div class="mdc-toggles"><button id="mdc-all">'+(state.showAll?'只看错题':'看全部题')+'</button><button id="mdc-clear">清空填涂</button></div>';
   var list=state.showAll?q:wrong;
@@ -95,7 +103,7 @@ function render(){
   list.forEach(function(x){
    h+='<div class="mdc-q"><div class="mdc-qt">第 '+x.n+' 题 · '+esc((MODS.filter(function(m){return m[0]===x.m})[0]||['','其他'])[1])+' · 你选 '+(state.pick[x.n]||'未答')+' / 正确 <b>'+x.a+'</b></div>';
    h+='<div class="mdc-qs">'+esc(x.s)+'</div>';
-   h+='<div class="mdc-qo">'+x.o.map(function(o,i){var L='ABCD'[i];return '<div'+(L===x.a?' class="ok"':'')+'>'+L+'. '+esc(o)+'</div>'}).join('')+'</div>';
+   h+='<div class="mdc-qo">'+x.o.map(function(o,i){var L='ABCD'[i];return '<div class="mdc-fix'+(L===x.a?' ok':'')+(state.pick[x.n]===L?' mine':'')+'" data-fix-n="'+x.n+'" data-fix-l="'+L+'">'+L+'. '+esc(o)+'</div>'}).join('')+'</div>';
    if(x.e)h+='<details class="mdc-exp"><summary>看解析</summary>'+esc(x.e)+'</details>';
    h+='</div>';
   });
@@ -119,6 +127,10 @@ function render(){
  if(state.tab==='check'){
   root.querySelector('#mdc-all').onclick=function(){state.showAll=!state.showAll;render()};
   root.querySelector('#mdc-clear').onclick=function(){if(confirm('清空全部填涂？')){state.pick={};render()}};
+  root.querySelectorAll('.mdc-fix').forEach(function(el){el.onclick=function(){
+   var n=+el.getAttribute('data-fix-n'),L=el.getAttribute('data-fix-l');
+   state.pick[n]=state.pick[n]===L?null:L;render();
+  }});
  }
  if(state.tab==='import'){
   root.querySelector('#mdc-builtin').onclick=function(){setPaper(loadBuiltin())};
@@ -127,12 +139,42 @@ function render(){
    catch(e){root.querySelector('#mdc-err').textContent=e.message}
   };
  }
+ root.querySelector('#mdc-print-paper').onclick=function(){
+  if(!window.MDPAPER){CTX.toast('请刷新页面加载打印模块');return}
+  var md=state.paper.md||(window.MDPAPER_DATA&&window.MDPAPER_DATA.md)||'';
+  MDPAPER.openPrintDoc(MDPAPER.paperHTML(md,state.paper.name),state.paper.name);
+ };
+ root.querySelector('#mdc-print-card').onclick=function(){
+  if(!window.MDPAPER){CTX.toast('请刷新页面加载打印模块');return}
+  MDPAPER.openPrintDoc(MDPAPER.cardHTML(),'公务员录用考试通用答题卡');
+ };
+ root.querySelector('#mdc-scan').onclick=function(){root.querySelector('#mdc-file').click()};
+ root.querySelector('#mdc-file').onchange=function(e){
+  var f=e.target.files&&e.target.files[0];if(!f)return;
+  if(!window.MDPAPER){CTX.toast('请刷新页面加载识别模块');return}
+  var img=new Image(),url=URL.createObjectURL(f);
+  img.onload=function(){
+   try{
+    var qs=state.paper.qs,maxN=0;qs.forEach(function(x){if(x.n>maxN)maxN=x.n});
+    var r=MDPAPER.recognize(img,maxN);
+    if(!r.ok){CTX.toast(r.err);return}
+    state.pick={};var picked=0;
+    qs.forEach(function(x){if(r.pick[x.n]){state.pick[x.n]=r.pick[x.n];picked++}});
+    state.scanInfo='📷 拍照识别完成：识别 '+picked+' 题，未识别 '+(maxN-picked)+' 题（未识别按未作答计）。下方仅列错题，点「看全部题」可逐题核对改选，确认后点「写入记卷」。';
+    state.tab='check';state.showAll=false;render();
+    CTX.toast('识别 '+picked+' 题，请核对后写入记卷');
+   }catch(err){CTX.toast('识别失败：'+err.message)}
+   finally{URL.revokeObjectURL(url)}
+  };
+  img.onerror=function(){URL.revokeObjectURL(url);CTX.toast('图片读取失败')};
+  img.src=url;
+ };
  root.querySelector('#mdc-save').onclick=savePaper;
 }
 
 function setPaper(p){
  if(!p){CTX.toast('没有内置试卷数据');return}
- state={paper:p,pick:{},tab:'card',showAll:false,elapsed:0};
+ state={paper:p,pick:{},tab:'card',showAll:false,elapsed:0,scanInfo:''};
  startAt=Date.now();clearInterval(timer);
  timer=setInterval(function(){if(state){state.elapsed=Date.now()-startAt;var b=document.querySelector('#mdc-root .mdc-bar b:last-child');if(b)b.textContent=mmss(state.elapsed)}},1000);
  render();

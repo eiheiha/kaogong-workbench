@@ -1,0 +1,230 @@
+/* 打印试卷 + 通用A4答题卡 + 拍照识别涂卡 → 判分分析。独立模块，不触碰原打印代码。 */
+(function(){
+/* 统一坐标（mm，A4 210×297）：打印与识别共用同一套常量，保证严格对齐 */
+var CARD={W:210,H:297,mark:6,marks:[[4,4],[200,4],[4,287],[200,287]],
+ top:52,rowH:31,numH:5,optH:5.6,left:10,grpW:46,slotW:9.2,boxW:4.4,boxH:5.0,rows:7,perRow:20};
+var SCALE=4; /* 识别标准画布 840×1188 px */
+function boxCenter(n,li){
+ var row=Math.floor((n-1)/CARD.perRow),col=(n-1)%CARD.perRow;
+ var grp=Math.floor(col/5),inG=col%5;
+ return [CARD.left+grp*CARD.grpW+inG*CARD.slotW+CARD.slotW/2,
+         CARD.top+row*CARD.rowH+CARD.numH+li*CARD.optH+CARD.optH/2];
+}
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+
+/* ---------- 1. Markdown 真题 → A4 试卷（隐藏答案与解析） ---------- */
+function mdToPaper(md,title){
+ var s=String(md||'').replace(/\r\n/g,'\n');
+ s=s.replace(/^---\n[\s\S]*?\n---\n/,'');
+ s=s.replace(/<!-- gwy:overview:start -->[\s\S]*?<!-- gwy:overview:end -->/g,'');
+ s=s.replace(/<details>[\s\S]*?<\/details>/g,'');
+ s=s.replace(/^>\s*候选采集稿.*$/gm,'');
+ var lines=s.split('\n'),out=[],inQ=false,cur=null,titleLine=title||'';
+ function flush(){if(cur){out.push('<div class="q"><div class="qn">'+cur.n+'.</div><div class="qb">'+cur.body.join('')+'</div></div>');cur=null}}
+ for(var i=0;i<lines.length;i++){
+  var l=lines[i].trim();if(!l)continue;
+  if(/^#\s+/.test(l)){titleLine=titleLine||l.replace(/^#\s+/,'');continue}
+  if(/^##\s+题型与作答说明/.test(l)){continue}
+  if(/^##\s+材料\s*\d+/.test(l)){flush();inQ=false;out.push('<div class="mat">'+esc(l.replace(/^##\s+/,''))+'</div>');continue}
+  if(/^##\s+/.test(l)){flush();inQ=false;out.push('<div class="sec">'+esc(l.replace(/^##\s+/,''))+'</div>');continue}
+  var qm=l.match(/^###\s+第\s*(\d+)\s*题/);
+  if(qm){flush();inQ=true;cur={n:+qm[1],body:[]};continue}
+  var im=l.match(/^!\[[^\]]*\]\(([^)]+)\)$/);
+  if(im){
+   var fn=im[1].split('/').pop(),src=(window.MDPAPER_IMG||{})[fn];
+   var html=src?'<img class="fig" src="'+src+'">':'<div class="figmiss">[图表见原题库]</div>';
+   if(cur)cur.body.push(html);else out.push(html);
+   continue;
+  }
+  var om=l.match(/^([A-D])[\.、]\s*(.*)$/);
+  if(om&&inQ&&cur){cur.body.push('<div class="opt"><b>'+om[1]+'.</b> '+esc(om[2])+'</div>');continue}
+  var p='<p>'+esc(l)+'</p>';
+  if(cur)cur.body.push(p);else out.push(p);
+ }
+ flush();
+ return {title:titleLine,html:out.join('')};
+}
+function paperHTML(md,title){
+ var r=mdToPaper(md,title);
+ return '<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>'+esc(r.title)+'</title><style>'
+ +'@page{size:A4;margin:14mm 13mm 13mm}*{box-sizing:border-box}body{margin:0;font:10.5pt/1.62 "SimSun","Songti SC",serif;color:#111;background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}'
+ +'.hd{text-align:center;border-bottom:2px solid #222;padding-bottom:7px;margin-bottom:10px}.hd h1{font-size:15pt;margin:0 0 4px;letter-spacing:1px}.hd .sub{font-size:8.5pt;color:#555}'
+ +'.notice{font-size:8.5pt;color:#444;border:1px solid #ccc;padding:6px 9px;margin-bottom:12px;line-height:1.5}'
+ +'.sec{font-size:12pt;font-weight:700;border-left:4px solid #333;padding-left:8px;margin:14px 0 8px;break-after:avoid}'
+ +'.mat{font-size:9.2pt;color:#333;background:#fafafa;border:1px solid #e2e2e2;padding:6px 9px;margin:8px 0;break-inside:avoid}'
+ +'.q{display:flex;gap:6px;margin:0 0 9px;break-inside:avoid;page-break-inside:avoid}.qn{font-weight:700;min-width:24px}.qb{flex:1}'
+ +'.qb p{margin:0 0 3px}.opt{margin:1px 0 1px 10px}.fig{display:block;max-width:100%;margin:5px auto}.figmiss{font-size:8.5pt;color:#888;text-align:center;border:1px dashed #bbb;padding:8px;margin:4px 0}'
+ +'</style></head><body><div class="hd"><h1>'+esc(r.title)+'</h1><div class="sub">姓名 ____________　准考证号 ____________________　考场纪律：独立作答，限时训练</div></div>'
+ +'<div class="notice"><b>注意事项：</b>1. 本试卷仅用于限时刷题训练，答案与解析已隐去；2. 用 2B 铅笔在配套《通用答题卡》上填涂，不要直接在试卷上作答；3. 到点立即停笔，对答案后把错题错因写进错题本。</div>'
+ +r.html+'</body></html>';
+}
+
+/* ---------- 2. 通用 A4 答题卡（一份卡通用 120/130 题，坐标严格固定） ---------- */
+function cardHTML(){
+ var c=CARD,pos=function(x,y){return 'left:'+x+'mm;top:'+y+'mm'};
+ var h='<div class="sheet">';
+ c.marks.forEach(function(m){h+='<div class="mk" style="'+pos(m[0],m[1])+'"></div>'});
+ h+='<div class="ttl" style="left:16mm;top:12mm">公务员录用考试《行政职业能力测验》答题卡（通用练习版）</div>';
+ h+='<div class="info" style="left:16mm;top:20mm">姓名 ________________　准考证号 ______________________　考试日期 ____________　试卷 ________________</div>';
+ h+='<div class="tip" style="left:16mm;top:27mm">填涂样例：<span class="sbox">A</span><span class="sbox on">B</span><span class="sbox">C</span><span class="sbox">D</span>　用 2B 铅笔涂满盖住字母，修改用橡皮擦净；准、满、深、匀、净</div>';
+ h+='<div class="lbar" style="left:203mm;top:'+c.top+'mm;height:'+(c.rows*c.rowH)+'mm"></div>';
+ for(var row=0;row<c.rows;row++){
+  var start=row*c.perRow+1;
+  h+='<div class="rlabel" style="left:2mm;top:'+(c.top+row*c.rowH+2)+'mm">'+(row+1)+'</div>';
+  for(var col=0;col<c.perRow;col++){
+   var n=start+col,grp=Math.floor(col/5),inG=col%5;
+   var cx=c.left+grp*c.grpW+inG*c.slotW+c.slotW/2;
+   h+='<div class="num" style="left:'+(cx-2.2)+'mm;top:'+(c.top+row*c.rowH)+'mm">'+(n<=130?n:'')+'</div>';
+   for(var li=0;li<4;li++){
+    var cy=c.top+row*c.rowH+c.numH+li*c.optH;
+    h+='<div class="box" style="left:'+(cx-c.boxW/2)+'mm;top:'+cy+'mm">'+"ABCD"[li]+'</div>';
+   }
+  }
+ }
+ h+='<div class="foot" style="left:16mm;top:274mm">1–120 题对应陕西行测；121–130 题备用（粉笔模考等 130 题卷）。拍照识别时请铺平、四角定位块完整入镜、光线均匀。</div>';
+ h+='</div>';
+ return '<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>通用答题卡</title><style>'
+ +'@page{size:A4;margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0;width:210mm;height:297mm;background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}'
+ +'.sheet{position:relative;width:210mm;height:297mm;background:#FFF3F5;overflow:hidden}'
+ +'.mk{position:absolute;width:6mm;height:6mm;background:#111}'
+ +'.ttl{position:absolute;width:178mm;text-align:center;font:700 12pt/1.3 "SimHei",sans-serif;color:#222;letter-spacing:.5px}'
+ +'.info{position:absolute;width:178mm;font:9pt/1.4 "SimSun",serif;color:#333}'
+ +'.tip{position:absolute;width:178mm;font:8.5pt/1.4 "SimSun",serif;color:#444}'
+ +'.sbox{display:inline-block;width:3.6mm;height:4mm;border:1px solid #8b6b70;margin:0 1mm;text-align:center;font:8.5pt/4mm "SimSun",serif;color:#b08a90;vertical-align:middle}'
+ +'.sbox.on{background:#222;color:#fff}'
+ +'.num{position:absolute;width:4.4mm;text-align:center;font:700 7pt/5mm "SimSun",serif;color:#222}'
+ +'.box{position:absolute;width:4.4mm;height:5mm;border:.25mm solid #a97e86;text-align:center;font:400 7pt/5mm "SimSun",serif;color:#c69aa1}'
+ +'.lbar{position:absolute;width:2mm;background:#111}'
+ +'.rlabel{position:absolute;font:700 7pt/5mm "SimSun",serif;color:#666}'
+ +'.foot{position:absolute;width:178mm;font:8pt/1.4 "SimSun",serif;color:#666}'
+ +'</style></head><body>'+h+'</body></html>';
+}
+function openPrintDoc(html,title){
+ var b=new Blob([html],{type:'text/html;charset=utf-8'}),url=URL.createObjectURL(b);
+ var w=window.open(url,'_blank');
+ if(w){w.onload=function(){setTimeout(function(){try{w.focus();w.print()}catch(e){}},250)}}
+ setTimeout(function(){URL.revokeObjectURL(url)},120000);
+ return !!w;
+}
+
+/* ---------- 3. 拍照识别：四角定位 → 透视校正 → 网格采样 ---------- */
+function grayOf(img){
+ var w=Math.min(1200,Math.max(600,img.width||800)),sc=w/img.width,h=Math.round(img.height*sc);
+ var cv=document.createElement('canvas');cv.width=w;cv.height=h;
+ var ctx=cv.getContext('2d');ctx.drawImage(img,0,0,w,h);
+ var d=ctx.getImageData(0,0,w,h).data,g=new Uint8ClampedArray(w*h);
+ for(var i=0,p=0;i<d.length;i+=4,p++)g[p]=(d[i]*299+d[i+1]*587+d[i+2]*114)/1000;
+ return {g:g,w:w,h:h};
+}
+function findMarks(gray){
+ var g=gray.g,w=gray.w,h=gray.h,S=600,sc=S/w,H=Math.max(1,Math.round(h*sc));
+ var sm=new Uint8Array(S*H);
+ for(var y=0;y<H;y++)for(var x=0;x<S;x++){
+  var sx=Math.min(w-1,Math.round(x/sc)),sy=Math.min(h-1,Math.round(y/sc));
+  sm[y*S+x]=g[sy*w+sx]<95?1:0;
+ }
+ var seen=new Uint8Array(S*H),blobs=[],q=new Int32Array(S*H);
+ for(var p=0;p<sm.length;p++){
+  if(!sm[p]||seen[p])continue;
+  var head=0,tail=0,n=0,minx=S,maxx=0,miny=H,maxy=0;
+  q[tail++]=p;seen[p]=1;
+  while(head<tail){
+   var z=q[head++],zx=z%S,zy=(z/S)|0;n++;
+   if(zx<minx)minx=zx;if(zx>maxx)maxx=zx;if(zy<miny)miny=zy;if(zy>maxy)maxy=zy;
+   if(zx>0&&sm[z-1]&&!seen[z-1]){seen[z-1]=1;q[tail++]=z-1}
+   if(zx<S-1&&sm[z+1]&&!seen[z+1]){seen[z+1]=1;q[tail++]=z+1}
+   if(zy>0&&sm[z-S]&&!seen[z-S]){seen[z-S]=1;q[tail++]=z-S}
+   if(zy<H-1&&sm[z+S]&&!seen[z+S]){seen[z+S]=1;q[tail++]=z+S}
+  }
+  var bw=maxx-minx+1,bh=maxy-miny+1,ar=bw*bh;
+  if(n>90&&n/ar>0.55&&bw>=8&&bw<=60&&bh>=8&&bh<=60&&Math.abs(bw-bh)<=10)
+   blobs.push({x:(minx+maxx)/2/sc,y:(miny+maxy)/2/sc,n:n});
+ }
+ if(blobs.length<4)return null;
+ blobs.sort(function(a,b){return b.n-a.n});blobs=blobs.slice(0,4);
+ /* 按象限分配 TL/TR/BL/BR */
+ var cx=blobs.reduce(function(a,b){return a+b.x},0)/4,cy=blobs.reduce(function(a,b){return a+b.y},0)/4;
+ var out={};
+ blobs.forEach(function(b){
+  var k=(b.y<cy?'t':'b')+(b.x<cx?'l':'r');out[k]=[b.x,b.y];
+ });
+ return (out.tl&&out.tr&&out.bl&&out.br)?[out.tl,out.tr,out.bl,out.br]:null;
+}
+function solve8(A,b){
+ for(var i=0;i<8;i++){
+  var mx=i;for(var r=i+1;r<8;r++)if(Math.abs(A[r][i])>Math.abs(A[mx][i]))mx=r;
+  if(Math.abs(A[mx][i])<1e-10)return null;
+  var t=A[i];A[i]=A[mx];A[mx]=t;t=b[i];b[i]=b[mx];b[mx]=t;
+  for(var r=i+1;r<8;r++){
+   var f=A[r][i]/A[i][i];for(var c=i;c<8;c++)A[r][c]-=f*A[i][c];b[r]-=f*b[i];
+  }
+ }
+ var x=new Array(8);
+ for(var i=7;i>=0;i--){var v=b[i];for(var c=i+1;c<8;c++)v-=A[i][c]*x[c];x[i]=v/A[i][i]}
+ return x;
+}
+function homography(src,dst){
+ var A=[],b=[];
+ for(var i=0;i<4;i++){
+  var x=src[i][0],y=src[i][1],u=dst[i][0],v=dst[i][1];
+  A.push([x,y,1,0,0,0,-u*x,-u*y]);b.push(u);
+  A.push([0,0,0,x,y,1,-v*x,-v*y]);b.push(v);
+ }
+ return solve8(A,b);
+}
+function warp(gray,src){
+ var dst=[[CARD.marks[0][0]+CARD.mark/2,CARD.marks[0][1]+CARD.mark/2],
+          [CARD.marks[1][0]+CARD.mark/2,CARD.marks[1][1]+CARD.mark/2],
+          [CARD.marks[2][0]+CARD.mark/2,CARD.marks[2][1]+CARD.mark/2],
+          [CARD.marks[3][0]+CARD.mark/2,CARD.marks[3][1]+CARD.mark/2]];
+ var H=homography(src,dst);
+ if(!H)return null;
+ /* 逆变换：标准坐标 → 源图坐标 */
+ var Hi=homography(dst,src);if(!Hi)return null;
+ var W=Math.round(CARD.W*SCALE),HH=Math.round(CARD.H*SCALE),out=new Uint8ClampedArray(W*HH),g=gray.g,gw=gray.w,gh=gray.h;
+ function ap(px,py){var d=Hi[6]*px+Hi[7]*py+1;return [(Hi[0]*px+Hi[1]*py+Hi[2])/d,(Hi[3]*px+Hi[4]*py+Hi[5])/d]}
+ for(var y=0;y<HH;y++)for(var x=0;x<W;x++){
+  var pt=ap(x/SCALE,y/SCALE),u=pt[0],v=pt[1];
+  if(u<0||v<0||u>=gw-1||v>=gh-1){out[y*W+x]=255;continue}
+  var x0=u|0,y0=v|0,fx=u-x0,fy=v-y0,a=g[y0*gw+x0],b=g[y0*gw+x0+1],c=g[(y0+1)*gw+x0],d=g[(y0+1)*gw+x0+1];
+  out[y*W+x]=(a*(1-fx)+b*fx)*(1-fy)+(c*(1-fx)+d*fx)*fy;
+ }
+ return {g:out,w:W,h:HH};
+}
+function recognize(img,maxN){
+ var gray=grayOf(img),mk=findMarks(gray);
+ if(!mk)return {ok:false,err:'没找到四角定位黑块，请重新拍：铺平卡纸、四角黑方块完整入镜、光线均匀'};
+ var std=warp(gray,mk);if(!std)return {ok:false,err:'透视校正失败，请正对卡纸重拍'};
+ var W=std.w,g=std.g,pick={},conf={},empty=0;
+ for(var n=1;n<=maxN;n++){
+  var vals=[];
+  for(var li=0;li<4;li++){
+   var cc=boxCenter(n,li),cx=cc[0]*SCALE,cy=cc[1]*SCALE;
+   var hw=CARD.boxW*SCALE*0.32,hh=CARD.boxH*SCALE*0.32,dark=0,tot=0;
+   for(var y=Math.round(cy-hh);y<=Math.round(cy+hh);y++)for(var x=Math.round(cx-hw);x<=Math.round(cx+hw);x++){
+    if(x<0||y<0||x>=W||y>=std.h)continue;
+    tot++;if(g[y*W+x]<115)dark++;
+   }
+   vals.push(tot?dark/tot:0);
+  }
+  var bi=0;for(var i=1;i<4;i++)if(vals[i]>vals[bi])bi=i;
+  var second=0;for(var i=0;i<4;i++)if(i!==bi&&vals[i]>second)second=vals[i];
+  if(vals[bi]>0.20&&vals[bi]>second*1.35){pick[n]='ABCD'[bi];conf[n]=Math.round(Math.min(99,vals[bi]*100))}
+  else{empty++;conf[n]=0}
+ }
+ return {ok:true,pick:pick,conf:conf,empty:empty,marks:mk};
+}
+
+/* ---------- 4. 判分与分析 ---------- */
+function analyze(paper,pick){
+ var by={},done=0,right=0,wrong=[];
+ (paper.mods||[]).forEach(function(m){by[m[0]]={name:m[1],t:0,c:0,d:0}});
+ paper.qs.forEach(function(q){
+  var b=by[q.m]||(by[q.m]={name:q.m,t:0,c:0,d:0});b.t++;
+  if(pick[q.n]){done++;b.d++;if(pick[q.n]===q.a){right++;b.c++}else wrong.push(q)}
+ });
+ return {done:done,right:right,rate:done?Math.round(right/done*100):0,by:by,wrong:wrong,total:paper.qs.length};
+}
+window.MDPAPER={CARD:CARD,boxCenter:boxCenter,mdToPaper:mdToPaper,paperHTML:paperHTML,cardHTML:cardHTML,
+ openPrintDoc:openPrintDoc,recognize:recognize,analyze:analyze,_gray:grayOf,_marks:findMarks,_warp:warp};
+})();
