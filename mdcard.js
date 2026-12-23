@@ -70,8 +70,8 @@ function render(){
  var p=state.paper,st=stats(),q=p.qs;
  var h='<div class="mdc-wrap">';
  h+='<div class="mdc-head"><div><b v>📝 Markdown 答题卡</b><div class="mdc-sub">'+esc(p.name)+' · '+q.length+' 题</div></div><button class="mdc-x" id="mdc-close">✕</button></div>';
- h+='<div class="mdc-bar"><span>已答 <b>'+st.done+'</b>/'+st.total+'</span><span>答对 <b>'+st.right+'</b></span><span>正确率 <b>'+st.rate+'%</b></span><span>用时 <b>'+mmss(state.elapsed)+'</b></span></div>';
- h+='<div class="mdc-tools"><button id="mdc-print-paper">📄 打印试卷</button><button id="mdc-print-card">🗂 打印答题卡</button><button id="mdc-export-pdf">📥 导出PDF</button><button id="mdc-scan">📷 拍照识别</button></div>';
+ h+='<div class="mdc-bar"><span>已答 <b>'+st.done+'</b>/'+st.total+'</span><span>答对 <b>'+st.right+'</b></span><span>正确率 <b>'+st.rate+'%</b></span><span>用时 <b id="mdc-elapsed">'+mmss(state.elapsed)+'</b></span></div>';
+ h+='<div class="mdc-tools"><button id="mdc-print-paper">📄 打印试卷 / 导出PDF</button><button id="mdc-print-card">🗂 打印答题卡 / 导出PDF</button><button id="mdc-scan">📷 拍照识别</button></div>';
  h+='<input type="file" id="mdc-file" accept="image/*" capture="environment" style="display:none">';
  h+='<div class="mdc-tabs"><button class="'+(state.tab==='card'?'on':'')+'" id="mdc-tab-card">答题卡</button><button class="'+(state.tab==='check'?'on':'')+'" id="mdc-tab-check">核对 / 解析</button><button class="'+(state.tab==='import'?'on':'')+'" id="mdc-tab-import">换卷 / 导入 MD</button></div>';
  if(state.tab==='card'){
@@ -161,21 +161,11 @@ function render(){
  root.querySelector('#mdc-print-paper').onclick=function(){
   if(!window.MDPAPER){CTX.toast('请刷新页面加载打印模块');return}
   var md=state.paper.md||(window.MDPAPER_DATA&&window.MDPAPER_DATA.md)||'';
-  if(!MDPAPER.openPrintDoc(MDPAPER.paperHTML(md,state.paper.name),state.paper.name))
-   CTX.toast('弹窗被拦截，请允许弹窗后重试');
+  MDPAPER.preview(MDPAPER.paperHTML(md,state.paper.name),state.paper.name,CTX.toast);
  };
  root.querySelector('#mdc-print-card').onclick=function(){
   if(!window.MDPAPER){CTX.toast('请刷新页面加载打印模块');return}
-  if(!MDPAPER.openPrintDoc(MDPAPER.cardHTML(),'公务员录用考试通用答题卡'))
-   CTX.toast('弹窗被拦截，请允许弹窗后重试');
- };
- root.querySelector('#mdc-export-pdf').onclick=function(){
-  if(!window.MDPAPER){CTX.toast('请刷新页面加载打印模块');return}
-  var md=state.paper.md||(window.MDPAPER_DATA&&window.MDPAPER_DATA.md)||'';
-  CTX.toast('正在生成试卷 PDF…');
-  MDPAPER.exportPDF(MDPAPER.paperHTML(md,state.paper.name),String(state.paper.name||'试卷').replace(/[\\/:*?"<>|]/g,''))
-   .then(function(r){CTX.toast('PDF 已导出：'+r.pages+' 页')})
-   .catch(function(e){CTX.toast('导出失败：'+e.message+'（可点「打印试卷」→ 打印/存 PDF）')});
+  MDPAPER.preview(MDPAPER.cardHTML(),'公务员录用考试通用答题卡',CTX.toast);
  };
  root.querySelector('#mdc-scan').onclick=function(){root.querySelector('#mdc-file').click()};
  root.querySelector('#mdc-file').onchange=function(e){
@@ -205,7 +195,7 @@ function setPaper(p){
  if(!p){CTX.toast('没有内置试卷数据');return}
  state={paper:p,pick:{},tab:'card',showAll:false,elapsed:0,scanInfo:''};
  startAt=Date.now();clearInterval(timer);
- timer=setInterval(function(){if(state){state.elapsed=Date.now()-startAt;var b=document.querySelector('#mdc-root .mdc-bar b:last-child');if(b)b.textContent=mmss(state.elapsed)}},1000);
+ timer=setInterval(function(){if(state){state.elapsed=Date.now()-startAt;var b=document.getElementById('mdc-elapsed');if(b)b.textContent=mmss(state.elapsed)}},1000);
  render();
 }
 

@@ -22,7 +22,7 @@ function mdToPaper(md,title){
  var lines=s.split('\n'),out=[],inQ=false,cur=null,titleLine=title||'',skip=false;
  function fmt(t){
   var x=esc(t);
-  x=x.replace(/&lt;ins&gt;((?:&amp;nbsp;|&nbsp;|\s| )+)&lt;\/ins&gt;/g,'<span class="blank">______</span>');
+  x=x.replace(/&lt;ins&gt;((?:&amp;nbsp;|&nbsp;|\s| )+)&lt;\/ins&gt;/g,'<span class="blank"></span>');
   x=x.replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>');
   return x;
  }
@@ -63,13 +63,7 @@ function mdToPaper(md,title){
  flush();
  return {title:titleLine,html:out.join('')};
 }
-function barHTML(){
- return '<div class="bar"><b>🖨 打印页 · A4</b><span>缩放 100% · 边距无 · 勾选背景图形</span>'
- +'<button onclick="window.print()">打印 / 存 PDF</button><button class="ghost" onclick="window.close()">关闭</button></div>';
-}
-var BAR_CSS='.bar{position:sticky;top:0;z-index:99;background:#F5F3FF;border-bottom:1px solid #D8D4EC;padding:7px 12px;display:flex;gap:8px;align-items:center;font:12px/1.4 "Microsoft YaHei",sans-serif;color:#534AB7}'
- +'.bar span{color:#6B6B7B;font-size:11px;flex:1}.bar button{border:1px solid #534AB7;background:#534AB7;color:#fff;border-radius:8px;padding:6px 12px;font-size:12px;cursor:pointer}'
- +'.bar button.ghost{background:#fff;color:#534AB7}@media print{.bar{display:none!important}}';
+var BAR_CSS='';
 function paperHTML(md,title){
  var r=mdToPaper(md,title);
  return '<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>'+esc(r.title)+'</title><style>'
@@ -79,10 +73,10 @@ function paperHTML(md,title){
  +'.sec{font-size:12pt;font-weight:700;border-left:4px solid #333;padding-left:8px;margin:14px 0 8px;break-after:avoid}'
  +'.mat{font-size:9.2pt;color:#333;background:#fafafa;border:1px solid #e2e2e2;padding:6px 9px;margin:8px 0;break-inside:avoid}'
  +'.q{display:flex;gap:6px;margin:0 0 9px;break-inside:avoid;page-break-inside:avoid}.qn{font-weight:700;min-width:24px}.qb{flex:1}'
- +'.blank{display:inline-block;border-bottom:1px solid #333;min-width:24px;height:1em;vertical-align:middle}'
+ +'.blank{display:inline-block;border-bottom:1px solid #333;min-width:24px;height:1em;vertical-align:-.15em}'
  +'.tab{border-collapse:collapse;width:100%;font-size:9pt;margin:5px 0}.tab td{border:1px solid #888;padding:3px 6px}'
  +'.qb p{margin:0 0 3px}.opt{margin:1px 0 1px 10px}.fig{display:block;max-width:100%;margin:5px auto}.figmiss{font-size:8.5pt;color:#888;text-align:center;border:1px dashed #bbb;padding:8px;margin:4px 0}'
- +'</style></head><body>'+barHTML()+'<div class="hd"><h1>'+esc(r.title)+'</h1><div class="sub">姓名 ____________　准考证号 ____________________　考场纪律：独立作答，限时训练</div></div>'
+ +'</style></head><body><div class="hd"><h1>'+esc(r.title)+'</h1><div class="sub">姓名 ____________　准考证号 ____________________　考场纪律：独立作答，限时训练</div></div>'
  +'<div class="notice"><b>注意事项：</b>1. 本试卷仅用于限时刷题训练，答案与解析已隐去；2. 用 2B 铅笔在配套《通用答题卡》上填涂，不要直接在试卷上作答；3. 到点立即停笔，对答案后把错题错因写进错题本。</div>'
  +r.html+'</body></html>';
 }
@@ -125,15 +119,35 @@ function cardHTML(){
  +'.lbar{position:absolute;width:2mm;background:#111}'
  +'.rlabel{position:absolute;font:700 7pt/5mm "SimSun",serif;color:#666}'
  +'.foot{position:absolute;width:178mm;font:8pt/1.4 "SimSun",serif;color:#666}'
- +'</style></head><body>'+barHTML()+h+'</body></html>';
+ +'</style></head><body>'+h+'</body></html>';
 }
-function openPrintDoc(html,title){
- var b=new Blob([html],{type:'text/html;charset=utf-8'}),url=URL.createObjectURL(b);
- var w=window.open(url,'_blank');
- if(w){try{w.focus()}catch(e){}}
- setTimeout(function(){URL.revokeObjectURL(url)},180000);
- return !!w;
+/* 同页全屏预览：自带返回键与导出 PDF，不新开窗口，手机返回键不会退出 APP */
+function preview(html,name,toast){
+ var old=document.getElementById('mdp-preview');if(old)old.remove();
+ var tip=toast||function(){};
+ var box=document.createElement('div');box.id='mdp-preview';
+ box.style.cssText='position:fixed;inset:0;z-index:99999;background:#F5F3FF;display:flex;flex-direction:column';
+ box.innerHTML='<div id="mdp-bar" style="flex:none;background:#F5F3FF;border-bottom:1px solid #D8D4EC;padding:calc(env(safe-area-inset-top,0px) + 9px) 10px 9px;display:flex;gap:6px;align-items:center;font:12px/1.3 \"Microsoft YaHei\",sans-serif;color:#534AB7">'
+  +'<button id="mdp-back" style="border:1px solid #D8D4EC;background:#fff;color:#534AB7;border-radius:9px;padding:7px 10px;font-size:12px;font-weight:600;cursor:pointer;flex:none">← 返回</button>'
+  +'<b style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px">🖨 '+esc(name||'A4 打印页')+'</b>'
+  +'<button id="mdp-pdf" style="border:1px solid #534AB7;background:#534AB7;color:#fff;border-radius:9px;padding:7px 10px;font-size:12px;font-weight:600;cursor:pointer;flex:none">📥 导出 PDF</button>'
+  +'</div><div id="mdp-tip" style="flex:none;background:#fff;border-bottom:1px solid #E8E8E2;padding:5px 10px;font:10.5px/1.4 \"Microsoft YaHei\",sans-serif;color:#6B6B7B">A4 版式已按 100% 排好；点「导出 PDF」保存后可直接打印，电脑端也可在 PDF 中 Ctrl+P。</div>'
+  +'<iframe id="mdp-frame" title="A4预览" style="flex:1;width:100%;border:0;background:#fff"></iframe>';
+ document.body.appendChild(box);
+ function back(){document.removeEventListener('keydown',onKey);box.remove()}
+ function onKey(e){if(e.key==='Escape')back()}
+ document.addEventListener('keydown',onKey);
+ box.querySelector('#mdp-back').onclick=back;
+ box.querySelector('#mdp-pdf').onclick=function(){
+  var btn=box.querySelector('#mdp-pdf');btn.disabled=true;btn.textContent='生成中…';tip('正在生成「'+(name||'打印页')+'」PDF…');
+  exportPDF(html,String(name||'打印页').replace(/[\\/:*?"<>|]/g,''))
+   .then(function(r){btn.disabled=false;btn.textContent='📥 导出 PDF';tip('PDF 已导出：'+r.pages+' 页，可在「文件管理/Download/考公罗盘」打开打印')})
+   .catch(function(e){btn.disabled=false;btn.textContent='📥 导出 PDF';tip('导出失败：'+e.message)});
+ };
+ box.querySelector('#mdp-frame').srcdoc=html;
+ return true;
 }
+function openPrintDoc(html,title){return preview(html,title)}
 /* 直接导出 PDF：隐藏 iframe 按 A4 高度分片截图 → jsPDF 逐页 → 走 APP 的 deliverBlob 落地 */
 function exportPDF(html,name){
  function load(src,chk){return new Promise(function(res,rej){
@@ -293,5 +307,5 @@ function analyze(paper,pick){
  return {done:done,right:right,rate:done?Math.round(right/done*100):0,by:by,wrong:wrong,total:paper.qs.length};
 }
 window.MDPAPER={CARD:CARD,boxCenter:boxCenter,mdToPaper:mdToPaper,paperHTML:paperHTML,cardHTML:cardHTML,
- openPrintDoc:openPrintDoc,exportPDF:exportPDF,recognize:recognize,analyze:analyze,_gray:grayOf,_marks:findMarks,_warp:warp};
+ openPrintDoc:openPrintDoc,preview:preview,exportPDF:exportPDF,recognize:recognize,analyze:analyze,_gray:grayOf,_marks:findMarks,_warp:warp};
 })();
