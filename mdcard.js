@@ -71,7 +71,7 @@ function render(){
  var h='<div class="mdc-wrap">';
  h+='<div class="mdc-head"><div><b v>📝 Markdown 答题卡</b><div class="mdc-sub">'+esc(p.name)+' · '+q.length+' 题</div></div><button class="mdc-x" id="mdc-close">✕</button></div>';
  h+='<div class="mdc-bar"><span>已答 <b>'+st.done+'</b>/'+st.total+'</span><span>答对 <b>'+st.right+'</b></span><span>正确率 <b>'+st.rate+'%</b></span><span>用时 <b>'+mmss(state.elapsed)+'</b></span></div>';
- h+='<div class="mdc-tools"><button id="mdc-print-paper">📄 打印试卷</button><button id="mdc-print-card">🗂 打印答题卡</button><button id="mdc-scan">📷 拍照识别</button></div>';
+ h+='<div class="mdc-tools"><button id="mdc-print-paper">📄 打印试卷</button><button id="mdc-print-card">🗂 打印答题卡</button><button id="mdc-export-pdf">📥 导出PDF</button><button id="mdc-scan">📷 拍照识别</button></div>';
  h+='<input type="file" id="mdc-file" accept="image/*" capture="environment" style="display:none">';
  h+='<div class="mdc-tabs"><button class="'+(state.tab==='card'?'on':'')+'" id="mdc-tab-card">答题卡</button><button class="'+(state.tab==='check'?'on':'')+'" id="mdc-tab-check">核对 / 解析</button><button class="'+(state.tab==='import'?'on':'')+'" id="mdc-tab-import">换卷 / 导入 MD</button></div>';
  if(state.tab==='card'){
@@ -108,9 +108,13 @@ function render(){
    h+='</div>';
   });
  }else{
-  h+='<div class="mdc-card"><div class="mdc-tip" style="margin-top:0">内置《2025 陕西行测》119 题；也可粘贴 gwy-zhenti 仓库任意 Markdown（含「### 第 N 题」和「&lt;details&gt; 参考答案」）自动解析。</div>';
-  h+='<button class="mdc-btn primary" id="mdc-builtin">载入内置：2025 陕西行测</button>';
-  h+='<textarea id="mdc-md" class="mdc-ta" placeholder="粘贴 Markdown 试卷全文…"></textarea>';
+  h+='<div class="mdc-card"><div class="mdc-tip" style="margin-top:0">选年份/卷种载入真题（首次需联网下载，之后本地缓存）；也可粘贴任意 gwy-zhenti Markdown 解析。</div>';
+  var cat=window.MDPAPER_CATALOG||[];
+  h+='<select id="mdc-catalog" style="width:100%;border:1px solid var(--line,#E8E8E2);border-radius:10px;padding:9px;font-size:12px;background:var(--card,#fff);color:var(--text,#2C2C2A);margin-bottom:8px">';
+  cat.forEach(function(c,i){h+='<option value="'+i+'"'+(c.builtin?' selected':'')+'>'+esc(c.label)+'</option>'});
+  h+='</select><button class="mdc-btn primary" id="mdc-cat-load">载入所选试卷</button>';
+  h+='<div id="mdc-cat-msg" class="mdc-tip"></div>';
+  h+='<textarea id="mdc-md" class="mdc-ta" placeholder="或粘贴 Markdown 试卷全文…"></textarea>';
   h+='<button class="mdc-btn" id="mdc-parse">解析并生成答题卡</button><div id="mdc-err" class="mdc-err"></div></div>';
  }
  h+='<div class="mdc-foot"><button class="mdc-btn" id="mdc-save">写入「记卷」</button></div>';
@@ -133,7 +137,22 @@ function render(){
   }});
  }
  if(state.tab==='import'){
-  root.querySelector('#mdc-builtin').onclick=function(){setPaper(loadBuiltin())};
+  root.querySelector('#mdc-cat-load').onclick=function(){
+   var cat=window.MDPAPER_CATALOG||[],c=cat[+root.querySelector('#mdc-catalog').value],msg=root.querySelector('#mdc-cat-msg');
+   if(!c)return;
+   if(c.builtin){setPaper(loadBuiltin());msg.textContent='已载入内置真题（含 29 张图表）';return}
+   var key='kg_mdpaper_'+c.id,cached='';
+   try{cached=localStorage.getItem(key)||''}catch(e){}
+   if(cached.length>10000){try{var cp=parseMD(cached);cp.md=cached;cp.name=c.label;setPaper(cp);msg.textContent='已从本地缓存载入';return}catch(e){}}
+   msg.textContent='正在联网下载 '+c.label+' …';
+   fetch('https://raw.githubusercontent.com/BoGong2000/gwy-zhenti/main/'+encodeURI(c.path))
+    .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.text()})
+    .then(function(txt){
+     var p=parseMD(txt);p.md=txt;p.name=c.label;
+     try{localStorage.setItem(key,txt)}catch(e){}
+     setPaper(p);
+    }).catch(function(e){msg.textContent='下载失败：'+e.message+'（需联网，或粘贴 Markdown 导入）'});
+  };
   root.querySelector('#mdc-parse').onclick=function(){
    try{setPaper(parseMD(root.querySelector('#mdc-md').value))}
    catch(e){root.querySelector('#mdc-err').textContent=e.message}
@@ -142,11 +161,21 @@ function render(){
  root.querySelector('#mdc-print-paper').onclick=function(){
   if(!window.MDPAPER){CTX.toast('请刷新页面加载打印模块');return}
   var md=state.paper.md||(window.MDPAPER_DATA&&window.MDPAPER_DATA.md)||'';
-  MDPAPER.openPrintDoc(MDPAPER.paperHTML(md,state.paper.name),state.paper.name);
+  if(!MDPAPER.openPrintDoc(MDPAPER.paperHTML(md,state.paper.name),state.paper.name))
+   CTX.toast('弹窗被拦截，请允许弹窗后重试');
  };
  root.querySelector('#mdc-print-card').onclick=function(){
   if(!window.MDPAPER){CTX.toast('请刷新页面加载打印模块');return}
-  MDPAPER.openPrintDoc(MDPAPER.cardHTML(),'公务员录用考试通用答题卡');
+  if(!MDPAPER.openPrintDoc(MDPAPER.cardHTML(),'公务员录用考试通用答题卡'))
+   CTX.toast('弹窗被拦截，请允许弹窗后重试');
+ };
+ root.querySelector('#mdc-export-pdf').onclick=function(){
+  if(!window.MDPAPER){CTX.toast('请刷新页面加载打印模块');return}
+  var md=state.paper.md||(window.MDPAPER_DATA&&window.MDPAPER_DATA.md)||'';
+  CTX.toast('正在生成试卷 PDF…');
+  MDPAPER.exportPDF(MDPAPER.paperHTML(md,state.paper.name),String(state.paper.name||'试卷').replace(/[\\/:*?"<>|]/g,''))
+   .then(function(r){CTX.toast('PDF 已导出：'+r.pages+' 页')})
+   .catch(function(e){CTX.toast('导出失败：'+e.message+'（可点「打印试卷」→ 打印/存 PDF）')});
  };
  root.querySelector('#mdc-scan').onclick=function(){root.querySelector('#mdc-file').click()};
  root.querySelector('#mdc-file').onchange=function(e){

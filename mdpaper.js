@@ -19,12 +19,20 @@ function mdToPaper(md,title){
  s=s.replace(/<!-- gwy:overview:start -->[\s\S]*?<!-- gwy:overview:end -->/g,'');
  s=s.replace(/<details>[\s\S]*?<\/details>/g,'');
  s=s.replace(/^>\s*候选采集稿.*$/gm,'');
- var lines=s.split('\n'),out=[],inQ=false,cur=null,titleLine=title||'';
+ var lines=s.split('\n'),out=[],inQ=false,cur=null,titleLine=title||'',skip=false;
+ function fmt(t){
+  var x=esc(t);
+  x=x.replace(/&lt;ins&gt;((?:&amp;nbsp;|&nbsp;|\s| )+)&lt;\/ins&gt;/g,'<span class="blank">______</span>');
+  x=x.replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>');
+  return x;
+ }
  function flush(){if(cur){out.push('<div class="q"><div class="qn">'+cur.n+'.</div><div class="qb">'+cur.body.join('')+'</div></div>');cur=null}}
  for(var i=0;i<lines.length;i++){
   var l=lines[i].trim();if(!l)continue;
   if(/^#\s+/.test(l)){titleLine=titleLine||l.replace(/^#\s+/,'');continue}
-  if(/^##\s+题型与作答说明/.test(l)){continue}
+  if(/^##\s+题型与作答说明/.test(l)){skip=true;continue}
+  if(skip){if(/^##\s+/.test(l)){skip=false}else continue}
+  if(/^##\s+题目\s*$/.test(l)){flush();inQ=false;continue}
   if(/^##\s+材料\s*\d+/.test(l)){flush();inQ=false;out.push('<div class="mat">'+esc(l.replace(/^##\s+/,''))+'</div>');continue}
   if(/^##\s+/.test(l)){flush();inQ=false;out.push('<div class="sec">'+esc(l.replace(/^##\s+/,''))+'</div>');continue}
   var qm=l.match(/^###\s+第\s*(\d+)\s*题/);
@@ -32,29 +40,49 @@ function mdToPaper(md,title){
   var im=l.match(/^!\[[^\]]*\]\(([^)]+)\)$/);
   if(im){
    var fn=im[1].split('/').pop(),src=(window.MDPAPER_IMG||{})[fn];
-   var html=src?'<img class="fig" src="'+src+'">':'<div class="figmiss">[图表见原题库]</div>';
+   var html=src?'<img class="fig" src="'+src+'">':'<div class="figmiss">[图表见原题库，可在线下载该卷后重试]</div>';
    if(cur)cur.body.push(html);else out.push(html);
    continue;
   }
+  if(/^\|/.test(l)){
+   var tb=[],j=i;
+   while(j<lines.length&&/^\|/.test(lines[j].trim())){tb.push(lines[j].trim());j++}
+   i=j-1;
+   var rows=tb.filter(function(r){return !/^\|[\s\-:|]+\|$/.test(r)}).map(function(r){
+    return '<tr>'+r.replace(/^\||\|$/g,'').split('|').map(function(c){return '<td>'+fmt(c.trim())+'</td>'}).join('')+'</tr>';
+   });
+   var tbl='<table class="tab">'+rows.join('')+'</table>';
+   if(cur)cur.body.push(tbl);else out.push(tbl);
+   continue;
+  }
   var om=l.match(/^([A-D])[\.、]\s*(.*)$/);
-  if(om&&inQ&&cur){cur.body.push('<div class="opt"><b>'+om[1]+'.</b> '+esc(om[2])+'</div>');continue}
-  var p='<p>'+esc(l)+'</p>';
+  if(om&&inQ&&cur){cur.body.push('<div class="opt"><b>'+om[1]+'.</b> '+fmt(om[2])+'</div>');continue}
+  var p='<p>'+fmt(l)+'</p>';
   if(cur)cur.body.push(p);else out.push(p);
  }
  flush();
  return {title:titleLine,html:out.join('')};
 }
+function barHTML(){
+ return '<div class="bar"><b>🖨 打印页 · A4</b><span>缩放 100% · 边距无 · 勾选背景图形</span>'
+ +'<button onclick="window.print()">打印 / 存 PDF</button><button class="ghost" onclick="window.close()">关闭</button></div>';
+}
+var BAR_CSS='.bar{position:sticky;top:0;z-index:99;background:#F5F3FF;border-bottom:1px solid #D8D4EC;padding:7px 12px;display:flex;gap:8px;align-items:center;font:12px/1.4 "Microsoft YaHei",sans-serif;color:#534AB7}'
+ +'.bar span{color:#6B6B7B;font-size:11px;flex:1}.bar button{border:1px solid #534AB7;background:#534AB7;color:#fff;border-radius:8px;padding:6px 12px;font-size:12px;cursor:pointer}'
+ +'.bar button.ghost{background:#fff;color:#534AB7}@media print{.bar{display:none!important}}';
 function paperHTML(md,title){
  var r=mdToPaper(md,title);
  return '<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>'+esc(r.title)+'</title><style>'
- +'@page{size:A4;margin:14mm 13mm 13mm}*{box-sizing:border-box}body{margin:0;font:10.5pt/1.62 "SimSun","Songti SC",serif;color:#111;background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}'
+ +'@page{size:A4;margin:14mm 13mm 13mm}*{box-sizing:border-box}body{margin:0;font:10.5pt/1.62 "SimSun","Songti SC",serif;color:#111;background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}'+BAR_CSS
  +'.hd{text-align:center;border-bottom:2px solid #222;padding-bottom:7px;margin-bottom:10px}.hd h1{font-size:15pt;margin:0 0 4px;letter-spacing:1px}.hd .sub{font-size:8.5pt;color:#555}'
  +'.notice{font-size:8.5pt;color:#444;border:1px solid #ccc;padding:6px 9px;margin-bottom:12px;line-height:1.5}'
  +'.sec{font-size:12pt;font-weight:700;border-left:4px solid #333;padding-left:8px;margin:14px 0 8px;break-after:avoid}'
  +'.mat{font-size:9.2pt;color:#333;background:#fafafa;border:1px solid #e2e2e2;padding:6px 9px;margin:8px 0;break-inside:avoid}'
  +'.q{display:flex;gap:6px;margin:0 0 9px;break-inside:avoid;page-break-inside:avoid}.qn{font-weight:700;min-width:24px}.qb{flex:1}'
+ +'.blank{display:inline-block;border-bottom:1px solid #333;min-width:24px;height:1em;vertical-align:middle}'
+ +'.tab{border-collapse:collapse;width:100%;font-size:9pt;margin:5px 0}.tab td{border:1px solid #888;padding:3px 6px}'
  +'.qb p{margin:0 0 3px}.opt{margin:1px 0 1px 10px}.fig{display:block;max-width:100%;margin:5px auto}.figmiss{font-size:8.5pt;color:#888;text-align:center;border:1px dashed #bbb;padding:8px;margin:4px 0}'
- +'</style></head><body><div class="hd"><h1>'+esc(r.title)+'</h1><div class="sub">姓名 ____________　准考证号 ____________________　考场纪律：独立作答，限时训练</div></div>'
+ +'</style></head><body>'+barHTML()+'<div class="hd"><h1>'+esc(r.title)+'</h1><div class="sub">姓名 ____________　准考证号 ____________________　考场纪律：独立作答，限时训练</div></div>'
  +'<div class="notice"><b>注意事项：</b>1. 本试卷仅用于限时刷题训练，答案与解析已隐去；2. 用 2B 铅笔在配套《通用答题卡》上填涂，不要直接在试卷上作答；3. 到点立即停笔，对答案后把错题错因写进错题本。</div>'
  +r.html+'</body></html>';
 }
@@ -84,7 +112,7 @@ function cardHTML(){
  h+='<div class="foot" style="left:16mm;top:274mm">1–120 题对应陕西行测；121–130 题备用（粉笔模考等 130 题卷）。拍照识别时请铺平、四角定位块完整入镜、光线均匀。</div>';
  h+='</div>';
  return '<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>通用答题卡</title><style>'
- +'@page{size:A4;margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0;width:210mm;height:297mm;background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}'
+ +'@page{size:A4;margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0;width:210mm;min-height:297mm;background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}'+BAR_CSS
  +'.sheet{position:relative;width:210mm;height:297mm;background:#FFF3F5;overflow:hidden}'
  +'.mk{position:absolute;width:6mm;height:6mm;background:#111}'
  +'.ttl{position:absolute;width:178mm;text-align:center;font:700 12pt/1.3 "SimHei",sans-serif;color:#222;letter-spacing:.5px}'
@@ -97,14 +125,53 @@ function cardHTML(){
  +'.lbar{position:absolute;width:2mm;background:#111}'
  +'.rlabel{position:absolute;font:700 7pt/5mm "SimSun",serif;color:#666}'
  +'.foot{position:absolute;width:178mm;font:8pt/1.4 "SimSun",serif;color:#666}'
- +'</style></head><body>'+h+'</body></html>';
+ +'</style></head><body>'+barHTML()+h+'</body></html>';
 }
 function openPrintDoc(html,title){
  var b=new Blob([html],{type:'text/html;charset=utf-8'}),url=URL.createObjectURL(b);
  var w=window.open(url,'_blank');
- if(w){w.onload=function(){setTimeout(function(){try{w.focus();w.print()}catch(e){}},250)}}
- setTimeout(function(){URL.revokeObjectURL(url)},120000);
+ if(w){try{w.focus()}catch(e){}}
+ setTimeout(function(){URL.revokeObjectURL(url)},180000);
  return !!w;
+}
+/* 直接导出 PDF：隐藏 iframe 按 A4 高度分片截图 → jsPDF 逐页 → 走 APP 的 deliverBlob 落地 */
+function exportPDF(html,name){
+ function load(src,chk){return new Promise(function(res,rej){
+  if(chk())return res();
+  var s=document.createElement('script');s.src=src;s.onload=res;s.onerror=function(){rej(new Error('加载 '+src+' 失败'))};document.head.appendChild(s);
+ })}
+ return load('vendor/html2canvas.min.js',function(){return !!window.html2canvas})
+ .then(function(){return load('vendor/jspdf.umd.min.js',function(){return !!(window.jspdf&&window.jspdf.jsPDF)})})
+ .then(function(){
+  return new Promise(function(res,rej){
+   var fr=document.createElement('iframe');
+   fr.style.cssText='position:fixed;left:-99999px;top:0;width:794px;height:1123px;border:0';
+   fr.srcdoc=html;
+   fr.onload=function(){setTimeout(function(){
+    try{
+     var doc=fr.contentDocument,bar=doc.querySelector('.bar');if(bar)bar.remove();
+     return window.html2canvas(doc.body,{scale:1.25,useCORS:true,backgroundColor:'#fff',width:794,windowWidth:794})
+     .then(function(cv){
+      var pdf=new window.jspdf.jsPDF({unit:'mm',format:'a4',compress:true});
+      var pageH=Math.round(1123*1.25),off=0,first=true;
+      while(off<cv.height){
+       var sh=Math.min(pageH,cv.height-off),pc=document.createElement('canvas');
+       pc.width=cv.width;pc.height=sh;pc.getContext('2d').drawImage(cv,0,off,cv.width,sh,0,0,cv.width,sh);
+       if(!first)pdf.addPage();first=false;
+       pdf.addImage(pc.toDataURL('image/jpeg',0.92),'JPEG',0,0,210,sh*210/cv.width);
+       off+=sh;
+      }
+      var blob=pdf.output('blob');
+      if(typeof deliverBlob==='function')deliverBlob(blob,name+'.pdf','application/pdf');
+      else{var u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=name+'.pdf';document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(u)},60000)}
+      fr.remove();res({pages:pdf.getNumberOfPages()});
+     }).catch(function(e){fr.remove();rej(e)});
+    }catch(e){fr.remove();rej(e)}
+   },300)};
+   fr.onerror=function(){fr.remove();rej(new Error('打印页加载失败'))};
+   document.body.appendChild(fr);
+  });
+ });
 }
 
 /* ---------- 3. 拍照识别：四角定位 → 透视校正 → 网格采样 ---------- */
@@ -226,5 +293,5 @@ function analyze(paper,pick){
  return {done:done,right:right,rate:done?Math.round(right/done*100):0,by:by,wrong:wrong,total:paper.qs.length};
 }
 window.MDPAPER={CARD:CARD,boxCenter:boxCenter,mdToPaper:mdToPaper,paperHTML:paperHTML,cardHTML:cardHTML,
- openPrintDoc:openPrintDoc,recognize:recognize,analyze:analyze,_gray:grayOf,_marks:findMarks,_warp:warp};
+ openPrintDoc:openPrintDoc,exportPDF:exportPDF,recognize:recognize,analyze:analyze,_gray:grayOf,_marks:findMarks,_warp:warp};
 })();
