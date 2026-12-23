@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v246';
+var APP_VER='v247';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -4958,6 +4958,7 @@ function renderAdd(){
  var p=UI.editPaper?getPaper(UI.editPaper):null,isX=UI.paperType==='xingce';
  var h='<div class="head"><h1>'+(p?'编辑套卷':'记一套卷')+'</h1>'+(p?'<button class="btn sm" data-act="cancel-edit">取消</button>':'')+'</div>';
  h+='<button class="btn wide" data-act="add-mode" data-v="practice" style="margin-bottom:10px;background:var(--tealbg);border-color:#B9E4D3;color:var(--teal)">📘 记练习册正确率（按资料库专题）→</button>';
+ h+='<button class="btn wide" data-act="mdcard-open" style="margin-bottom:10px;background:var(--purplebg);border-color:#CFCBF0;color:var(--purple)">📝 Markdown 答题卡（选 ABCD → 自动判分进记卷）</button>';
  var drafts=draftPapers();
  if(!p&&drafts.length){
   h+='<div class="card"><div class="head" style="margin-bottom:6px"><h2>待补录的模考</h2><span class="pill amber">'+drafts.length+' 套</span></div><div class="tiny muted" style="margin-bottom:8px;">用时已由计时器填好，只差正确数 / 分数。</div>';
@@ -9691,6 +9692,7 @@ else if(a==='schemes-sheet'){schemesSheet()}
  else if(a==='del-rewatch'){var c5=ST.courses.find(function(x){return x.id===id}),rid5=el.getAttribute('data-rid');c5.reviews=c5.reviews.filter(function(x){return x.id!==rid5});save();manageCourse(id);renderWork();toast('回看已删除');return}
  else if(a==='del-course'){confirmBox('删除这门课程？回看记录也一起移除。',function(){ST.courses=ST.courses.filter(function(x){return x.id!==id});save();hideSheet();renderWork()})}
  else if(a==='add-mode'){UI.addMode=v;UI.editPaper=null;UI.pracCorrect='';UI.pracTotal='';go('add')}
+ else if(a==='mdcard-open'){if(window.MDCARD)MDCARD.open(ST,save,toast,go,today());else toast('答题卡模块未加载')}
  else if(a==='prac-tier'){UI.pracTier=v;renderPracticeAdd()}
  else if(a==='save-practice'){savePractice(id,v)}
  else if(a==='new-paper'){UI.editPaper=null;UI.subAdd={};UI.draftMods=null;UI.paperType=UI.anaType;UI.addMode='paper';go('add')}
