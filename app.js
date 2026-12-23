@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v244';
+var APP_VER='v245';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -6192,10 +6192,8 @@ var PRINT_CSS=[
 ".tcard.mini{display:flex;align-items:center;gap:3px;padding:0 4px;font-size:10px;line-height:1.1;overflow:hidden;white-space:nowrap}",
 ".tcard.mini .cb{width:10px;height:10px;border-radius:2px;flex:0 0 auto}",
 ".tcard.mini .tc-nm{margin:0;font-size:10px;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:clip;flex:1;min-width:0}",
-".tcard.mini.two,.tcard.mini.wrap{white-space:normal;align-items:flex-start;padding:2px 4px}",
-".tcard.mini.two .tc-nm{white-space:normal;font-size:9px;line-height:1.2;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}",
-".tcard.mini.wrap .tc-nm{white-space:normal;font-size:9px;line-height:1.2;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:5}",
-".tcard.mini.two .code,.tcard.mini.two .tm,.tcard.mini.wrap .code,.tcard.mini.wrap .tm{font-size:9px}",
+".tcard.mini.two{white-space:normal;align-items:flex-start;padding:2px 4px}",
+".tcard.mini.two .tc-nm{white-space:normal;font-size:9px;line-height:1.2;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}",".tcard.mini.two .code,.tcard.mini.two .tm{font-size:9px}",
 ".tcard.mini .code{font-size:10px;padding:0 2px}",".tcard.mini .tm{font-size:10px}",
 ".lists{flex:1;display:flex;flex-direction:column;min-height:0}",
 ".li{flex:0 0 7mm;height:7mm;position:relative;overflow:hidden}",
@@ -6227,8 +6225,8 @@ var PRINT_CSS=[
 ".hbitem .hc{font-size:8px;color:#B39B76}",
 ".foot{height:7mm;display:flex;align-items:center;justify-content:space-between;font-size:7.5px;color:var(--mut)}",
 ".tip{background:var(--amberbg);border:1px solid #EAD9B8;border-radius:999px;padding:1px 7px;color:#9A6A18;font-size:7.5px}",
-"@page{size:A4;margin:0}  /* v241：恢复满幅 A4，消除 WPS 双页排版叠加页边距的大白边 */",
-"@media print{*,*::before,*::after{box-shadow:none!important}body{background:#fff;padding:0;gap:0;display:block;-webkit-print-color-adjust:exact;print-color-adjust:exact}.paper{background-image:repeating-linear-gradient(0deg,var(--grid) 0 1px,transparent 1px 7mm),repeating-linear-gradient(90deg,var(--grid) 0 1px,transparent 1px 7mm)!important;background-size:auto!important;box-shadow:none;border-radius:0;margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact;page-break-after:always;break-after:page}.paper:last-child{page-break-after:auto;break-after:auto}}"
+"@page{size:A4;margin:0}",
+"@media print{body{background:#fff;padding:0;gap:0;display:block}.paper{box-shadow:none;border-radius:0;margin:0;page-break-after:always;break-after:page}.paper:last-child{page-break-after:auto;break-after:auto}}"
 ].join("\n");
 
 function defaultPrintForm(){var t=today();return {mode:2,from:t,to:addDays(t,1)}}
@@ -6250,10 +6248,8 @@ function printPlanSheet(){
  h+='<div class="grid2"><div class="field"><label>起始日</label><input id="pp-from" type="date" value="'+esc(f.from)+'" onchange="readPrintForm()"></div>'
   +'<div class="field"><label>结束日'+(f.mode?' · 自动':'')+'</label><input id="pp-to" type="date" value="'+esc(f.to)+'" '+(f.mode?'disabled':'')+' onchange="readPrintForm()"></div></div>';
  h+='<div id="pp-range" class="tiny muted" style="margin:8px 0 12px"></div>';
- h+='<div class="grid2"><button class="btn" data-act="print-preview">打印预览</button><button class="btn" data-act="print-go">生成打印页（单页 A4）</button></div>'
-  +'<button class="btn wide primary" data-act="print-export-2up" style="margin-top:6px">导出 PDF · 双页拼版（A4 横向·无白边·推荐）</button>'
-  +'<div class="grid2" style="margin-top:6px"><button class="btn" data-act="print-export-pdf">单页 A4 矢量 PDF</button><button class="btn" data-act="print-export-image">图片版 PDF</button></div>'
-  +'<div class="tiny muted" style="margin-top:8px">双页拼版已把两天直接排满 1 张 A4 横向纸，打印时选「每张 1 页 / 实际大小(100%) / 无边距」，不要再选「每张 2 页」（会二次缩小产生白边）。纯矢量文字可选中，保留淡格线、柔和底色与四角认勾黑块。</div>';
+ h+='<div class="grid2"><button class="btn" data-act="print-preview">打印预览</button><button class="btn primary" data-act="print-go">生成打印页</button></div>'
+  +'<button class="btn wide" data-act="print-export-pdf" style="margin-top:6px">导出 PDF · 矢量清晰版（手机用这个）</button>';
  h+='<button class="btn wide" data-act="sheet-close" style="margin-top:8px">关闭</button>';
  showSheet(h);refreshPrintRange();
 }
@@ -6363,12 +6359,19 @@ function printTasksOf(d){
  });
 }
 function printListOf(d){
- var out=[],seen={};
+ var out=[],seen={},REV={c:'复',cls:'rev',bg:'purple'};
  function add(x,p){x=String(x||'').trim();if(x&&!seen[x]){seen[x]=1;out.push({label:x,phase:p||printPhaseFromText(x)})}}
- /* v235：清单与左栏「今日规划」严格同源、一一对应，都来自 buildPlan(d).assigned。
-    旧版额外 append ST.tasks[date===d]，绕过了 rampVisible，把恢复期隐藏/顺延的任务
-    和未排入当天的回看池塞进清单，导致「清单比规划多一堆」；现在彻底对齐。 */
- printTasksOf(d).forEach(function(t){add(t.label,t.phase)});
+ /* v166：清单条目也用原文清洗，不显示「第N讲」——与左栏规划口径一致 */
+ collectTasks(d).forEach(function(x){add(printLabel(x),printPhaseOf(x))});
+ (ST.tasks||[]).filter(function(x){return x.date===d}).forEach(function(x){var k='t'+x.id;add(printLabel({key:k}),printPhaseOf({key:k}))});
+ /* 回看条目：用课表里的讲次标题代替「第N讲」，看得出要回看什么 */
+ (ST.courses||[]).forEach(function(c){(c.reviews||[]).forEach(function(rv){
+  if(rv.done)return;
+  var ls=(c.lessons||[]).find(function(y){return num(y.no)===num(rv.lesson)});
+  var nm=ls&&String(ls.name||'').replace(/^第\s*[0-9零一二三四五六七八九十百]+\s*讲[\s·:：、—-]*/,'').trim();
+  add('回看 · '+c.name+(nm?' · '+nm:''),REV);
+ })});
+ (ST.materials||[]).forEach(function(m){(m.topics||[]).forEach(function(tp){(tp.reviews||[]).forEach(function(rv){if(!rv.done)add('回看 · '+m.name+' '+tp.name,REV)})})});
  return out.slice(0,24);
 }
 function printHabitsOf(d){
@@ -6464,8 +6467,7 @@ function printPageHTML(d){
   var t=it.d,lb=String(t.label||t.text||''),lines=printTextLines(lb,it.mini?14:21);
   var fullH,oneH;
   /* v231：单行 mini 卡文字行框约 14px，MIN_TK=2.9mm 会裁掉 3px 字脚，提到 4.1mm 留足上下余量 */
-  /* v234：mini 卡长标题不再横向裁切，按实际行数放开 2–5 行高度，后续卡片顺延 */
-  if(it.mini){oneH=4.1;fullH=Math.max(4.4,2.2+Math.min(lines,5)*2.9)}
+  if(it.mini){oneH=4.1;fullH=Math.max(4.1,2.2+Math.min(lines,2)*2.9)}
   /* v228：普通卡实际需要 tc-top(约13px)+两行 tc-nm(约30px)+padding ≈ 50px ≈ 13.2mm，
      旧公式 3.4+lines*3.2 对 43min(10.9mm) 的卡片估低了，第二行被 overflow:hidden 裁掉造成叠字。
      提到 4.9+lines*4.3（两行 13.5mm），单行退化至少 8.8mm，保证文字完整不裁切。 */
@@ -6478,8 +6480,9 @@ function printPageHTML(d){
   if(!it.mini){
    it.h=Math.min(fullH,MAXB-it.anchor);it.full=true;
   }else{
-   /* v234：一律给足行数所需高度，绝不退化成单行 nowrap（会横向截断文字） */
-   it.h=Math.min(fullH,MAXB-it.anchor);it.full=true;
+   if(!own&&!below){up=fullH-baseH;above=(it.anchor-prevBottom)>=up+0.3}
+   if(own||below||above){it.h=Math.min(fullH,MAXB-it.anchor);if(above)it.up=up;it.full=true}
+   else{it.h=Math.min(oneH,MAXB-it.anchor);it.full=false}
   }
   if(it.h<MIN_TK-0.5)it.h=Math.min(MIN_TK,MAXB-it.anchor);
   prevBottom=it.anchor-(it.up||0)+it.h;
@@ -6513,9 +6516,8 @@ function printPageHTML(d){
    var t=it.d,lb=t.label||t.text;
    /* v183：短卡一律去掉冗余日期前缀（整页顶部已有日期）；两行卡保留全文尾巴，
       只有退化成单行才进一步删「错题归类＋方法卡」尾巴。 */
-   if(it.mini)lb=printDateLessLabel(lb);
-   var ln=printTextLines(lb,it.mini?14:21);
-   var two=it.mini?(ln>=3?' wrap':(ln>=2||h>=5.5?' two':'')):'';  /* v234：3行以上用 wrap 放开到5行，杜绝横向截断 */
+   if(it.mini)lb=it.full?printDateLessLabel(lb):printTightLabel(lb);
+   var two=it.mini&&it.full&&h>=5.5?' two':'';           /* 有余量的短卡显示两行 */
    var ph=printPhaseTag(t.phase);
    body+='<div class="tcard '+t.cls+(it.mini?' mini':'')+two+'" style="top:'+top+'mm;height:'+h+'mm" data-id="'+t.code+'" title="'+printEsc(t.text)+'">'
     +(it.mini?'<span class="cb"></span>'+ph+'<span class="code">'+t.code+'</span><span class="tm">'+t.start+'–'+t.end+'</span><span class="tc-nm">'+printEsc(lb)+'</span>'
@@ -6528,7 +6530,7 @@ function printPageHTML(d){
   body+='<div class="fx '+f.cls+(f.check?' chk':'')+'" style="top:'+MAXB+'mm;height:3mm" title="'+printEsc(f.label)+'"><span>'+printEsc(f.label)+'</span></div>';
  });
  body+='</div></div><div class="sd"><div class="head side-head"><span>任务清单</span><span class="en">list · 实际min</span></div><div class="sd-body"><div class="lists">';
- for(var li=0;li<Math.max(LISTS.length+1,8);li++){var x=LISTS[li]||{};  /* v236：只留实际条目+1行备用，不再铺24个空框 */
+ for(var li=0;li<24;li++){var x=LISTS[li]||{};
   body+='<div class="li"><span class="cb"></span><div class="in">'+printPhaseTag(x.phase)+'<span class="code">L'+(li+1)+'</span><span class="nm">'+printEsc(x.label||'')+'</span><span class="min"></span></div></div>';
  }
  var faceSvg=[
@@ -6564,15 +6566,14 @@ function buildPrintHTML(f){
 }
 function openPrintDoc(auto){
  var f=UI.printForm||defaultPrintForm(),html=buildPrintHTML(f);
- /* v237：不再用 blob: 临时地址打印（Edge + IPP 驱动易生成卡死作业），
-    改为同源 about:blank 文档直写，打印引擎兼容性最好；版式完全一致。 */
- var w=window.open('','_blank');
- if(!w){toast('弹窗被拦截，请允许本站弹窗后重试');return}
- try{w.document.open();w.document.write(html);w.document.close()}catch(e){toast('打印页打开失败：'+e.message);return}
+ var blob=new Blob([html],{type:'text/html;charset=utf-8'}),url=URL.createObjectURL(blob);
+ var w=window.open(url,'_blank');
+ if(!w){toast('弹窗被拦截，请允许本站弹窗后重试');URL.revokeObjectURL(url);return}
  if(auto){
-  var t=setInterval(function(){if(w.document&&w.document.readyState==='complete'){clearInterval(t);try{w.focus();w.print()}catch(e){toast('打印未唤起，请在打印页按 Ctrl+P')}}},200);
+  var t=setInterval(function(){if(w.document&&w.document.readyState==='complete'){clearInterval(t);try{w.focus();w.print()}catch(e){}}},200);
   setTimeout(function(){clearInterval(t)},6000);
  }
+ setTimeout(function(){URL.revokeObjectURL(url)},60000);
 }
 
 /* ============ v173 直出 PDF：打印页渲染成图片塞进 jsPDF，手机不用碰打印对话框 ============ */
@@ -6599,14 +6600,14 @@ function renderPrintPDF(f,pg){
       var papers=fr.contentDocument.querySelectorAll('.paper');
       if(!papers.length)throw new Error('没有可导出的打印页');
       var total=papers.length;
-      pg(28,'页面已就绪','共 '+total+' 页 · 图片版');
+      pg(28,'页面已就绪','共 '+total+' 页 · 截图模式');
       var jsPDF=window.jspdf.jsPDF,pdf=new jsPDF({unit:'mm',format:'a4',compress:true}),chain=Promise.resolve();
       Array.prototype.forEach.call(papers,function(paper,i){
        chain=chain.then(function(){
         if(i)pdf.addPage();
         return window.html2canvas(paper,{scale:2,backgroundColor:'#fff',logging:false,useCORS:true,windowWidth:820,windowHeight:1300}).then(function(cv){
          pdf.addImage(cv.toDataURL('image/jpeg',0.92),'JPEG',0,0,210,297,undefined,'FAST');
-         pg(28+62*(i+1)/total,'正在生成第 '+(i+1)+'/'+total+' 页','图片版渲染');
+         pg(28+62*(i+1)/total,'正在生成第 '+(i+1)+'/'+total+' 页','截图模式 · 文字版失败后的兼容模式');
         });
        });
       });
@@ -6649,7 +6650,7 @@ function printFontMissing(doc,liteFontObj){
  }
  return false;
 }
-function renderPrintPDFVector(f,pg,spread){
+function renderPrintPDFVector(f,pg){
  pg=pg||function(){};
  pg(5,'正在准备组件','加载矢量 PDF 组件');
  return loadVendor('pdf-lib.min.js',function(){return !!(window.PDFLib&&window.PDFLib.PDFDocument)})
@@ -6673,35 +6674,30 @@ function renderPrintPDFVector(f,pg,spread){
       var papers=fr.contentDocument.querySelectorAll('.paper');
       if(!papers.length)throw new Error('没有可导出的打印页');
       var font=fontLite;                                            /* 默认精简；生僻字时回退全量 */
-      var kaiFont=null;                                             /* v240：系统楷体子集，仅用于手写清单 */
-      try{var kr=await fetch('fonts/simkai.ttf');if(kr&&kr.ok)kaiFont=await doc.embedFont(new Uint8Array(await kr.arrayBuffer()),{subset:true})}catch(e){}
       if(printFontMissing(fr.contentDocument,liteObj)){
        pg(30,'检测到生僻字','改用完整字体，稍候…');
        var fullBytes=await loadPrintFontBytes(false);
        font=await doc.embedFont(fullBytes);
       }
-      var total=papers.length,outPages=spread?Math.ceil(total/2):total;
-      pg(40,'页面已就绪','共 '+outPages+' 页 · 矢量文字版');
-      var spreadPage=null;
-      for(var i=0;i<total;i++){
-       pg(40+48*i/total,'正在绘制第 '+(Math.floor(i/(spread?2:1))+1)+'/'+outPages+' 页','矢量文字与勾框');
-       if(spread&&i%2===0)spreadPage=doc.addPage([841.89,595.28]);
-       await drawPrintPaperVector(doc,font,ascii,asciiBold,kaiFont,papers[i],fr.contentWindow,
-        spread?{page:spreadPage,ox:(i%2)*420.945,oy:0,pw:420.945,ph:595.28}:null);
-       pg(40+48*(i+1)/total,'已绘制第 '+(Math.floor(i/(spread?2:1))+1)+'/'+outPages+' 页','矢量文字与勾框');
+      var total=papers.length;
+      pg(40,'页面已就绪','共 '+total+' 页 · 文字版');
+      for(var i=0;i<papers.length;i++){
+       pg(40+48*i/total,'正在绘制第 '+(i+1)+'/'+total+' 页','矢量文字与勾框');
+       await drawPrintPaperVector(doc,font,ascii,asciiBold,papers[i],fr.contentWindow);
+       pg(40+48*(i+1)/total,'已绘制第 '+(i+1)+'/'+total+' 页','矢量文字与勾框');
       }
-      pg(94,'正在写入 PDF 文件','共 '+outPages+' 页');
+      pg(94,'正在写入 PDF 文件','共 '+total+' 页');
       var bytes=await doc.save();clearTimeout(tm);fr.remove();
-      pg(98,'文件已生成','共 '+outPages+' 页');
-      res({blob:new Blob([bytes],{type:'application/pdf'}),pages:outPages,spread:!!spread});
+      pg(98,'文件已生成','共 '+total+' 页');
+      res({blob:new Blob([bytes],{type:'application/pdf'}),pages:papers.length});
      })().catch(function(e){clearTimeout(tm);try{fr.remove()}catch(x){};rej(e)});
     },120)};
     document.body.appendChild(fr);
    });
   });
 }
-async function drawPrintPaperVector(doc,font,ascii,asciiBold,kaiFont,paper,win,opt){
- var PDFLib=window.PDFLib,PW=opt?opt.pw:595.28,PH=opt?opt.ph:841.89,ox=opt?opt.ox:0,oy=opt?opt.oy:0,page=opt?opt.page:doc.addPage([PW,PH]);
+async function drawPrintPaperVector(doc,font,ascii,asciiBold,paper,win){
+ var PDFLib=window.PDFLib,PW=595.28,PH=841.89,page=doc.addPage([PW,PH]);
  var pr=paper.getBoundingClientRect(),sx=PW/pr.width,sy=PH/pr.height;
  function pc(v){
   v=String(v||'').trim();if(!v||v==='transparent')return null;
@@ -6715,43 +6711,24 @@ async function drawPrintPaperVector(doc,font,ascii,asciiBold,kaiFont,paper,win,o
  /* v176：打印加深——屏幕上的浅灰字/浅边框在纸上发虚，只压文字与边框的亮度，背景和网格不动 */
  function ink(v,k){
   var c=flat(pc(v));if(!c)return null;
-  k=k==null?.80:k;
+  k=k==null?.72:k;
   return PDFLib.rgb(Math.round(c.r*k)/255,Math.round(c.g*k)/255,Math.round(c.b*k)/255);
  }
- function R(r){return {x:ox+(r.left-pr.left)*sx,y:oy+PH-(r.top-pr.top+r.height)*sy,w:r.width*sx,h:r.height*sy}}
+ function R(r){return {x:(r.left-pr.left)*sx,y:PH-(r.top-pr.top+r.height)*sy,w:r.width*sx,h:r.height*sy}}
  function bw(cs,s){var w=parseFloat(cs['border'+s+'Width']);return (!w||cs['border'+s+'Style']==='none')?0:w}
- /* v240：圆角矩形（SVG路径，pdf-lib 内部翻转 y 轴）；兼顾柔和外观与矢量锐利 */
- function rrPath(w,h,r){
-  r=Math.max(0,Math.min(r,w/2,h/2));
-  if(r<.3)return 'M 0 0 L '+w+' 0 L '+w+' '+h+' L 0 '+h+' Z';
-  return 'M '+r+' 0 L '+(w-r)+' 0 Q '+w+' 0 '+w+' '+r+' L '+w+' '+(h-r)+' Q '+w+' '+h+' '+(w-r)+' '+h+' L '+r+' '+h+' Q 0 '+h+' 0 '+(h-r)+' L 0 '+r+' Q 0 0 '+r+' 0 Z';
- }
  function drawBox(el,cs,r){
   if(el===paper)return;
   var rr={left:Math.max(r.left,pr.left),top:Math.max(r.top,pr.top),right:Math.min(r.right,pr.right),bottom:Math.min(r.bottom,pr.bottom)};
   if(rr.right<=rr.left||rr.bottom<=rr.top)return;
   var q=R({left:rr.left,top:rr.top,width:rr.right-rr.left,height:rr.bottom-rr.top}),bg=col(cs.backgroundColor);
-  var radPx=parseFloat(cs.borderTopLeftRadius)||parseFloat(cs.borderRadius)||0;
-  var rad=Math.min(radPx*sx,q.w/2,q.h/2);
-  var sides=['Left','Right','Top','Bottom'].map(function(s){
-   var w=bw(cs,s);
-   return {s:s,w:w?Math.min(w*(s==='Top'||s==='Bottom'?sy:sx),s==='Top'||s==='Bottom'?q.h:q.w):0,
-    c:ink(cs['border'+s+'Color'],.80)||PDFLib.rgb(.55,.55,.55)};
-  });
-  var same=sides.every(function(x){return x.w===sides[0].w&&x.c.r===sides[0].c.r&&x.c.g===sides[0].c.g&&x.c.b===sides[0].c.b});
-  if(rad>=.5&&bg&&same&&sides[0].w>0){
-   var sw=Math.min(sides[0].w,Math.min(q.w,q.h)/2);
-   page.drawSvgPath(rrPath(q.w-sw,q.h-sw,Math.max(0,rad-sw/2)),{x:q.x+sw/2,y:q.y+q.h-sw/2,color:bg,borderColor:sides[0].c,borderWidth:sw});
-   return;
-  }
-  if(rad>=.5&&bg)page.drawSvgPath(rrPath(q.w,q.h,rad),{x:q.x,y:q.y+q.h,color:bg});
-  else if(bg)page.drawRectangle({x:q.x,y:q.y,width:q.w,height:q.h,color:bg});
-  sides.forEach(function(x){
-   if(!x.w)return;
-   if(x.s==='Left')page.drawRectangle({x:q.x,y:q.y,width:x.w,height:q.h,color:x.c});
-   else if(x.s==='Right')page.drawRectangle({x:q.x+q.w-x.w,y:q.y,width:x.w,height:q.h,color:x.c});
-   else if(x.s==='Top')page.drawRectangle({x:q.x,y:q.y+q.h-x.w,width:q.w,height:x.w,color:x.c});
-   else page.drawRectangle({x:q.x,y:q.y,width:q.w,height:x.w,color:x.c});
+  if(bg)page.drawRectangle({x:q.x,y:q.y,width:q.w,height:q.h,color:bg});
+  ['Left','Right','Top','Bottom'].forEach(function(s){
+   var w=bw(cs,s);if(!w)return;
+   var c=ink(cs['border'+s+'Color'],.68)||PDFLib.rgb(.55,.55,.55),t=Math.min(w*(s==='Top'||s==='Bottom'?sy:sx),s==='Top'||s==='Bottom'?q.h:q.w);
+   if(s==='Left')page.drawRectangle({x:q.x,y:q.y,width:t,height:q.h,color:c});
+   else if(s==='Right')page.drawRectangle({x:q.x+q.w-t,y:q.y,width:t,height:q.h,color:c});
+   else if(s==='Top')page.drawRectangle({x:q.x,y:q.y+q.h-t,width:q.w,height:t,color:c});
+   else page.drawRectangle({x:q.x,y:q.y,width:q.w,height:t,color:c});
   });
  }
  function clipOf(el){
@@ -6765,7 +6742,7 @@ async function drawPrintPaperVector(doc,font,ascii,asciiBold,kaiFont,paper,win,o
   }
   return c;
  }
- function runFont(ch,bold,useKai){return useKai&&kaiFont?kaiFont:(ch.charCodeAt(0)>255?font:(bold?asciiBold:ascii))}
+ function runFont(ch,bold){return ch.charCodeAt(0)>255?font:(bold?asciiBold:ascii)}
  function trimWith(f,s,maxW,size){
   s=String(s||'');
   if(f.widthOfTextAtSize(s,size)<=maxW)return s;
@@ -6774,7 +6751,7 @@ async function drawPrintPaperVector(doc,font,ascii,asciiBold,kaiFont,paper,win,o
  }
  function drawTextNode(node,el,cs){
   var text=String(node.nodeValue||'');if(!text||!/[^\s]/.test(text))return;
-  var c=ink(cs.color,.80)||PDFLib.rgb(.18,.18,.18),fs=parseFloat(cs.fontSize)||11,size=fs*sy,useKai=/KaiTi|Kaiti|\u6977\u4f53/i.test(cs.fontFamily||'');
+  var c=ink(cs.color,.66)||PDFLib.rgb(.18,.18,.18),fs=parseFloat(cs.fontSize)||11,size=fs*sy;
   var bold=parseInt(cs.fontWeight,10)>=600||cs.fontWeight==='bold',clip=clipOf(el);
   /* v222：尊重 CSS 的 -webkit-line-clamp——被 clamp 隐藏的行在 DOM 里仍有字符坐标，
      PDF 逐字符绘制时必须跳过，否则超长文案的多余行会画到相邻条目上造成叠字。 */
@@ -6784,13 +6761,13 @@ async function drawPrintPaperVector(doc,font,ascii,asciiBold,kaiFont,paper,win,o
    if(!line)return;
    var xPx=Math.max(left,clip.left),base=top+fs*.80;
    if(xPx<clip.right&&base>=clip.top&&top<=clip.bottom+1&&(!clamp||lineNo<=clamp)){
-    var s=String(line).replace(/\s+/g,' ').replace(/[–—−]/g,'-'),y=oy+PH-(base-pr.top)*sy,i=0;
+    var s=String(line).replace(/\s+/g,' ').replace(/[–—−]/g,'-'),y=PH-(base-pr.top)*sy,i=0;
     while(i<s.length&&xPx<clip.right){
-     var f=runFont(s.charAt(i),bold,useKai),j=i+1;
-     while(j<s.length&&runFont(s.charAt(j),bold,useKai)===f)j++;
+     var f=runFont(s.charAt(i),bold),j=i+1;
+     while(j<s.length&&runFont(s.charAt(j),bold)===f)j++;
      var run=trimWith(f,s.slice(i,j),(clip.right-xPx)*sy,size);
      if(!run)break;
-     page.drawText(run,{x:ox+(xPx-pr.left)*sx,y:y,size:size,font:f,color:c});
+     page.drawText(run,{x:(xPx-pr.left)*sx,y:y,size:size,font:f,color:c});
      xPx+=f.widthOfTextAtSize(run,size)/sx;i=j;
     }
    }
@@ -6810,7 +6787,7 @@ async function drawPrintPaperVector(doc,font,ascii,asciiBold,kaiFont,paper,win,o
   function P(x,y){return{x:sr.left+(x-vb[0])*sr.width/vW,y:sr.top+(y-vb[1])*sr.height/vH}}
   Array.prototype.forEach.call(svg.querySelectorAll('circle'),function(c){
    var q=c.getBoundingClientRect(),fc=col(c.getAttribute('fill')||win.getComputedStyle(c).fill);
-   if(fc&&q.width)page.drawCircle({x:ox+(q.left+q.width/2-pr.left)*sx,y:oy+PH-(q.top+q.height/2-pr.top)*sy,size:Math.max(q.width,q.height)/2*sx,color:fc});
+   if(fc&&q.width)page.drawCircle({x:(q.left+q.width/2-pr.left)*sx,y:PH-(q.top+q.height/2-pr.top)*sy,size:Math.max(q.width,q.height)/2*sx,color:fc});
   });
   /* v184：表情的眉毛/嘴巴在 SVG 里是 path（二次贝塞尔/直线），旧版只画 circle 会丢表情，
      只剩圆圈和眼睛点。这里把 path 按 viewBox→屏幕比例采样成短线段画出来，恢复完整笑脸。 */
@@ -6822,7 +6799,7 @@ async function drawPrintPaperVector(doc,font,ascii,asciiBold,kaiFont,paper,win,o
    function nx(){return parseFloat(toks[i++])}
    function seg(x0,y0,x1,y1){
     var a=P(x0,y0),b=P(x1,y1);
-    page.drawLine({start:{x:ox+(a.x-pr.left)*sx,y:oy+PH-(a.y-pr.top)*sy},end:{x:ox+(b.x-pr.left)*sx,y:oy+PH-(b.y-pr.top)*sy},thickness:th,color:stroke});
+    page.drawLine({start:{x:(a.x-pr.left)*sx,y:PH-(a.y-pr.top)*sy},end:{x:(b.x-pr.left)*sx,y:PH-(b.y-pr.top)*sy},thickness:th,color:stroke});
    }
    function quad(x0,y0,c1x,c1y,x1,y1){var px=x0,py=y0;
     for(var k=1;k<=10;k++){var t=k/10,m=1-t,a=m*m,b=2*m*t,c=t*t,xx=a*x0+b*c1x+c*x1,yy=a*y0+b*c1y+c*y1;seg(px,py,xx,yy);px=xx;py=yy}}
@@ -6843,12 +6820,6 @@ async function drawPrintPaperVector(doc,font,ascii,asciiBold,kaiFont,paper,win,o
   });
  }
  function walk(el){
-  var bef=win.getComputedStyle(el,':before');
-  if(bef&&bef.content&&bef.content!=='none'&&bef.content!=='normal'){
-   var bw2=parseFloat(bef.width),bh2=parseFloat(bef.height),bc2=col(bef.backgroundColor);
-   if(bw2>0&&bh2>0&&bc2){var eq=el.getBoundingClientRect();
-    var bq=R({left:eq.left+.5,top:eq.top+(eq.height-bh2)/2,width:bw2,height:bh2});
-    if(bq.w>0&&bq.h>0)page.drawSvgPath(rrPath(bq.w,bq.h,Math.min(bq.w,bq.h)/2),{x:bq.x,y:bq.y+bq.h,color:bc2})}}
   if(el.nodeName==='svg'){drawSvg(el);return}
   if(el.nodeName==='SCRIPT'||el.nodeName==='STYLE')return;
   var cs=win.getComputedStyle(el),q=el.getBoundingClientRect();
@@ -6861,9 +6832,9 @@ async function drawPrintPaperVector(doc,font,ascii,asciiBold,kaiFont,paper,win,o
   });
  }
  /* 淡格线：矢量画，不出噪点 */
- var grid=col('#EDF1EA'),k=PW/595.28,step=7/25.4*72*k;
- for(var gx=0;gx<=PW+.1;gx+=step)page.drawLine({start:{x:ox+gx,y:oy},end:{x:ox+gx,y:oy+PH},thickness:.35*k,color:grid});
- for(var gy=0;gy<=PH+.1;gy+=step)page.drawLine({start:{x:ox,y:oy+gy},end:{x:ox+PW,y:oy+gy},thickness:.35*k,color:grid});
+ var grid=col('#EDF1EA'),step=7/25.4*72;
+ for(var gx=0;gx<=PW+.1;gx+=step)page.drawLine({start:{x:gx,y:0},end:{x:gx,y:PH},thickness:.35,color:grid});
+ for(var gy=0;gy<=PH+.1;gy+=step)page.drawLine({start:{x:0,y:gy},end:{x:PW,y:gy},thickness:.35,color:grid});
  Array.prototype.forEach.call(paper.childNodes,function(n){if(n.nodeType===1)walk(n)});
 }
 /* v220：把生成的文件落到用户能拿到的地方（PDF/JSON/Excel 通用）。
@@ -6895,45 +6866,9 @@ function deliverBlob(blob,name){
  });
 }
 function deliverPDF(blob,name){return deliverBlob(blob,name)}
-/* v239：默认导出矢量清晰版（文字锐利可选中，含淡格线/柔和底色/四角黑块，~0.8s）；
-   图片版（html2canvas 与网页外观 100% 一致，放大后位图会糊）降为可选。 */
-/* v243：双页拼版 PDF——把矢量 A4 单页两两拼到 1 张 A4 横向纸（841.89×595.28pt），
-   每半幅 420.945×595.28pt 满幅无白边；纯矢量（0 位图），绕开 WPS/Edge 每张 2 页的 6% 缩放白边。 */
-async function renderPrintPDF2Up(f,pg){
- pg=pg||function(){};
- return renderPrintPDFVector(f,pg,true);
-}
-function exportPrintPDF2Up(){
+function exportPrintPDF(){
  readPrintForm();var f=UI.printForm||defaultPrintForm();
- pdfProgShow(2,'正在读取设置','准备导出双页拼版 PDF（A4 横向·无白边）');
- var cb=function(p,s,d){pdfProgShow(p,s,d)};
- renderPrintPDF2Up(f,cb).then(function(r){
-  var nm=printPDFName(f).replace(/\.pdf$/i,'');
-  return deliverPDF(r.blob,'日计划-双页拼版-'+nm+'.pdf').then(function(out){
-   pdfProgShow(100,'导出完成','已生成 '+r.pages+' 张 A4 横向 · 满幅无白边');
-   setTimeout(pdfProgHide,700);
-   toast(out&&out.native?('PDF 已保存到 '+out.path+'（双页拼版）'):('双页拼版 PDF 已导出 '+r.pages+' 张'));
-  });
- }).catch(function(e){pdfProgHide();toast('双页拼版导出失败：'+(e&&e.message||e))});
-}
-function exportPrintPDF(){exportPrintPDFVector()}
-function exportPrintPDFImage(){
- readPrintForm();var f=UI.printForm||defaultPrintForm();
- pdfProgShow(2,'正在读取设置','准备导出日计划 PDF（图片版）');
- var cb=function(p,s,d){pdfProgShow(p,s,d)};
- renderPrintPDF(f,cb).then(function(pdf){
-  var blob=pdf.output?pdf.output('blob'):null;
-  if(!blob||!blob.size)throw new Error('图片版 PDF 未生成文件');
-  return deliverPDF(blob,printPDFName(f)).then(function(out){
-   pdfProgShow(100,'导出完成','已生成 '+printDays(f).length+' 页 · 图片版');
-   setTimeout(pdfProgHide,700);
-   toast(out&&out.native?('PDF 已保存到 '+out.path+'（图片版）'):('图片版 PDF 已导出 '+printDays(f).length+' 页'));
-  });
- }).catch(function(e){pdfProgHide();toast('图片版导出失败：'+(e&&e.message||e))});
-}
-function exportPrintPDFVector(){
- readPrintForm();var f=UI.printForm||defaultPrintForm();
- pdfProgShow(2,'正在读取设置','准备导出矢量清晰版 PDF');
+ pdfProgShow(2,'正在读取设置','准备导出日计划 PDF');
  var cb=function(p,s,d){pdfProgShow(p,s,d)};
  renderPrintPDFVector(f,cb).then(function(r){
   return deliverPDF(r.blob,printPDFName(f)).then(function(out){
@@ -10038,9 +9973,7 @@ else if(a==='new-mistake'){UI.newImg='';UI.newAimg='';UI.newStem='';UI.rmImg=fal
  else if(a==='print-mode'){readPrintForm();UI.printForm.mode=parseInt(v,10)||0;if(UI.printForm.mode===2)UI.printForm.to=addDays(UI.printForm.from,1);else if(UI.printForm.mode===4)UI.printForm.to=addDays(UI.printForm.from,3);printPlanSheet()}
  else if(a==='print-preview'){readPrintForm();openPrintDoc(false)}
  else if(a==='print-go'){readPrintForm();openPrintDoc(true)}
- else if(a==='print-export-2up'){exportPrintPDF2Up()}
  else if(a==='print-export-pdf'){exportPrintPDF()}
- else if(a==='print-export-image'){exportPrintPDFImage()}
  else if(a==='scan-check-sheet'){scanCheckSheet()}
  else if(a==='scan-pick'){scanPick()}
  else if(a==='scan-detect'){scanDetect()}
@@ -10190,7 +10123,7 @@ renderNav();render();initImgViewer();
 if(UI.rebased>0)setTimeout(function(){toast('断更的 '+UI.rebased+' 项复习已摊到后面几天，慢慢来 ✅')},500);
 if(window.innerWidth>820&&ST.sbCollapsed)document.body.classList.add('sb-collapsed');
 renderSidebar();
-if('serviceWorker' in navigator&&location.protocol!=='file:')window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js?v=239').catch(function(){})});
+if('serviceWorker' in navigator&&location.protocol!=='file:')window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js?v=245').catch(function(){})});
 /* v201：守卫页内嵌高度自适应——iframe 把内容高度报上来，跟着长高 */
 window.addEventListener('message',function(e){if(!e||!e.data||e.data.type!=='guard-h')return;var f=document.getElementById('guardEmbed');if(f&&e.data.h>0)f.style.height=e.data.h+'px'});
 /* v201：把顶层 Capacitor 桥注入内嵌守卫页，否则 iframe 里拿不到原生插件 */
