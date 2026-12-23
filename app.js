@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v245';
+var APP_VER='v246';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -6192,8 +6192,10 @@ var PRINT_CSS=[
 ".tcard.mini{display:flex;align-items:center;gap:3px;padding:0 4px;font-size:10px;line-height:1.1;overflow:hidden;white-space:nowrap}",
 ".tcard.mini .cb{width:10px;height:10px;border-radius:2px;flex:0 0 auto}",
 ".tcard.mini .tc-nm{margin:0;font-size:10px;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:clip;flex:1;min-width:0}",
-".tcard.mini.two{white-space:normal;align-items:flex-start;padding:2px 4px}",
-".tcard.mini.two .tc-nm{white-space:normal;font-size:9px;line-height:1.2;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}",".tcard.mini.two .code,.tcard.mini.two .tm{font-size:9px}",
+".tcard.mini.two,.tcard.mini.wrap{white-space:normal;align-items:flex-start;padding:2px 4px}",
+".tcard.mini.two .tc-nm{white-space:normal;font-size:9px;line-height:1.2;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}",
+".tcard.mini.wrap .tc-nm{white-space:normal;font-size:9px;line-height:1.2;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:5}",
+".tcard.mini.two .code,.tcard.mini.two .tm,.tcard.mini.wrap .code,.tcard.mini.wrap .tm{font-size:9px}",
 ".tcard.mini .code{font-size:10px;padding:0 2px}",".tcard.mini .tm{font-size:10px}",
 ".lists{flex:1;display:flex;flex-direction:column;min-height:0}",
 ".li{flex:0 0 7mm;height:7mm;position:relative;overflow:hidden}",
@@ -6226,7 +6228,7 @@ var PRINT_CSS=[
 ".foot{height:7mm;display:flex;align-items:center;justify-content:space-between;font-size:7.5px;color:var(--mut)}",
 ".tip{background:var(--amberbg);border:1px solid #EAD9B8;border-radius:999px;padding:1px 7px;color:#9A6A18;font-size:7.5px}",
 "@page{size:A4;margin:0}",
-"@media print{body{background:#fff;padding:0;gap:0;display:block}.paper{box-shadow:none;border-radius:0;margin:0;page-break-after:always;break-after:page}.paper:last-child{page-break-after:auto;break-after:auto}}"
+"@media print{*,*::before,*::after{box-shadow:none!important}body{background:#fff;padding:0;gap:0;display:block;-webkit-print-color-adjust:exact;print-color-adjust:exact}.paper{background-image:repeating-linear-gradient(0deg,var(--grid) 0 1px,transparent 1px 7mm),repeating-linear-gradient(90deg,var(--grid) 0 1px,transparent 1px 7mm)!important;background-size:auto!important;box-shadow:none;border-radius:0;margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact;page-break-after:always;break-after:page}.paper:last-child{page-break-after:auto;break-after:auto}}"
 ].join("\n");
 
 function defaultPrintForm(){var t=today();return {mode:2,from:t,to:addDays(t,1)}}
@@ -6359,19 +6361,10 @@ function printTasksOf(d){
  });
 }
 function printListOf(d){
- var out=[],seen={},REV={c:'复',cls:'rev',bg:'purple'};
+ var out=[],seen={};
  function add(x,p){x=String(x||'').trim();if(x&&!seen[x]){seen[x]=1;out.push({label:x,phase:p||printPhaseFromText(x)})}}
- /* v166：清单条目也用原文清洗，不显示「第N讲」——与左栏规划口径一致 */
- collectTasks(d).forEach(function(x){add(printLabel(x),printPhaseOf(x))});
- (ST.tasks||[]).filter(function(x){return x.date===d}).forEach(function(x){var k='t'+x.id;add(printLabel({key:k}),printPhaseOf({key:k}))});
- /* 回看条目：用课表里的讲次标题代替「第N讲」，看得出要回看什么 */
- (ST.courses||[]).forEach(function(c){(c.reviews||[]).forEach(function(rv){
-  if(rv.done)return;
-  var ls=(c.lessons||[]).find(function(y){return num(y.no)===num(rv.lesson)});
-  var nm=ls&&String(ls.name||'').replace(/^第\s*[0-9零一二三四五六七八九十百]+\s*讲[\s·:：、—-]*/,'').trim();
-  add('回看 · '+c.name+(nm?' · '+nm:''),REV);
- })});
- (ST.materials||[]).forEach(function(m){(m.topics||[]).forEach(function(tp){(tp.reviews||[]).forEach(function(rv){if(!rv.done)add('回看 · '+m.name+' '+tp.name,REV)})})});
+ /* v235：清单与左栏「今日规划」严格同源、一一对应，都来自 buildPlan(d).assigned */
+ printTasksOf(d).forEach(function(t){add(t.label,t.phase)});
  return out.slice(0,24);
 }
 function printHabitsOf(d){
@@ -6467,7 +6460,8 @@ function printPageHTML(d){
   var t=it.d,lb=String(t.label||t.text||''),lines=printTextLines(lb,it.mini?14:21);
   var fullH,oneH;
   /* v231：单行 mini 卡文字行框约 14px，MIN_TK=2.9mm 会裁掉 3px 字脚，提到 4.1mm 留足上下余量 */
-  if(it.mini){oneH=4.1;fullH=Math.max(4.1,2.2+Math.min(lines,2)*2.9)}
+  /* v234：mini 卡长标题不再横向裁切，按实际行数放开 2–5 行高度，后续卡片顺延 */
+  if(it.mini){oneH=4.1;fullH=Math.max(4.4,2.2+Math.min(lines,5)*2.9)}
   /* v228：普通卡实际需要 tc-top(约13px)+两行 tc-nm(约30px)+padding ≈ 50px ≈ 13.2mm，
      旧公式 3.4+lines*3.2 对 43min(10.9mm) 的卡片估低了，第二行被 overflow:hidden 裁掉造成叠字。
      提到 4.9+lines*4.3（两行 13.5mm），单行退化至少 8.8mm，保证文字完整不裁切。 */
@@ -6480,9 +6474,8 @@ function printPageHTML(d){
   if(!it.mini){
    it.h=Math.min(fullH,MAXB-it.anchor);it.full=true;
   }else{
-   if(!own&&!below){up=fullH-baseH;above=(it.anchor-prevBottom)>=up+0.3}
-   if(own||below||above){it.h=Math.min(fullH,MAXB-it.anchor);if(above)it.up=up;it.full=true}
-   else{it.h=Math.min(oneH,MAXB-it.anchor);it.full=false}
+   /* v234：一律给足行数所需高度，绝不退化成单行 nowrap（会横向截断文字） */
+   it.h=Math.min(fullH,MAXB-it.anchor);it.full=true;
   }
   if(it.h<MIN_TK-0.5)it.h=Math.min(MIN_TK,MAXB-it.anchor);
   prevBottom=it.anchor-(it.up||0)+it.h;
@@ -6516,8 +6509,9 @@ function printPageHTML(d){
    var t=it.d,lb=t.label||t.text;
    /* v183：短卡一律去掉冗余日期前缀（整页顶部已有日期）；两行卡保留全文尾巴，
       只有退化成单行才进一步删「错题归类＋方法卡」尾巴。 */
-   if(it.mini)lb=it.full?printDateLessLabel(lb):printTightLabel(lb);
-   var two=it.mini&&it.full&&h>=5.5?' two':'';           /* 有余量的短卡显示两行 */
+   if(it.mini)lb=printDateLessLabel(lb);
+   var lines=printTextLines(lb,it.mini?14:21);
+   var two=it.mini?(lines>=3?' wrap':(lines>=2||h>=5.5?' two':'')):'';  /* v234：3行以上放开到5行，杜绝横向截断 */
    var ph=printPhaseTag(t.phase);
    body+='<div class="tcard '+t.cls+(it.mini?' mini':'')+two+'" style="top:'+top+'mm;height:'+h+'mm" data-id="'+t.code+'" title="'+printEsc(t.text)+'">'
     +(it.mini?'<span class="cb"></span>'+ph+'<span class="code">'+t.code+'</span><span class="tm">'+t.start+'–'+t.end+'</span><span class="tc-nm">'+printEsc(lb)+'</span>'
@@ -6530,7 +6524,7 @@ function printPageHTML(d){
   body+='<div class="fx '+f.cls+(f.check?' chk':'')+'" style="top:'+MAXB+'mm;height:3mm" title="'+printEsc(f.label)+'"><span>'+printEsc(f.label)+'</span></div>';
  });
  body+='</div></div><div class="sd"><div class="head side-head"><span>任务清单</span><span class="en">list · 实际min</span></div><div class="sd-body"><div class="lists">';
- for(var li=0;li<24;li++){var x=LISTS[li]||{};
+ for(var li=0;li<Math.max(LISTS.length+1,8);li++){var x=LISTS[li]||{};  /* v236：只留实际条目+1行备用，不再铺24个空框 */
   body+='<div class="li"><span class="cb"></span><div class="in">'+printPhaseTag(x.phase)+'<span class="code">L'+(li+1)+'</span><span class="nm">'+printEsc(x.label||'')+'</span><span class="min"></span></div></div>';
  }
  var faceSvg=[
@@ -10123,7 +10117,7 @@ renderNav();render();initImgViewer();
 if(UI.rebased>0)setTimeout(function(){toast('断更的 '+UI.rebased+' 项复习已摊到后面几天，慢慢来 ✅')},500);
 if(window.innerWidth>820&&ST.sbCollapsed)document.body.classList.add('sb-collapsed');
 renderSidebar();
-if('serviceWorker' in navigator&&location.protocol!=='file:')window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js?v=245').catch(function(){})});
+if('serviceWorker' in navigator&&location.protocol!=='file:')window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js?v=246').catch(function(){})});
 /* v201：守卫页内嵌高度自适应——iframe 把内容高度报上来，跟着长高 */
 window.addEventListener('message',function(e){if(!e||!e.data||e.data.type!=='guard-h')return;var f=document.getElementById('guardEmbed');if(f&&e.data.h>0)f.style.height=e.data.h+'px'});
 /* v201：把顶层 Capacitor 桥注入内嵌守卫页，否则 iframe 里拿不到原生插件 */
