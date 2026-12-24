@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v252';
+var APP_VER='v253';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -1836,10 +1836,12 @@ function dueTodayCount(kind){
 function recitePool(kind){
  var t=today(),dk=doneKey(t),sk=reciteSkips(),cands=[];
  if(kind!=='note')ST.mistakes.forEach(function(m){
+  if(m.cardLinked)return; /* v253：已卡片化的错题由闪卡替代推送，原题保留在错题库作证据，不重复背 */
   var d=(m.srs&&m.srs.due)||m.due||t;
   cands.push({type:'mistake',id:m.id,key:'r'+m.id,m:m,title:(m.qNo?'第'+m.qNo+'题':'错题')+(m.sourceName?' · '+m.sourceName:''),sub:m.sourceName||'',module:m.module||'未分模块',date:d,due:d,score:reciteScore(m,'mistake',d,t),isNew:isNewItem(m)});
  });
  if(kind!=='mistake')ST.notes.forEach(function(n){
+  if(n.cardReplaced)return; /* v253：被闪卡替代的原知识点不重复推 */
   var d=(n.srs&&n.srs.due)||n.due||t;
   cands.push({type:'note',id:n.id,key:'n'+n.id,n:n,title:n.term||'知识点',sub:n.module||'',module:n.module||'未分模块',date:d,due:d,score:reciteScore(n,'note',d,t),isNew:isNewItem(n)});
  });
@@ -4103,7 +4105,7 @@ function batchFocusList(){
  if(!f||f.date!==today()||!Array.isArray(f.ids)||!f.ids.length)return null;
  var src=f.scope==='note'?ST.notes:ST.mistakes,p=f.scope==='note'?'n':'r',sk=reciteSkips(),out=[];
  f.ids.forEach(function(id){
-  var x=src.find(function(y){return y.id===id});if(!x)return;
+  var x=src.find(function(y){return y.id===id});if(!x||x.cardLinked||x.cardReplaced)return;
   var k=p+id;if(isDone(today(),k)||sk[k])return;
   out.push({type:f.scope,id:id,key:k,
    title:f.scope==='note'?(x.term||'知识点'):((x.qNo?'第'+x.qNo+'题':'错题')+(x.sourceName?' · '+x.sourceName:'')),
@@ -4183,7 +4185,7 @@ function reciteCardBody(cur,m,n,show,lm){
   if(q.imgId)h+='<img id="'+(isM?'recite-img':'recite-lmimg')+'" class="zoomimg" style="width:100%;max-height:260px;object-fit:contain;border-radius:10px;background:#F1EFE8;display:none;cursor:zoom-in" alt="题目（点开看大图）">';
  }
  if(showTerm&&n){
-  h+='<div class="row" style="margin-bottom:6px"><span class="pill teal">知识点</span><span class="tiny muted">'+esc(n.module||'')+'</span></div>';
+  h+='<div class="row" style="margin-bottom:6px">'+(n.fcId?'<span class="pill amber">闪卡 '+(n.cardType?esc(n.cardType):'')+'</span>':'<span class="pill teal">知识点</span>')+'<span class="tiny muted">'+esc(n.module||'')+(n.page?' · '+esc(n.page):'')+(n.pitfall?' · '+esc(n.pitfall):'')+'</span></div>';
   h+='<div style="font-size:16px;font-weight:600;margin-bottom:6px">'+esc(n.term||'知识点')+'</div>';
   if(n.example)h+='<div class="tiny muted" style="margin-bottom:8px">'+esc(n.example)+'</div>';
  }
