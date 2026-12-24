@@ -8,7 +8,7 @@
 'use strict';
 var API='https://api.github.com';
 var CFG=null, DEVICE='phone';
-var STATE={available:false,enabled:false,dirty:false,bootSynced:false,queue:[],busy:false,lastPush:0,lastPull:0,lastResult:null,timer:null,listeners:[],pushTimer:null};
+var STATE={available:false,enabled:false,dirty:false,bootSynced:false,queue:[],busy:false,lastPush:0,lastPull:0,lastResult:null,timer:null,listeners:[],pushTimer:null,syncedSnapshot:null,dirtyBase:null};
 
 function readCfg(){
  var c=window.KG_SYNC_CFG||null;
@@ -84,19 +84,70 @@ function pump(){
   .then(function(){STATE.busy=false;pump()});
 }
 
-/* 上传实现（队列内执行） */
+/* v257 推前核对：以云端为底，只把本机「上次同步后」改过的条目重放上去，
+   两端几乎同时改动不同条目时不再整包覆盖对方。 */
+function mergeReplay(base,local,remote){
+ var out=JSON.parse(JSON.stringify(remote||{})),baseObj=null;
+ try{baseObj=JSON.parse(base||'{}')}catch(e){}
+ Object.keys(local||{}).forEach(function(k){
+  var lv=local[k],bv=baseObj?baseObj[k]:undefined;
+  if(JSON.stringify(lv)===JSON.stringify(bv))return; /* 本机没改这个键，完整保留云端 */
+  var rv=out[k];
+  if(Array.isArray(lv)&&Array.isArray(rv)&&lv.length&&lv[0]&&typeof lv[0]==='object'&&lv[0].id!=null){
+   var idx={},bIdx={};
+   rv.forEach(function(x,i){if(x&&x.id!=null)idx[x.id]=i});
+   if(Array.isArray(bv))bv.forEach(function(x,i){if(x&&x.id!=null)bIdx[x.id]=i});
+   lv.forEach(function(x){
+    if(!x||x.id==null)return;
+    if(bIdx[x.id]!=null&&JSON.stringify(x)===JSON.stringify(bv[bIdx[x.id]]))return;
+    if(idx[x.id]!=null)out[k][idx[x.id]]=x;else out[k].push(x);
+   });
+   if(Array.isArray(bv))bv.forEach(function(x){
+    if(x&&x.id!=null&&bIdx[x.id]!=null&&idx[x.id]!=null&&!lv.some(function(y){return y&&y.id===x.id})){
+     var ri=-1;out[k].forEach(function(y,i){if(y&&y.id===x.id)ri=i});
+     if(ri>=0)out[k].splice(ri,1);
+    }
+   });
+  }else if(lv&&typeof lv==='object'&&!Array.isArray(lv)&&rv&&typeof rv==='object'&&!Array.isArray(rv)){
+   Object.keys(lv).forEach(function(sk){
+    var bsk=(bv&&typeof bv==='object')?bv[sk]:undefined;
+    if(JSON.stringify(lv[sk])!==JSON.stringify(bsk))out[k][sk]=lv[sk];
+   });
+  }else out[k]=lv;
+ });
+ return out;
+}
+/* 上传实现（队列内执行）；v257 推前先核对云端 _ts */
 function doPush(reason){
- var st=getData(),ts=Date.now();
- var payload={_ts:ts,_device:DEVICE,_app:window.APP_VER||'',data:st};
- return putFile('data.json',JSON.stringify(payload),'sync push '+DEVICE+' '+new Date(ts).toISOString())
-  .then(function(){
-   clearTimeout(STATE.pushTimer);STATE.pushTimer=null;
-   localStorage.setItem('kg-sync-local-ts',String(ts));
-   localStorage.setItem('kg-sync-remote-ts',String(ts));
-   STATE.dirty=false;STATE.lastPush=ts;STATE.lastResult={ok:true,at:ts,dir:'push',reason:reason};emit({type:'push-ok',ts:ts});
-   return ts;
-  })
-  .catch(function(e){STATE.lastResult={ok:false,at:Date.now(),dir:'push',error:String(e.message||e)};emit({type:'error',error:e.message||e,dir:'push'});throw e});
+ var st=getData(),base=STATE.dirtyBase;
+ var commit=function(data,ts){
+  var payload={_ts:ts,_device:DEVICE,_app:window.APP_VER||'',data:data};
+  return putFile('data.json',JSON.stringify(payload),'sync push '+DEVICE+' '+new Date(ts).toISOString())
+   .then(function(){
+    clearTimeout(STATE.pushTimer);STATE.pushTimer=null;
+    localStorage.setItem('kg-sync-local-ts',String(ts));
+    localStorage.setItem('kg-sync-remote-ts',String(ts));
+    STATE.dirty=false;STATE.dirtyBase=null;STATE.syncedSnapshot=localStorage.getItem('tjfp_v5');
+    STATE.lastPush=ts;STATE.lastResult={ok:true,at:ts,dir:'push',reason:reason};emit({type:'push-ok',ts:ts});
+    return ts;
+   });
+ };
+ if(!base)return commit(st,Date.now());
+ return getFile('data.json').catch(function(){return null}).then(function(f){
+  if(!f||!f.content)return commit(st,Date.now());
+  var remote;try{remote=JSON.parse(f.content)}catch(e){return commit(st,Date.now())}
+  var rts=+(remote._ts||0),lts=+(localStorage.getItem('kg-sync-remote-ts')||0);
+  if(!(rts>lts)||!remote.data)return commit(st,Date.now());
+  /* 另一端刚推过：先合成「云端 + 本机未推改动」，绝不整包盖掉另一端 */
+  var merged=mergeReplay(base,st,remote.data);
+  try{localStorage.setItem('kg-sync-backup',JSON.stringify({at:Date.now(),data:st}))}catch(e){}
+  setData(merged);
+  localStorage.setItem('kg-sync-remote-ts',String(rts));
+  localStorage.setItem('kg-sync-local-ts',String(rts));
+  STATE.dirtyBase=null;STATE.syncedSnapshot=localStorage.getItem('tjfp_v5');
+  emit({type:'pull-changed',rts:rts,from:remote._device,merged:true});
+  return commit(merged,Date.now());
+ }).catch(function(e){STATE.lastResult={ok:false,at:Date.now(),dir:'push',error:String(e.message||e)};emit({type:'error',error:e.message||e,dir:'push'});throw e});
 }
 /* 拉取实现（队列内执行）；force=true 忽略时间戳强制覆盖
  * v256：opts.overwriteDirty=true 仅用于「启动首次拉取」和「用户手动强制拉取」；
@@ -132,7 +183,8 @@ function doPull(force,opts){
   try{localStorage.setItem('kg-sync-backup',JSON.stringify({at:Date.now(),data:getData()}))}catch(e){}
   setData(rd);
   localStorage.setItem('kg-sync-local-ts',String(rts));
-  STATE.dirty=false;STATE.lastResult={ok:true,at:Date.now(),dir:'pull',changed:true,rts:rts};
+  STATE.dirty=false;STATE.dirtyBase=null;STATE.syncedSnapshot=localStorage.getItem('tjfp_v5');
+  STATE.lastResult={ok:true,at:Date.now(),dir:'pull',changed:true,rts:rts};
   emit({type:'pull-changed',rts:rts,from:remote._device});
   return {changed:true,data:remote.data};
  });
@@ -141,14 +193,15 @@ function doPull(force,opts){
 function push(reason){if(!STATE.available)return Promise.resolve(null);return enqueue(function(){return doPush(reason)})}
 function pull(force){if(!STATE.available)return Promise.resolve(null);return enqueue(function(){return doPull(force,{overwriteDirty:!!force})})}
 
-/* 本地改动标记：save() 后调用 */
+/* 本地改动标记：save() 后调用；v257 即时推 300ms + 记录未推改动基线 */
 function schedulePush(){
  if(!STATE.enabled)return;
+ if(!STATE.dirty)STATE.dirtyBase=STATE.syncedSnapshot||localStorage.getItem('tjfp_v5');
  STATE.dirty=true;emit({type:'dirty'});
  clearTimeout(STATE.pushTimer);
  /* v230：启动首次 pull 完成前禁止自动 push，防止 normalize 假 dirty 用旧本地覆盖云端 */
  if(!STATE.bootSynced)return;
- STATE.pushTimer=setTimeout(function(){push('auto-save').catch(function(){})},1500);
+ STATE.pushTimer=setTimeout(function(){push('auto-save').catch(function(){})},300);
 }
 function autoOn(){
  if(!STATE.available)return false;
@@ -161,7 +214,9 @@ function autoOn(){
  STATE.bootSynced=false;
  enqueue(function(){return doPull(false,{overwriteDirty:true})}).then(function(r){
   STATE.bootSynced=true;
-  if(!r.changed&&STATE.dirty)return push('boot-dirty');
+  if(r.changed)return;
+  if(!STATE.syncedSnapshot)STATE.syncedSnapshot=localStorage.getItem('tjfp_v5');
+  if(STATE.dirty)return push('boot-dirty');
  }).catch(function(){STATE.bootSynced=true});
  return true;
 }

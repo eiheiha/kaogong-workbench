@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v256';
+var APP_VER='v257';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -979,7 +979,7 @@ function normalize(){
  if(g.silver==null)g.silver=1000;if(g.hp==null)g.hp=100;
  /* v225：恢复期爬坡——前3周任务按 ramp 层级逐周放开，避免冷启动满负荷。rampMode 可关（关掉看全部任务）。 */
  if(ST.rampMode==null)ST.rampMode=true;
- /* v226：恢复期作息渐进——按周次把起床/销卯截止逐周前移并给宽限期。关掉恢复原 06:30/06:40。 */
+ /* v257：恢复期作息渐进——按天把起床/销卯截止平滑前移并给宽限期（12:00→11:30→10:30→09:00→06:30）。关掉恢复原 06:30/06:40。 */
  if(ST.wakeRamp==null)ST.wakeRamp=true;
  if(g.bestStreak==null)g.bestStreak=0;if(g.totalFocus==null)g.totalFocus=0;if(g.totalQ==null)g.totalQ=0;if(g.totalFine==null)g.totalFine=0;
  if(!g.attrs||typeof g.attrs!=='object'||Array.isArray(g.attrs))g.attrs={言语:30,判断:30,资料:30,常识:30,申论:30,恒心:50};
@@ -3351,23 +3351,30 @@ function rampVisible(x,d){
  if(w>=4)return true;             // 第4周起全放开
  return r<=w;
 }
-/* v226 恢复期作息渐进：与 ramp 同源(studyPlan.start)。
-   第1周 12:00起/02:00睡/销卯12:00起算+60分宽限(13:00截止)，
-   第2周 10:30/00:30/+40分，第3周 09:00/23:30/+20分，第4周起回到 06:30/23:00/06:40无宽限。
+/* v257 恢复期作息渐进：与 ramp 同源(studyPlan.start)，改为「每天小幅提前」而不是按周跳档。
+   锚点（相对计划起始日天数）：第0天12:00 → 第7天11:30 → 第14天10:30 → 第21天09:00 → 第28天06:30。
+   每7天为一段过渡期，段内逐日线性插值并取整到5分钟；睡觉时间与销卯宽限同步平滑前移。
    宽限实现：把原生销卯检查截止时间设为「起算+宽限」，期间任意时刻拍照都算已销卯，不扣80两。 */
-var WAKE_RAMP=[
- {wake:'12:00',bed:'02:00',early:'12:00',grace:60},
- {wake:'10:30',bed:'00:30',early:'10:30',grace:40},
- {wake:'09:00',bed:'23:30',early:'09:00',grace:20},
- {wake:'06:30',bed:'23:00',early:'06:40',grace:0}
+var WAKE_ANCHORS=[
+ {d:0, wake:720, bed:1560, grace:60},   /* 12:00 起 · 次日02:00 睡 */
+ {d:7, wake:690, bed:1530, grace:60},   /* 11:30 起 · 次日01:30 睡 */
+ {d:14,wake:630, bed:1470, grace:40},   /* 10:30 起 · 次日00:30 睡 */
+ {d:21,wake:540, bed:1410, grace:20},   /* 09:00 起 · 23:30 睡 */
+ {d:28,wake:390, bed:1380, grace:0}     /* 06:30 起 · 23:00 睡 */
 ];
 function wakePlanOf(d){
  var w=rampWeek(d),on=ST.wakeRamp!==false;
- var p=WAKE_RAMP[Math.min(3,Math.max(0,w-1))];
- var grace=on?p.grace:0;
- var base=on?p.wake:'06:30',bed=on?p.bed:'23:00',early=on?p.early:'06:40';
- return {week:w,on:on,active:on&&w<=3,wake:base,bed:bed,early:early,grace:grace,
-         deadline:fmtMin(minOf(early)+grace)};
+ var pl=ST.studyPlan,diff=(pl&&pl.start)?dayDiff(pl.start,d||today()):28;
+ if(!on||diff<0||diff>=28){
+  return {week:w,on:on,active:false,wake:'06:30',bed:'23:00',early:'06:40',grace:0,deadline:'06:40'};
+ }
+ var i=0;while(i<WAKE_ANCHORS.length-2&&diff>WAKE_ANCHORS[i+1].d)i++;
+ var a=WAKE_ANCHORS[i],b=WAKE_ANCHORS[i+1],f=(diff-a.d)/(b.d-a.d);
+ var wm=Math.round((a.wake+(b.wake-a.wake)*f)/5)*5;
+ var bm=Math.round((a.bed+(b.bed-a.bed)*f)/5)*5;
+ var grace=Math.round((a.grace+(b.grace-a.grace)*f)/5)*5;
+ return {week:w,on:on,active:true,wake:fmtMin(wm),bed:fmtMin(bm%1440),early:fmtMin(wm),
+         grace:grace,deadline:fmtMin(wm+grace)};
 }
 /* 只变换今日时间轴的固定时段视觉，不动 ST.schedule.fixed 原始数据。
    恢复期工作日：睡觉=bed→wake、起床=wake→wake+60，过滤与起床块重叠的生活块（情况不变数据）。
@@ -3440,11 +3447,17 @@ function rampBannerHTML(d){
   +'<div style="font-size:13px;line-height:1.6"><b>恢复期 · 第 '+w+' 周</b>　今天只排 <b>'+mins+' 分钟</b>核心任务'+(hid?('，另有 '+hid+' 项留到后面几周'):'')+'。目标 210 分不变，先把每天坐下来这件事稳住。</div>'
   +'<button class="toggle" data-act="ramp-toggle">看全部任务</button></div>'
   +'<div class="tiny muted" style="margin-top:6px">第2周 380 分 · 第3周 500 分 · 第4周起恢复全部 650 分。状态好想多做，点「看全部任务」。</div>'
-  +(function(){var wp=wakePlanOf(d);if(!wp.active)return '';
-    var shiftTip=(weekday(d)<6&&ST.wakeRamp!==false)?'；<b>任务时段已从 07:30 整体顺延到 '+fmtMin(minOf(wp.wake)+60)+' 开始</b>':'';
-    return '<div class="tiny muted" style="margin-top:6px;padding-top:6px;border-top:1px dashed #E6DFF0">🌅 本周作息渐进：<b>'+wp.wake+' 起</b>、'+wp.bed+' 睡；销卯 '+wp.early+' 起算，<b>'+wp.deadline+' 前拍照都不扣 80 两</b>（宽限 '+wp.grace+' 分）'+shiftTip+'。第2周 10:30、第3周 09:00、第4周回到 06:40。'
-      +' <button class="toggle" data-act="wake-toggle">改回原作息</button></div>';
-   })()+'</div>';
+  +wakeRampTipHTML(d)+'</div>';
+}
+/* v257：作息逐日过渡文案，按本周锚点动态生成 */
+function wakeRampTipHTML(d){
+ var pl=ST.studyPlan;if(!pl||!pl.start||ST.wakeRamp===false)return '';
+ var wp=wakePlanOf(d);if(!wp.active)return '';
+ var w=wp.week,ws=wakePlanOf(addDays(pl.start,(w-1)*7)),we=wakePlanOf(addDays(pl.start,w*7));
+ var step=Math.round((minOf(ws.wake)-minOf(we.wake))/6);
+ var shiftTip=(weekday(d)<6)?'；<b>任务时段已从 07:30 整体顺延到 '+fmtMin(minOf(wp.wake)+60)+' 开始</b>':'';
+ return '<div class="tiny muted" style="margin-top:6px;padding-top:6px;border-top:1px dashed #E6DFF0">🌅 作息逐日渐进：<b>'+wp.wake+' 起</b>、'+wp.bed+' 睡；销卯 '+wp.early+' 起算，<b>'+wp.deadline+' 前拍照都不扣 80 两</b>（宽限 '+wp.grace+' 分）'+shiftTip+'。本周 '+ws.wake+' → '+we.wake+'（每天约提前 '+step+' 分），不突然跳档。'
+  +' <button class="toggle" data-act="wake-toggle">改回原作息</button></div>';
 }
 /* v225：计划任务匹配——生成计划用 planId===pl.id，AI 导入计划每次导入换新 planId，
    故改为「落在 studyPlan 起止范围内、且是 AI 计划/有 planId 的任务」都算，修好导入计划从不减量的问题。 */
@@ -9984,7 +9997,7 @@ else if(a==='schemes-sheet'){schemesSheet()}
  else if(a==='pdf-generate'){pdfGenerate()}
   else if(a==='go-recite'){var rmid=id||(el.getAttribute('data-key')||'').replace(/^b/,'');if(rmid)UI.reciteMs=rmid;UI.reciteIdx=0;UI.reciteShow=false;go('recite')}
  else if(a==='ramp-toggle'){ST.rampMode=!ST.rampMode;save();renderWork();toast(ST.rampMode?'已回到恢复期精简视图':'已显示全部任务（再点可切回恢复期）')}
- else if(a==='wake-toggle'){ST.wakeRamp=ST.wakeRamp===false;save();syncWakeRampEarly();renderWork();toast(ST.wakeRamp?'已启用作息渐进（按周前移+宽限）':'已改回原作息 06:30 起 / 06:40 销卯')}
+ else if(a==='wake-toggle'){ST.wakeRamp=ST.wakeRamp===false;save();syncWakeRampEarly();renderWork();toast(ST.wakeRamp?'已启用作息渐进（每天小幅提前+宽限）':'已改回原作息 06:30 起 / 06:40 销卯')}
  /* 从今日安排「背诵 · 错题/知识点 N 项」按类型直达背诵板块对应里程碑 */
  else if(a==='go-recite-kind'){
   ST.batchFocus=null;
@@ -10241,7 +10254,7 @@ renderNav();render();initImgViewer();
 if(UI.rebased>0)setTimeout(function(){toast('断更的 '+UI.rebased+' 项复习已摊到后面几天，慢慢来 ✅')},500);
 if(window.innerWidth>820&&ST.sbCollapsed)document.body.classList.add('sb-collapsed');
 renderSidebar();
-if('serviceWorker' in navigator&&location.protocol!=='file:')window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js?v=256').catch(function(){})});
+if('serviceWorker' in navigator&&location.protocol!=='file:')window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js?v=257').catch(function(){})});
 /* v201：守卫页内嵌高度自适应——iframe 把内容高度报上来，跟着长高 */
 window.addEventListener('message',function(e){if(!e||!e.data||e.data.type!=='guard-h')return;var f=document.getElementById('guardEmbed');if(f&&e.data.h>0)f.style.height=e.data.h+'px'});
 /* v201：把顶层 Capacitor 桥注入内嵌守卫页，否则 iframe 里拿不到原生插件 */
