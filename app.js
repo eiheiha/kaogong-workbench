@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v251';
+var APP_VER='v252';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -4096,13 +4096,36 @@ function reciteQueue(ms){
  }
  return{need:need,list:picked,left:pool.length,newCnt:picked.filter(function(x){return x.isNew}).length,oldCnt:picked.filter(function(x){return !x.isNew}).length};
 }
+/* v252 批量复盘专属队列：勾选的错题/知识点设为今天到期，背诵页优先推这批，
+   不被旧逾期的资料分析等题按 reciteScore 挤掉；背完或退出后自动回到常规队列。 */
+function batchFocusList(){
+ var f=ST.batchFocus;
+ if(!f||f.date!==today()||!Array.isArray(f.ids)||!f.ids.length)return null;
+ var src=f.scope==='note'?ST.notes:ST.mistakes,p=f.scope==='note'?'n':'r',sk=reciteSkips(),out=[];
+ f.ids.forEach(function(id){
+  var x=src.find(function(y){return y.id===id});if(!x)return;
+  var k=p+id;if(isDone(today(),k)||sk[k])return;
+  out.push({type:f.scope,id:id,key:k,
+   title:f.scope==='note'?(x.term||'知识点'):((x.qNo?'第'+x.qNo+'题':'错题')+(x.sourceName?' · '+x.sourceName:'')),
+   sub:x.sourceName||x.module||'',module:x.module||'未分模块',date:today(),due:today(),score:100,isNew:isNewItem(x)});
+ });
+ if(!out.length){ST.batchFocus=null;return null}
+ return out;
+}
+function batchFocusAdvance(id,finishMsg){
+ var f=ST.batchFocus;if(!f||f.date!==today()||!Array.isArray(f.ids))return;
+ f.ids=f.ids.filter(function(x){return x!==id});
+ if(!f.ids.length){ST.batchFocus=null;if(finishMsg)toast('本次批量复盘完成，已回到常规队列')}
+}
 function reciteSkipCurrent(){
- var ms=ST.milestones.find(function(x){return x.id===UI.reciteMs});if(!ms)return;
- var q=reciteQueue(ms),cur=q.list[Math.min(UI.reciteIdx||0,Math.max(0,q.list.length-1))];if(!cur)return;
+ var ms=ST.milestones.find(function(x){return x.id===UI.reciteMs});
+ var bf=batchFocusList(),q=bf?{list:bf}:(ms?reciteQueue(ms):null);
+ var cur=q&&q.list[Math.min(UI.reciteIdx||0,Math.max(0,q.list.length-1))];if(!cur)return;
  studyTimerCancel();UI.pendingSec=0;UI.reciteShow=false;
- UI.reciteHist=UI.reciteHist||[];UI.reciteHist.push({type:cur.type,id:cur.id,msId:ms.id});
+ UI.reciteHist=UI.reciteHist||[];UI.reciteHist.push({type:cur.type,id:cur.id,msId:ms?ms.id:''});
  var t=today();ST.reciteSkip=ST.reciteSkip||{};ST.reciteSkip[t]=ST.reciteSkip[t]||{};
  ST.reciteSkip[t][(cur.type==='mistake'?'r':'n')+cur.id]=true;
+ batchFocusAdvance(cur.id,false);
  save();renderRecite();toast('今天先跳过，明天再见');
 }
 function reciteRestoreToday(){
@@ -4118,6 +4141,7 @@ function reciteRate(type,id,msId,rating){
  var ms=ST.milestones.find(function(x){return x.id===msId});
  /* 回炉不占里程碑新进度，只算复习次数 */
  if(!info.relearning&&ms){ms.done=(ms.done||0)+1;ms.dailyLog=ms.dailyLog||{};ms.dailyLog[today()]=(ms.dailyLog[today()]||0)+1}
+ batchFocusAdvance(id,!info.relearning);
  save();UI.reciteBack=null;
  UI.reciteIdx=info.relearning?0:((UI.reciteIdx||0)+1);
  UI.reciteShow=false;UI.lastReciteAt=Date.now();renderRecite();
@@ -4131,9 +4155,10 @@ function reciteAutoContinue(){
 }
 function reciteRateCurrent(rating){
  if(UI.reciteBack)return; /* 回看只读，不能评分 */
- var ms=ST.milestones.find(function(x){return x.id===UI.reciteMs});if(!ms)return;
- var q=reciteQueue(ms),cur=q.list[Math.min(UI.reciteIdx||0,Math.max(0,q.list.length-1))];
- if(cur)reciteRate(cur.type,cur.id,ms.id,rating);
+ var ms=ST.milestones.find(function(x){return x.id===UI.reciteMs});
+ var bf=batchFocusList(),q=bf?{list:bf}:(ms?reciteQueue(ms):null);
+ var cur=q&&q.list[Math.min(UI.reciteIdx||0,Math.max(0,q.list.length-1))];
+ if(cur)reciteRate(cur.type,cur.id,ms?ms.id:'',rating);
 }
 /* 回看上一个：从历史栈弹出，只读展示题目与答案，可继续往前翻 */
 function recitePrev(){
@@ -4244,14 +4269,27 @@ function renderRecite(){
  var page=document.getElementById('page-recite'),h='<div class="head"><h1>背诵</h1><div><button class="btn sm" data-act="weak-list-sheet">反复不会'+(wc?' '+wc:'')+'</button> <button class="btn sm" data-act="rate-rule-sheet">推送规则</button> <button class="btn sm" data-act="rp-sheet">时段规划</button> <button class="btn sm" id="recite-timing-btn" data-act="timing-sheet">耗时统计</button></div></div>';
  if(!ms){page.innerHTML=h+'<div class="empty">还没有里程碑。<br>在错题本或知识库点「里程碑」设一个目标，就能像背单词一样每天推题给你。</div>';return}
  if(ST.milestones.length>1)h+='<div class="chips">'+ST.milestones.map(function(x){return '<button class="chip '+(x.id===ms.id?'on':'')+'" data-act="recite-ms" data-id="'+x.id+'">'+esc(x.name)+'</button>'}).join('')+'</div>';
- var q=reciteQueue(ms),done=(ms.dailyLog&&ms.dailyLog[today()])||0,target=reciteDailyTarget(ms);
+ var bfList=batchFocusList(),q,done,target,msTitle,kindTxt,targetNote;
+ if(bfList){
+  var bf=ST.batchFocus,total=bf.total||bfList.length;
+  q={need:bfList.length,list:bfList,left:bfList.length,newCnt:bfList.filter(function(x){return x.isNew}).length,oldCnt:bfList.filter(function(x){return !x.isNew}).length};
+  done=total-bfList.length;target=total;
+  msTitle='本次批量复盘 · '+(bf.name||'已选内容');
+  kindTxt='优先推刚勾选的 '+(bf.scope==='note'?'知识点':'错题')+'，背完自动回到常规队列';
+  targetNote='已把这 '+total+' 项设为今天到期，不按旧逾期题排序';
+ }else{
+  q=reciteQueue(ms);done=(ms.dailyLog&&ms.dailyLog[today()])||0;target=reciteDailyTarget(ms);
+  msTitle=ms.name;
+  kindTxt=msKind(ms)==='note'?'只推知识点':(msKind(ms)==='mistake'?'只推错题':'错题和知识点混合推送');
+  targetNote=reciteTargetNote(ms);
+ }
  UI.reciteIdx=Math.min(UI.reciteIdx||0,Math.max(0,q.list.length-1));
- var kindTxt=msKind(ms)==='note'?'只推知识点':(msKind(ms)==='mistake'?'只推错题':'错题和知识点混合推送');
  var dist={again:0,hard:0,good:0};
  q.list.forEach(function(x){var o=x.type==='mistake'?getMistake(x.id):ST.notes.find(function(y){return y.id===x.id});dist[lastRating(o)||'good']++});
- h+='<div class="card"><div class="head"><h2>'+esc(ms.name)+'</h2><span class="pill teal">今天 '+done+' / '+target+'</span></div><div class="bar"><i style="width:'+Math.min(100,Math.round(done/target*100))+'%;background:#1D9E75"></i></div><div class="tiny muted">总进度 '+(ms.done||0)+'/'+ms.total+' · 新 '+q.newCnt+' / 旧 '+q.oldCnt+'（约 1:2）· 未过关优先 → 半掌握 → 过关 · '+kindTxt+'</div><div class="tiny muted" style="margin-top:3px;">'+esc(reciteTargetNote(ms))+'</div>';
+ h+='<div class="card"><div class="head"><h2>'+esc(msTitle)+'</h2><span class="pill teal">今天 '+done+' / '+target+'</span></div><div class="bar"><i style="width:'+Math.min(100,Math.round(done/(target||1)*100))+'%;background:#1D9E75"></i></div><div class="tiny muted">'+(bfList?'已选 '+target+' 项 · 剩余 '+bfList.length+' 项':'总进度 '+(ms.done||0)+'/'+ms.total)+' · 新 '+q.newCnt+' / 旧 '+q.oldCnt+'（约 1:2）· 未过关优先 → 半掌握 → 过关 · '+kindTxt+'</div><div class="tiny muted" style="margin-top:3px;">'+esc(targetNote)+'</div>';
  h+='<div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap"><span class="pill" style="background:#FCEBEB;color:#A32D2D">未过关 '+dist.again+'</span><span class="pill" style="background:#FAEEDA;color:#854F0B">半掌握 '+dist.hard+'</span><span class="pill" style="background:#E1F5EE;color:#0F6E56">过关 '+dist.good+'</span></div>';
- h+='<button class="toggle" data-act="ms-edit" data-id="'+ms.id+'" style="margin-top:6px">调整目标 / 每日用量（无时段时生效）</button></div>';
+ h+=bfList?'<button class="toggle" data-act="batch-focus-exit" style="margin-top:6px">退出本次复盘，回到常规队列</button>'
+  :'<button class="toggle" data-act="ms-edit" data-id="'+ms.id+'" style="margin-top:6px">调整目标 / 每日用量（无时段时生效）</button></div>';
  h+='<div class="chips" style="margin:8px 0 10px"><button class="chip '+(UI.reciteView!=='module'?'on':'')+'" data-act="recite-view" data-v="mixed">打散背</button><button class="chip '+(UI.reciteView==='module'?'on':'')+'" data-act="recite-view" data-v="module">按模块</button></div>';
  /* 回看态：展示刚背过的上一项，只读，可继续往前翻 */
  if(UI.reciteBack){
@@ -5616,12 +5654,25 @@ function batchSelectModule(name){
  toast('已选中模块「'+n+'」共 '+added+' 道（累加到已选，点「完成」返回）');
 }
 /* v162-12：多选批量复盘——把勾选的错题一起设为今天到期，送进背诵复习 */
-function batchRecite(){
- var list=batchSelectedList('mistake');
- if(!list.length){toast('请先勾选要复盘的错题');return}
- var n=0;list.forEach(function(m){m.srs=m.srs||{due:today(),interval:0,reps:0,lapses:0};m.srs.due=today();m.due=today();n++});
- UI.batchSel.mistake={};UI.batchMode=false;save();hideSheet();
- toast('已把 '+n+' 道错题设为今天到期，去背诵板块即可一次复盘');go('recite');
+/* v252：多选批量复盘——勾选的错题/知识点设为今天到期，并在背诵页优先推这批，
+   不被旧逾期的资料分析等题按 reciteScore 挤掉；点「全选本书」即可整本背诵。 */
+function batchRecite(scope){
+ scope=scope||'mistake';
+ var list=batchSelectedList(scope);
+ if(!list.length){toast('请先勾选要复盘的'+(scope==='mistake'?'错题':'知识点'));return}
+ var ids=[],names={};
+ list.forEach(function(m){
+  m.srs=m.srs||{due:today(),interval:0,reps:0,lapses:0};m.srs.due=today();m.due=today();
+  ids.push(m.id);if(m.sourceName)names[m.sourceName]=1;
+ });
+ UI.batchSel[scope]={};UI.batchMode=false;
+ var nm=Object.keys(names);
+ ST.batchFocus={date:today(),scope:scope,ids:ids,total:ids.length,name:nm.length===1?nm[0]:('已选 '+ids.length+' 项')};
+ var km=ST.milestones.find(function(x){return msKind(x)===scope})||ST.milestones.find(function(x){return msKind(x)==='mixed'})||ST.milestones[0];
+ if(km)UI.reciteMs=km.id;
+ UI.reciteIdx=0;UI.reciteShow=false;UI.reciteBack=null;UI.reciteKey='';
+ save();hideSheet();
+ toast('已把 '+ids.length+' 项设为今天到期，背诵页优先推这批');go('recite');
 }
 function batchBarHTML(scope){
  var list=batchSelectedList(scope),n=list.length,isM=scope==='mistake';
@@ -5633,7 +5684,7 @@ function batchBarHTML(scope){
   +'<span class="small muted">已选 <b style="color:var(--teal)">'+n+'</b> '+(isM?'道':'条')+'</span>'
   +'<span style="flex:1"></span>'
   +'<button class="btn sm primary" data-act="batch-move" data-scope="'+scope+'"'+(n?'':' disabled')+'>移到来源/转模块</button>'
-  +(isM?'<button class="btn sm" data-act="batch-recite" data-scope="mistake"'+(n?'':' disabled')+'>批量复盘</button>':'')
+  +'<button class="btn sm" data-act="batch-recite" data-scope="'+scope+'"'+(n?'':' disabled')+'>批量复盘</button>'
   +'<button class="btn sm" data-act="batch-mode" data-scope="'+scope+'">退出</button>'
   +'</div></div>';
 }
@@ -9859,7 +9910,8 @@ else if(a==='schemes-sheet'){schemesSheet()}
  else if(a==='batch-select-module'){batchSelectModule(el.getAttribute('data-name'))}
  else if(a==='batch-clear'){batchClearSel(el.getAttribute('data-scope'))}
  else if(a==='batch-move'){batchMoveSheet(el.getAttribute('data-scope'))}
- else if(a==='batch-recite'){batchRecite()}
+ else if(a==='batch-recite'){batchRecite(el.getAttribute('data-scope')||'mistake')}
+ else if(a==='batch-focus-exit'){ST.batchFocus=null;UI.reciteIdx=0;UI.reciteShow=false;save();renderRecite();toast('已退出本次复盘，回到常规队列')}
  else if(a==='batch-source-save'){batchSourceSave()}
  else if(a==='pack-import'){packImportSheet()}
  else if(a==='pdf-import-sheet'){pdfImportSheet()}
@@ -9870,12 +9922,13 @@ else if(a==='schemes-sheet'){schemesSheet()}
  else if(a==='wake-toggle'){ST.wakeRamp=ST.wakeRamp===false;save();syncWakeRampEarly();renderWork();toast(ST.wakeRamp?'已启用作息渐进（按周前移+宽限）':'已改回原作息 06:30 起 / 06:40 销卯')}
  /* 从今日安排「背诵 · 错题/知识点 N 项」按类型直达背诵板块对应里程碑 */
  else if(a==='go-recite-kind'){
+  ST.batchFocus=null;
   var rk=el.getAttribute('data-kind')||'mistake';
   var km=ST.milestones.find(function(x){return msKind(x)===rk})||ST.milestones.find(function(x){return msKind(x)==='mixed'})||ST.milestones[0];
   if(km)UI.reciteMs=km.id;
   UI.reciteIdx=0;UI.reciteShow=false;UI.reciteBack=false;go('recite');
  }
- else if(a==='recite-ms'){UI.reciteMs=id;UI.reciteIdx=0;UI.reciteShow=false;renderRecite()}
+ else if(a==='recite-ms'){ST.batchFocus=null;UI.reciteMs=id;UI.reciteIdx=0;UI.reciteShow=false;save();renderRecite()}
  else if(a==='recite-show'){if(UI.studyTimer)studyTimerCapture();UI.reciteShow=true;renderRecite()}
  else if(a==='recite-hide'){UI.reciteShow=false;renderRecite()}
  else if(a==='recite-rate'){reciteRateCurrent(v)}
