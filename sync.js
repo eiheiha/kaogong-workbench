@@ -214,8 +214,8 @@ function autoOn(){
  STATE.bootSynced=false;
  enqueue(function(){return doPull(false,{overwriteDirty:true})}).then(function(r){
   STATE.bootSynced=true;
-  if(r.changed)return;
   if(!STATE.syncedSnapshot)STATE.syncedSnapshot=localStorage.getItem('tjfp_v5');
+  /* v258：pull-changed 触发 load()/normalize() 可能在 bootSynced 置真前留下 dirty，统一补推 */
   if(STATE.dirty)return push('boot-dirty');
  }).catch(function(){STATE.bootSynced=true});
  return true;
