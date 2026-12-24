@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v255';
+var APP_VER='v256';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -5695,7 +5695,7 @@ function batchSourceSave(){
   if(sub)x.subModule=sub;
   n++;
  });
- UI.batchSel[scope]={};UI.batchMoveScope=null;UI.batchMode=false;save();hideSheet();
+ UI.batchSel[scope]={};UI.batchMoveScope=null;UI.batchMode=false;UI.foldGroups={}; /* v256：移动后清折叠，避免旧折叠键让新分组内容消失 */ save();hideSheet();
  var parts=[];if(name)parts.push('「'+name+'」');if(mod)parts.push(parts.length?'模块 '+mod:'模块「'+mod+'」');if(sub)parts.push('细分「'+sub+'」');
  toast('已把 '+n+' '+(scope==='mistake'?'道错题':'条知识点')+'移到 '+parts.join(' · '));
  (scope==='mistake'?renderMistakes:renderNotes)();
@@ -5794,7 +5794,7 @@ function renderMistakes(){
     var mods=groupByModule(g.items);
     h+='<div class="grpbody">';
     mods.forEach(function(mo){
-     var mk='m2:'+g.name+'|'+mo.name,mf=!!UI.foldGroups[mk],multi=mods.length>1;
+     var mk='m2:'+g.name+'|'+mo.name,multi=mods.length>1,mf=(multi&&!!UI.foldGroups[mk]); /* v256：单模块时不渲染折叠头，不能让隐藏的折叠键把整组吞掉 */
      if(multi)h+='<div class="subgrphead '+(mf?'fold':'')+'" data-act="fold-group" data-k="'+esc(mk)+'"><span class="ga">▾</span><span class="gt">'+esc(mo.name)+'</span><span class="gc">'+mo.items.length+' 道</span></div>';
      if(mf)return;
      var subs=groupBySubModule(mo.items);
@@ -5802,7 +5802,7 @@ function renderMistakes(){
      // 细分层只要有细分值就显示小标题，让「图形推理」这类细分一眼可见（未分细分的散条目不单列标题）
      var subMulti=subs.some(function(s){return s.name!=='未分细分'});
      subs.forEach(function(sb){
-      var sk='m3:'+g.name+'|'+mo.name+'|'+sb.name,sf=!!UI.foldGroups[sk];
+      var sk='m3:'+g.name+'|'+mo.name+'|'+sb.name,sf=(subMulti&&!!UI.foldGroups[sk]); /* v256：同模块层，单细分强制展示 */
       if(subMulti)h+='<div class="subsubgrphead '+(sf?'fold':'')+'" data-act="fold-group" data-k="'+esc(sk)+'"><span class="ga">▾</span><span class="gt">'+esc(sb.name)+'</span><span class="gc">'+sb.items.length+' 道</span></div>';
       if(!sf)h+=sb.items.slice().reverse().map(renderM).join('');
      });
@@ -8095,17 +8095,17 @@ function renderNotes(){
    var mods=groupByModule(g.items);
    h+='<div class="grpbody">';
    mods.forEach(function(mo){
-    var mk='n2:'+g.name+'|'+mo.name,mf=!!UI.foldGroups[mk],multi=mods.length>1;
+    var mk='n2:'+g.name+'|'+mo.name,multi=mods.length>1,mf=(multi&&!!UI.foldGroups[mk]); /* v256：同错题本，单模块强制展示 */
     if(multi)h+='<div class="subgrphead '+(mf?'fold':'')+'" data-act="fold-group" data-k="'+esc(mk)+'"><span class="ga">▾</span><span class="gt">'+esc(mo.name)+'</span><span class="gc">'+mo.items.length+' 条</span></div>';
     if(mf)return;
     var subs=groupBySubModule(mo.items);
     if(!subs){h+=mo.items.slice().reverse().map(renderN).join('');return}
     var subMulti=subs.some(function(s){return s.name!=='未分细分'});
-    subs.forEach(function(sb){
-     var sk='n3:'+g.name+'|'+mo.name+'|'+sb.name,sf=!!UI.foldGroups[sk];
-     if(subMulti)h+='<div class="subsubgrphead '+(sf?'fold':'')+'" data-act="fold-group" data-k="'+esc(sk)+'"><span class="ga">▾</span><span class="gt">'+esc(sb.name)+'</span><span class="gc">'+sb.items.length+' 条</span></div>';
-     if(!sf)h+=sb.items.slice().reverse().map(renderN).join('');
-    });
+     subs.forEach(function(sb){
+      var sk='n3:'+g.name+'|'+mo.name+'|'+sb.name,sf=(subMulti&&!!UI.foldGroups[sk]); /* v256：同模块层 */
+      if(subMulti)h+='<div class="subsubgrphead '+(sf?'fold':'')+'" data-act="fold-group" data-k="'+esc(sk)+'"><span class="ga">▾</span><span class="gt">'+esc(sb.name)+'</span><span class="gc">'+sb.items.length+' 条</span></div>';
+      if(!sf)h+=sb.items.slice().reverse().map(renderN).join('');
+     });
    });
    h+='</div>';
   });
@@ -10241,7 +10241,7 @@ renderNav();render();initImgViewer();
 if(UI.rebased>0)setTimeout(function(){toast('断更的 '+UI.rebased+' 项复习已摊到后面几天，慢慢来 ✅')},500);
 if(window.innerWidth>820&&ST.sbCollapsed)document.body.classList.add('sb-collapsed');
 renderSidebar();
-if('serviceWorker' in navigator&&location.protocol!=='file:')window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js?v=246').catch(function(){})});
+if('serviceWorker' in navigator&&location.protocol!=='file:')window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js?v=256').catch(function(){})});
 /* v201：守卫页内嵌高度自适应——iframe 把内容高度报上来，跟着长高 */
 window.addEventListener('message',function(e){if(!e||!e.data||e.data.type!=='guard-h')return;var f=document.getElementById('guardEmbed');if(f&&e.data.h>0)f.style.height=e.data.h+'px'});
 /* v201：把顶层 Capacitor 桥注入内嵌守卫页，否则 iframe 里拿不到原生插件 */

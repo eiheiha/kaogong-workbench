@@ -90,6 +90,7 @@ function doPush(reason){
  var payload={_ts:ts,_device:DEVICE,_app:window.APP_VER||'',data:st};
  return putFile('data.json',JSON.stringify(payload),'sync push '+DEVICE+' '+new Date(ts).toISOString())
   .then(function(){
+   clearTimeout(STATE.pushTimer);STATE.pushTimer=null;
    localStorage.setItem('kg-sync-local-ts',String(ts));
    localStorage.setItem('kg-sync-remote-ts',String(ts));
    STATE.dirty=false;STATE.lastPush=ts;STATE.lastResult={ok:true,at:ts,dir:'push',reason:reason};emit({type:'push-ok',ts:ts});
@@ -97,21 +98,31 @@ function doPush(reason){
   })
   .catch(function(e){STATE.lastResult={ok:false,at:Date.now(),dir:'push',error:String(e.message||e)};emit({type:'error',error:e.message||e,dir:'push'});throw e});
 }
-/* 拉取实现（队列内执行）；force=true 忽略时间戳强制覆盖 */
-function doPull(force){
+/* 拉取实现（队列内执行）；force=true 忽略时间戳强制覆盖
+ * v256：opts.overwriteDirty=true 仅用于「启动首次拉取」和「用户手动强制拉取」；
+ * 定时轮询 / 切回前台的 pull 绝不允许覆盖本机尚未推送的改动（打勾、批量移动被还原的根因）。 */
+function doPull(force,opts){
+ opts=opts||{};
  return getFile('data.json').then(function(f){
   STATE.lastPull=Date.now();
   if(!f||!f.content){emit({type:'pull-empty'});return {changed:false}}
   var remote;try{remote=JSON.parse(f.content)}catch(e){throw new Error('云端数据格式错误')}
   var rts=+(remote._ts||0),lts=+(localStorage.getItem('kg-sync-remote-ts')||0);
-  localStorage.setItem('kg-sync-remote-ts',String(rts));
   if(!force&&rts<=lts){
    /* v230：不再在云端无更新时立刻补传，避免启动假 dirty 抢先覆盖云端 */
    STATE.lastResult={ok:true,at:Date.now(),dir:'pull',changed:false};emit({type:'pull-same'});return {changed:false}
   }
-  /* v229：此处只在云端时间戳更新(rts>lts)时到达。旧逻辑先 push 本地，
-     导致启动 normalize 产生的「假 dirty」把旧数据反推上云端（12-22 曾把已恢复的 42 条 est 覆盖回去）。
-     改为以云端为准覆盖本地，旧数据留在 kg-sync-backup 可回退；云端无更新时上面的分支已处理本地补传。 */
+  localStorage.setItem('kg-sync-remote-ts',String(rts));
+  /* v256 pull-guard：本机还有未推送改动时，先把本机改动推上云，再用新时间戳决定是否继续拉取 */
+  if(!opts.overwriteDirty&&(STATE.dirty||STATE.pushTimer)){
+   clearTimeout(STATE.pushTimer);STATE.pushTimer=null;
+   return doPush('pull-guard').then(function(pushedTs){
+    if(rts>pushedTs)return doPull(force,opts);
+    STATE.lastResult={ok:true,at:Date.now(),dir:'pull',changed:false,guarded:true};
+    emit({type:'pull-guarded',rts:rts});
+    return {changed:false,guarded:true};
+   });
+  }
   /* 完整性校验：云端缺关键字段就拒绝覆盖，防止坏数据毁掉本机 */
   var rd=remote.data;
   if(!rd||!Array.isArray(rd.tasks)||!Array.isArray(rd.papers)||!rd.settings){
@@ -128,7 +139,7 @@ function doPull(force){
 }
 
 function push(reason){if(!STATE.available)return Promise.resolve(null);return enqueue(function(){return doPush(reason)})}
-function pull(force){if(!STATE.available)return Promise.resolve(null);return enqueue(function(){return doPull(force)})}
+function pull(force){if(!STATE.available)return Promise.resolve(null);return enqueue(function(){return doPull(force,{overwriteDirty:!!force})})}
 
 /* 本地改动标记：save() 后调用 */
 function schedulePush(){
@@ -148,7 +159,7 @@ function autoOn(){
  emit({type:'enabled'});
  /* v230：启动先拉一次云端，确认谁更新后再允许自动上传 */
  STATE.bootSynced=false;
- enqueue(function(){return doPull(false)}).then(function(r){
+ enqueue(function(){return doPull(false,{overwriteDirty:true})}).then(function(r){
   STATE.bootSynced=true;
   if(!r.changed&&STATE.dirty)return push('boot-dirty');
  }).catch(function(){STATE.bootSynced=true});
