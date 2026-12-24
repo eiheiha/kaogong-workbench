@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v253';
+var APP_VER='v254';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -4089,6 +4089,13 @@ function reciteTargetNote(ms){
 function reciteQueue(ms){
  if(!ms)return{need:0,list:[],left:0,newCnt:0,oldCnt:0};
  var t=today(),target=reciteDailyTarget(ms),done=(ms.dailyLog&&ms.dailyLog[t])||0,need=Math.max(0,target-done);
+ /* v254 闪卡专注：默认连续推政治闪卡，不与其他模块交错（点「全部混背」可切回） */
+ if(ST.flashcardOnly!==false&&msKind(ms)!=='mistake'){
+  var fp=recitePool('note').filter(function(x){return x.n&&x.n.fcId});
+  fp.sort(function(a,b){return (b.score-a.score)||String(a.due).localeCompare(String(b.due))});
+  var fl=fp.slice(0,need);
+  return{need:need,list:fl,left:fp.length,newCnt:fl.filter(function(x){return x.isNew}).length,oldCnt:fl.filter(function(x){return !x.isNew}).length};
+ }
  var pool=recitePool(msKind(ms)),picked=mixNewOld(pool,need);   /* 与今日安排同一待背池、同一 1:2 口径 */
  if(UI.reciteView==='module'&&picked.length){                  /* 「按模块」只重排展示顺序，不动 1:2 的数量 */
   var mods={},order=[];
@@ -4199,8 +4206,24 @@ function reciteCardBody(cur,m,n,show,lm){
   if(backQ.answerImgId)h+='<img id="'+iid+'" class="zoomimg" style="width:100%;max-height:260px;object-fit:contain;border-radius:10px;background:#F1EFE8;margin-top:8px;display:none;cursor:zoom-in" alt="解析（点开看大图）">';
  }
  if(n&&(isM?false:true)){
-  h+='<div class="tiny muted" style="margin-top:'+(backQ?'9px':'0')+';margin-bottom:4px">知识点 · 释义'+(lm?'（本题背面）':'')+'</div>';
-  h+='<div class="small">'+esc(n.meaning||'（没填含义）')+'</div>'+(n.example?'<div class="tiny muted" style="margin-top:6px">例：'+esc(n.example)+'</div>':'');
+  if(n.fcId){
+   /* v254 闪卡背面分区展示：答案 / 错因 / 坑型 / 橙色重点 / 来源，不坨成一团 */
+   var ls=String(n.meaning||'').split(/\n+/).map(function(s){return s.trim()}).filter(Boolean);
+   var fAns=ls[0]||'（没填含义）',fWhy='';
+   for(var fi=1;fi<ls.length;fi++){
+    if(/^(★|🖍|📖|【来源】)/.test(ls[fi]))continue;
+    fWhy+=(fWhy?'<br>':'')+esc(ls[fi]);
+   }
+   h+='<div class="tiny muted" style="margin-top:'+(backQ?'9px':'0')+';margin-bottom:4px">背面 · 答案</div>';
+   h+='<div class="small" style="line-height:1.65">'+esc(fAns)+'</div>';
+   if(fWhy)h+='<div style="margin-top:7px;font-size:12.5px;line-height:1.6;color:var(--ink)">'+fWhy+'</div>';
+   if(n.pitfall)h+='<div style="margin-top:8px;padding:7px 9px;border-radius:8px;background:#FDF0E8;color:#A65A2B;font-size:12.5px;line-height:1.5">'+esc(n.pitfall)+'</div>';
+   if(n.orange)h+='<div style="margin-top:6px;padding:7px 9px;border-radius:8px;background:#FFF6E0;color:#8A6218;font-size:12px;line-height:1.5">🖍 橙色重点：'+esc(n.orange)+'</div>';
+   if(n.source||n.page)h+='<div class="tiny muted" style="margin-top:7px">📖 '+esc(n.source||'')+(n.page?' · '+esc(n.page):'')+'</div>';
+  }else{
+   h+='<div class="tiny muted" style="margin-top:'+(backQ?'9px':'0')+';margin-bottom:4px">知识点 · 释义'+(lm?'（本题背面）':'')+'</div>';
+   h+='<div class="small">'+esc(n.meaning||'（没填含义）')+'</div>'+(n.example?'<div class="tiny muted" style="margin-top:6px">例：'+esc(n.example)+'</div>':'');
+  }
  }
  if(!backQ&&!n)h+='<div class="small muted">（这题没填文字答案，看图片回忆）</div>';
  h+='</div>';
@@ -4271,6 +4294,7 @@ function renderRecite(){
  var page=document.getElementById('page-recite'),h='<div class="head"><h1>背诵</h1><div><button class="btn sm" data-act="weak-list-sheet">反复不会'+(wc?' '+wc:'')+'</button> <button class="btn sm" data-act="rate-rule-sheet">推送规则</button> <button class="btn sm" data-act="rp-sheet">时段规划</button> <button class="btn sm" id="recite-timing-btn" data-act="timing-sheet">耗时统计</button></div></div>';
  if(!ms){page.innerHTML=h+'<div class="empty">还没有里程碑。<br>在错题本或知识库点「里程碑」设一个目标，就能像背单词一样每天推题给你。</div>';return}
  if(ST.milestones.length>1)h+='<div class="chips">'+ST.milestones.map(function(x){return '<button class="chip '+(x.id===ms.id?'on':'')+'" data-act="recite-ms" data-id="'+x.id+'">'+esc(x.name)+'</button>'}).join('')+'</div>';
+ h+='<div class="chips"><button class="chip '+(ST.flashcardOnly!==false?'on':'')+'" data-act="fc-only-toggle">'+(ST.flashcardOnly!==false?'🎯 政治闪卡专注（连续背）':'🔀 全部混背')+'</button></div>';
  var bfList=batchFocusList(),q,done,target,msTitle,kindTxt,targetNote;
  if(bfList){
   var bf=ST.batchFocus,total=bf.total||bfList.length;
@@ -4281,9 +4305,9 @@ function renderRecite(){
   targetNote='已把这 '+total+' 项设为今天到期，不按旧逾期题排序';
  }else{
   q=reciteQueue(ms);done=(ms.dailyLog&&ms.dailyLog[today()])||0;target=reciteDailyTarget(ms);
-  msTitle=ms.name;
-  kindTxt=msKind(ms)==='note'?'只推知识点':(msKind(ms)==='mistake'?'只推错题':'错题和知识点混合推送');
-  targetNote=reciteTargetNote(ms);
+  msTitle=ST.flashcardOnly!==false&&msKind(ms)!=='mistake'?'政治闪卡专注':ms.name;
+  kindTxt=ST.flashcardOnly!==false&&msKind(ms)!=='mistake'?'连续推政治闪卡，中间不插其他模块':(msKind(ms)==='note'?'只推知识点':(msKind(ms)==='mistake'?'只推错题':'错题和知识点混合推送'));
+  targetNote=ST.flashcardOnly!==false&&msKind(ms)!=='mistake'?'点「全部混背」可切回常规队列（资料/言语/判断/数量）':reciteTargetNote(ms);
  }
  UI.reciteIdx=Math.min(UI.reciteIdx||0,Math.max(0,q.list.length-1));
  var dist={again:0,hard:0,good:0};
@@ -9931,6 +9955,7 @@ else if(a==='schemes-sheet'){schemesSheet()}
   UI.reciteIdx=0;UI.reciteShow=false;UI.reciteBack=false;go('recite');
  }
  else if(a==='recite-ms'){ST.batchFocus=null;UI.reciteMs=id;UI.reciteIdx=0;UI.reciteShow=false;save();renderRecite()}
+ else if(a==='fc-only-toggle'){ST.flashcardOnly=ST.flashcardOnly===false;UI.reciteIdx=0;UI.reciteShow=false;save();renderRecite();toast(ST.flashcardOnly!==false?'已切到政治闪卡专注，连续背不插其他模块':'已切回全部混背')}
  else if(a==='recite-show'){if(UI.studyTimer)studyTimerCapture();UI.reciteShow=true;renderRecite()}
  else if(a==='recite-hide'){UI.reciteShow=false;renderRecite()}
  else if(a==='recite-rate'){reciteRateCurrent(v)}
