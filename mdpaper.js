@@ -101,8 +101,7 @@ function cardHTML(){
  h+='</div>';
  h+='<div class="req"><span class="rl">涂写要求</span><span class="rc">正确填涂</span><span class="fill"></span>'
   +'<span class="rc">错误填涂</span><span class="bad">×</span><span class="bad">▽</span><span class="bad half"><i></i></span></div>';
- /* 右侧读卡机定位条：与官方样张一致，避开四角黑块 */
- for(var b=0;b<32;b++)h+='<div class="bar" style="left:194mm;top:'+(38.2+b*7.7)+'mm"></div>';
+ /* v281：去掉右侧读卡机同步条（OMR 用，本 APP 拍照识别靠四角黑块，无需此条） */
  h+='<div class="mainbox"></div>';
  for(var row=0;row<c.rows;row++){
   var start=row*c.perRow+1;
@@ -138,7 +137,6 @@ function cardHTML(){
  +'.fill{display:inline-block;width:3.4mm;height:3.2mm;background:#111}'
  +'.bad{font:8pt/3.4mm "SimSun",serif;border:.2mm solid #555;width:3.4mm;height:3.4mm;text-align:center;color:#333}'
  +'.bad.half{position:relative}.bad.half i{position:absolute;left:0;top:0;width:50%;height:100%;background:#111}'
- +'.bar{position:absolute;width:5mm;height:2.5mm;background:#111}'
  +'.mainbox{position:absolute;left:7.8mm;top:90.34mm;width:182.4mm;height:189.26mm;border:.35mm solid #E23E74}'
  +'.num{position:absolute;width:4.4mm;text-align:center;font:400 9.5pt/5.73mm "SimSun",serif;color:#1a1a1a}'
  +'.box{position:absolute;width:5.2mm;height:4.59mm;text-align:center;font:400 9pt/4.59mm "SimSun",serif;color:#E23E74}'
