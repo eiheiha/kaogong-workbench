@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v259';
+var APP_VER='v260';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -982,7 +982,8 @@ function drRecent(n){
 function drPlanSummary(){
  var d=today(),fx=(typeof rampWeek==='function'?rampWeek(d):null),w=(typeof wakePlanOf==='function'?wakePlanOf(d):null);
  var vis=0;try{vis=(typeof planTasksOf==='function'?planTasksOf(d):[]).length}catch(e){}
- return {date:d,visibleTasks:vis,rampWeek:fx,wakePlan:w,target:{xingce:targetOfType('xingce','shaanxi'),shenlun:targetOfType('shenlun','shaanxi'),total:210},start:ST.studyPlan&&ST.studyPlan.start};
+ var us=(ST.usage&&ST.usage.syncSummary)?((ST.usageStats||{})[d]||null):null;
+ return {date:d,visibleTasks:vis,rampWeek:fx,wakePlan:w,target:{xingce:targetOfType('xingce','shaanxi'),shenlun:targetOfType('shenlun','shaanxi'),total:210},start:ST.studyPlan&&ST.studyPlan.start,usageSummary:us,usageNote:us?'仅分类分钟数，不含App包名':'未开启时长同步（默认不同步，保护隐私）'};
 }
 function drHandoffPack(){
  var pack={
@@ -1032,6 +1033,171 @@ function drParseImport(text){
  });
  if(!items.length)return {ok:false,err:'没识别到带合法 date（YYYY-MM-DD）的复盘条目'};
  return {ok:true,items:items,bad:bad};
+}
+
+/* ===== v260 使用时长统计：默认关 + 白名单准入 + 本机存储 + 仅勾选设备上传分类分钟数 ===== */
+var USAGE_KEY='kg-usage-local';
+var USAGE_LABELS={
+ 'tv.danmaku.bili':'哔哩哔哩','com.bilibili.app.in':'哔哩哔哩','com.phoenix.read':'红果免费短剧',
+ 'com.xingin.xhs':'小红书','com.ss.android.ugc.aweme':'抖音','com.kuaishou.nebula':'快手',
+ 'com.smile.gifmaker':'快手极速版','com.tencent.qqlive':'腾讯视频','com.qiyi.video':'爱奇艺',
+ 'com.youku.android':'优酷','com.mgtv.free':'芒果TV','com.kaogong.watchguard':'考公罗盘',
+ 'com.fenbi.android.sxw':'粉笔','com.fenbi.android.tiku':'粉笔题库','cn.wps.moffice_eng':'WPS',
+ 'com.tencent.tmgp.sgame':'王者荣耀','com.miHoYo.Yuanshen':'原神'
+};
+var USAGE_DEFAULT_ALLOW=[
+ 'tv.danmaku.bili','com.bilibili.app.in','com.tencent.qqlive','com.qiyi.video','com.youku.android','com.mgtv.free',
+ 'com.phoenix.read','com.xingin.xhs','com.ss.android.ugc.aweme','com.kuaishou.nebula','com.smile.gifmaker',
+ 'com.tencent.tmgp.sgame','com.miHoYo.Yuanshen','com.tencent.tmgp.pubgmhd',
+ 'com.kaogong.watchguard','com.fenbi.android.sxw','com.fenbi.android.tiku','cn.wps.moffice_eng'
+];
+var USAGE_PC_DEFAULT_ALLOW=[
+ 'qqlive.exe','iqiyi.exe','youku.exe','mgtv.exe','bilibili.exe','douyin.exe','kuaishou.exe',
+ 'steam.exe','wegame.exe','leagueoflegends.exe','wps.exe','fenbi.exe','potplayer.exe'
+];
+var USAGE_CATS=[
+ {key:'video',name:'刷剧 / 视频',re:/qqlive|iqiyi|youku|mgtv|bili|potplayer|video|iptv/i},
+ {key:'short',name:'短视频 / 短剧',re:/phoenix.read|aweme|douyin|kuaishou|gifmaker|tiktok/i},
+ {key:'social',name:'社区 / 图文',re:/xingin.xhs|zhihu|weibo/i},
+ {key:'game',name:'打游戏',re:/tmgp|mihoyo|steam|wegame|league|game|pubg|honor|genshin|pvz|ball.?travel/i},
+ {key:'study',name:'学习',re:/kaogong|watchguard|fenbi|chaoge|wps|pdf|anki|study/i},
+ {key:'chat',name:'聊天社交',re:/wechat|weixin|qq|dingtalk|feishu|telegram/i},
+ {key:'other',name:'其它白名单',re:/.*/}
+];
+var USAGE_BLOCKED=/bank|alipay|payment|wallet|health|medical|photo|gallery|sms|mms|contact|password|keychain|browser/i;
+function usageWg(){return (window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.WatchGuard)||null}
+function usageDeviceKey(){var w=usageWg();return w?'apk:'+((window.KG_SYNC_CFG&&window.KG_SYNC_CFG.device)||'phone'):'pc'}
+function usageLocal(){try{return JSON.parse(localStorage.getItem(USAGE_KEY)||'{}')||{}}catch(e){return {}}}
+function usageLocalSave(o){try{localStorage.setItem(USAGE_KEY,JSON.stringify(o))}catch(e){}}
+function usageCatColor(k){return {video:'purple',short:'amber',social:'blue',game:'red',study:'teal',chat:'blue',other:'muted'}[k]||'muted'}
+function usageCatOf(key,day){
+ var u=ST.usage||{},ov=u.overrides||{};
+ if(day&&u.dayOverride&&u.dayOverride[day]&&u.dayOverride[day][key])return u.dayOverride[day][key];
+ if(ov[key])return ov[key];
+ var c=USAGE_CATS.find(function(x){return x.re.test(key)})||USAGE_CATS[USAGE_CATS.length-1];
+ return c.key;
+}
+function usageCatsOf(apps,day){
+ var out={};USAGE_CATS.forEach(function(c){out[c.key]=0});
+ Object.keys(apps||{}).forEach(function(k){
+  var s=Number(apps[k])||0;if(s<=0)return;
+  var ck=usageCatOf(k,day);out[ck]=(out[ck]||0)+s;
+ });
+ return {cats:out,total:Object.keys(out).reduce(function(a,k){return a+out[k]},0)};
+}
+function usageFmt(sec){var m=Math.round((Number(sec)||0)/60);return m>=60?(Math.floor(m/60)+'小时'+(m%60)+'分'):(m+'分')}
+function usageUploadAllowed(dev){var l=(ST.usage||{}).uploadDevices;return Array.isArray(l)&&l.indexOf(dev)>=0}
+function usageReceive(day,dev,apps){
+ var clean={};
+ Object.keys(apps||{}).forEach(function(k){
+  if(USAGE_BLOCKED.test(k))return;
+  var s=Number(apps[k])||0;if(s>0)clean[k]=s;
+ });
+ var loc=usageLocal();loc[day]=loc[day]||{};loc[day][dev]={apps:clean,updatedAt:new Date().toISOString()};
+ /* 只留最近 30 天，避免本机存储无限膨胀 */
+ var ks=Object.keys(loc).sort().slice(-30),nl={};ks.forEach(function(k){nl[k]=loc[k]});
+ usageLocalSave(nl);
+ /* 隐私默认：不进 ST、不进云；仅「已开启同步 + 本设备被勾选」时写分类分钟数，不含任何 App 包名 */
+ if(ST.usage&&ST.usage.syncSummary&&usageUploadAllowed(dev)){
+  var c=usageCatsOf(clean,day),mins={};Object.keys(c.cats).forEach(function(k){mins[k]=Math.round(c.cats[k]/60)});
+  ST.usageStats=ST.usageStats||{};ST.usageStats[day]=ST.usageStats[day]||{};
+  ST.usageStats[day][dev]={mins:mins,total:Math.round(c.total/60),at:new Date().toISOString()};
+  save();
+ }
+}
+function usagePushPcConfig(){
+ if(location.protocol==='file:')return;
+ var u=ST.usage||{};
+ var cfg={enabled:!!u.enabled,allow:(u.pcAllow&&u.pcAllow.length?u.pcAllow:USAGE_PC_DEFAULT_ALLOW)};
+ fetch('./usage_config.json',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(cfg)}).catch(function(){});
+}
+function collectDeviceUsage(){
+ var u=ST.usage;if(!u||!u.enabled)return;
+ var dev=usageDeviceKey(),day=today(),w=usageWg();
+ if(w&&w.getUsageStats){
+  var allow=(u.allow&&u.allow.length)?u.allow:USAGE_DEFAULT_ALLOW;
+  w.getUsageStats({allow:allow,days:1}).then(function(res){
+   if(!res||!res.granted||!res.apps)return;
+   usageReceive(day,dev,res.apps);
+  }).catch(function(){});
+ }else if(location.protocol!=='file:'){
+  fetch('./usage_local.json',{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(d){
+   if(!d||!d[day])return;
+   var pcAllow=(u.pcAllow&&u.pcAllow.length)?u.pcAllow:USAGE_PC_DEFAULT_ALLOW;
+   var apps={};Object.keys(d[day]).forEach(function(k){if(pcAllow.indexOf(String(k).toLowerCase())>=0)apps[k]=d[day][k]});
+   usageReceive(day,dev,apps);
+  }).catch(function(){});
+ }
+}
+function usageRecentDays(n){
+ var loc=usageLocal(),ks=Object.keys(loc).filter(function(k){return /^\d{4}-\d{2}-\d{2}$/.test(k)}).sort();
+ return ks.slice(-(n||7)).reverse().map(function(d){
+  var merged={};Object.keys(loc[d]||{}).forEach(function(dev){
+   var apps=(loc[d][dev]||{}).apps||{};Object.keys(apps).forEach(function(k){merged[k]=(merged[k]||0)+Number(apps[k]||0)});
+  });
+  return {date:d,cats:usageCatsOf(merged,d),devices:Object.keys(loc[d]||{}).length};
+ });
+}
+function usageSheetHTML(){
+ var u=ST.usage=ST.usage||{},w=usageWg(),isApk=!!w;
+ var h='<h2>📱 使用时长与隐私</h2>';
+ h+='<div class="note blue" style="margin-bottom:10px;line-height:1.7"><b>默认不采集、不同步。</b>开启后只统计<b>白名单</b>内的 App / 进程名：白名单外的直接丢弃，不落盘、不上传；银行、支付、相册、短信、浏览器等敏感类目硬性排除。记录默认只存本机 <b>kg-usage-local</b>，不进 ST、不进云同步仓库。</div>';
+ h+='<div class="card tight" style="margin-bottom:10px"><div class="row"><span class="grow small" style="font-weight:600">① 开启本机时长采集</span><button class="btn sm '+(u.enabled?'primary':'')+'" data-act="usage-toggle">'+(u.enabled?'已开启':'已关闭')+'</button></div><div class="tiny muted" style="margin-top:4px">只在本机统计，别人看不到。</div></div>';
+ h+='<div class="card tight" style="margin-bottom:10px"><div class="row"><span class="grow small" style="font-weight:600">② 允许上传分类汇总给 AI</span><button class="btn sm '+(u.syncSummary?'primary':'')+'" data-act="usage-sync-toggle">'+(u.syncSummary?'已开启':'已关闭')+'</button></div><div class="tiny muted" style="margin-top:4px">默认关。开启后也<b>只上传「刷剧X分/游戏X分/学习X分」</b>，App 包名和窗口标题永远不进仓库。</div></div>';
+ var ul=(u.uploadDevices&&u.uploadDevices.length)?u.uploadDevices:['apk:tablet','apk:phone','pc'];
+ h+='<div class="card tight" style="margin-bottom:10px"><div class="head" style="margin-bottom:6px"><h2>③ 允许上传的设备</h2><span class="tiny muted">默认三端都勾</span></div><div class="tiny muted" style="margin-bottom:7px">只有勾中的设备把分类分钟数写进云端；其它设备只在本机统计、不上传。</div><div class="seg">'+[['apk:tablet','平板'],['apk:phone','手机'],['pc','电脑']].map(function(x){return '<button class="'+(ul.indexOf(x[0])>=0?'on':'')+'" data-act="usage-upload-dev" data-v="'+x[0]+'">'+x[1]+'</button>'}).join('')+'</div></div>';
+ if(isApk){
+  h+='<div class="card tight" style="margin-bottom:10px"><div class="row"><span class="grow small" style="font-weight:600">④ 系统「使用访问权限」</span><button class="btn sm" data-act="usage-check-perm">刷新状态</button></div><div class="tiny muted" id="usage-perm-tip" style="margin-top:4px">检测中…</div><button class="btn wide" data-act="usage-open-settings" style="margin-top:8px">去系统设置授权</button></div>';
+ }
+ var days=usageRecentDays(7),max=1;
+ days.forEach(function(x){max=Math.max(max,x.cats.total)});
+ h+='<div class="card tight" style="margin-bottom:10px"><div class="head" style="margin-bottom:6px"><h2>近 7 天分类时长</h2><span class="tiny muted">本机合计</span></div>';
+ if(!days.length)h+='<div class="tiny muted">暂无记录。打开采集开关后，每分钟自动从本机汇总一次。</div>';
+ days.forEach(function(x){
+  var ent=Math.max(0,x.cats.total-(x.cats.cats.study||0));
+  var segs=USAGE_CATS.filter(function(c){return x.cats.cats[c.key]>0}).map(function(c){return '<span title="'+c.name+' '+usageFmt(x.cats.cats[c.key])+'" style="display:inline-block;height:10px;width:'+Math.max(2,Math.round(x.cats.cats[c.key]/max*100))+'%;background:var(--'+usageCatColor(c.key)+')"></span>'}).join('');
+  h+='<div style="padding:7px 0;border-top:1px solid var(--line)"><div class="row"><span class="small">'+(x.date===today()?'今天':x.date.slice(5))+'</span><span class="tiny muted">娱乐合计 '+usageFmt(ent)+' · 学习 '+usageFmt(x.cats.cats.study)+'</span></div><div class="row" style="margin-top:2px"><span class="tiny muted" style="flex:1">刷剧 '+usageFmt(x.cats.cats.video)+' · 短剧 '+usageFmt(x.cats.cats.short)+' · 社区 '+usageFmt(x.cats.cats.social)+' · 游戏 '+usageFmt(x.cats.cats.game)+'</span></div><div style="display:flex;gap:2px;height:10px;margin-top:5px;background:var(--line);border-radius:6px;overflow:hidden">'+segs+'</div></div>';
+ });
+ h+='</div>';
+ h+='<button class="btn wide" data-act="usage-pick-sheet" style="margin-bottom:10px;background:var(--tealbg);border-color:#B9E4D3;color:var(--teal)">🔎 从本机已用 App 勾选白名单 / 改分类（只列名字，不读时长）</button>';
+ var allow=(isApk?(u.allow&&u.allow.length?u.allow:USAGE_DEFAULT_ALLOW):(u.pcAllow&&u.pcAllow.length?u.pcAllow:USAGE_PC_DEFAULT_ALLOW)).join('\n');
+ h+='<div class="card tight" style="margin-bottom:10px"><div class="head" style="margin-bottom:6px"><h2>白名单（'+(isApk?'Android 包名':'电脑进程名')+'）</h2><button class="btn sm" data-act="usage-allow-reset">恢复默认</button></div><div class="tiny muted" style="margin-bottom:6px">一行一个，保存后立即生效；名单外的不读、不记、不传。</div><textarea id="usage-allow-text" style="min-height:100px;font-size:11px">'+esc(allow)+'</textarea><button class="btn primary wide" data-act="usage-allow-save" style="margin-top:8px">保存白名单并同步电脑端</button></div>';
+ h+='<button class="btn danger wide" data-act="usage-clear">清空本机时长记录</button>';
+ h+='<button class="btn wide" data-act="sheet-close" style="margin-top:8px">关闭</button>';
+ return h;
+}
+function usagePickHTML(names){
+ var u=ST.usage=ST.usage||{},allow=(usageWg()?u.allow:u.pcAllow)||[];
+ var h='<h2>🔎 勾选白名单 / 改分类</h2><div class="note blue" style="margin-bottom:10px;line-height:1.7">这里<b>只列 App 包名或进程名</b>，不读取、不显示任何时长。勾中的才允许被采集；「分类」可单独改（如 B站 想算学习就选「学习」，也可在当天一键标学习）。</div>';
+ if(!names.length)h+='<div class="tiny muted">还没读到已用 App 列表。请先开启「使用访问权限」，再点刷新。</div>';
+ names.forEach(function(k){
+  var on=allow.indexOf(k)>=0,cur=usageCatOf(k);
+  h+='<div class="row" style="border-top:1px solid var(--line);padding:8px 0;align-items:center"><button class="btn sm '+(on?'primary':'')+'" data-act="usage-pick-toggle" data-v="'+esc(k)+'">'+(on?'✓ 已允许':'＋ 加入')+'</button><div class="grow" style="min-width:0;padding-left:8px"><div class="small" style="font-weight:600">'+esc(USAGE_LABELS[k]||k)+'</div><div class="tiny muted" style="word-break:break-all">'+esc(k)+'</div></div><select data-pick-cat="'+esc(k)+'" style="width:104px;font-size:11px">'+USAGE_CATS.map(function(c){return '<option value="'+c.key+'" '+(cur===c.key?'selected':'')+'>'+c.name+'</option>'}).join('')+'</select></div>';
+ });
+ h+='<div class="row" style="margin-top:8px"><button class="btn grow" data-act="usage-pick-refresh">刷新列表</button><button class="btn primary grow" data-act="usage-pick-back">完成</button></div>';
+ return h;
+}
+function usageOpenPickSheet(){
+ var w=usageWg();
+ showSheet('<h2>🔎 勾选白名单 / 改分类</h2><div class="tiny muted">正在读取本机已用 App 名字（不读时长）…</div>',true);
+ if(w&&w.getUsagePackages){
+  w.getUsagePackages({days:7}).then(function(r){
+   if(!r||!r.granted){showSheet('<h2>还没授权「使用访问权限」</h2><div class="note blue">Android 需要先在系统设置里允许本应用查看应用使用情况，才能列出名字。授权后回来点刷新即可。</div><button class="btn primary wide" data-act="usage-open-settings">去授权</button><button class="btn wide" data-act="usage-pick-back">返回</button>',true);return}
+   var list=(r.packages&&Array.isArray(r.packages))?r.packages:[];
+   try{list=JSON.parse(r.packages||'[]')}catch(e){}
+   showSheet(usagePickHTML(list.filter(function(x){return !USAGE_BLOCKED.test(x)})),true);
+  }).catch(function(){showSheet('<h2>读取失败</h2><button class="btn wide" data-act="usage-pick-back">返回</button>',true)});
+ }else if(location.protocol!=='file:'){
+  fetch('./usage_local.json',{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(d){
+   var s={};Object.keys(d||{}).forEach(function(day){Object.keys(d[day]||{}).forEach(function(k){s[k]=1})});
+   showSheet(usagePickHTML(Object.keys(s).sort()),true);
+  }).catch(function(){showSheet(usagePickHTML([]),true)});
+ }else showSheet(usagePickHTML([]),true);
+}
+function usageOpenSheet(){
+ showSheet(usageSheetHTML(),true);
+ var w=usageWg(),tip=document.getElementById('usage-perm-tip');
+ if(w&&w.hasUsagePermission&&tip)w.hasUsagePermission().then(function(r){tip.textContent=r&&r.granted?'已授权 ✅ 可读取白名单 App 时长':'未授权 · 点下方按钮去系统开启「使用访问权限」'}).catch(function(){tip.textContent='检测失败，请手动去系统授权'});
 }
 
 function save(){try{localStorage.setItem(KEY,JSON.stringify(ST))}catch(e){toast('保存失败，本地空间可能已满')}if(window.SYNC&&SYNC.enabled)SYNC.schedulePush()}
@@ -1120,7 +1286,7 @@ function normalize(){
   if(!Array.isArray(ST[k]))ST[k]=[];
   ST[k]=ST[k].filter(function(x){return x&&typeof x==='object'&&!Array.isArray(x)});
  });
- ['dayPlan','taskDone','weekFocus','fixedDone','typeColors','cardFold','cardView','examCfg','prefs','settings','dailyReviews'].forEach(function(k){
+ ['dayPlan','taskDone','weekFocus','fixedDone','typeColors','cardFold','cardView','examCfg','prefs','settings','dailyReviews','usage','usageStats'].forEach(function(k){
   if(!ST[k]||typeof ST[k]!=='object'||Array.isArray(ST[k]))ST[k]={};
  });
  ST.tiers=ST.tiers||JSON.parse(JSON.stringify(TIER_DEF));
@@ -1153,6 +1319,14 @@ function normalize(){
  /* v259：每日复盘结构化数据（任意 AI 可读可写），只保留合法日期键与对象值 */
  ST.dailyReviews=ST.dailyReviews||{};
  Object.keys(ST.dailyReviews).forEach(function(k){if(!/^\d{4}-\d{2}-\d{2}$/.test(k)||!ST.dailyReviews[k]||typeof ST.dailyReviews[k]!=='object'||Array.isArray(ST.dailyReviews[k]))delete ST.dailyReviews[k]});
+ /* v260：使用时长默认关、默认不同步；白名单准入，敏感类目硬性排除 */
+ ST.usage=ST.usage||{};
+ if(ST.usage.enabled==null)ST.usage.enabled=false;
+ if(ST.usage.syncSummary==null)ST.usage.syncSummary=false;
+ if(!Array.isArray(ST.usage.allow)||!ST.usage.allow.length)ST.usage.allow=USAGE_DEFAULT_ALLOW.slice();
+ if(!Array.isArray(ST.usage.pcAllow)||!ST.usage.pcAllow.length)ST.usage.pcAllow=USAGE_PC_DEFAULT_ALLOW.slice();
+ if(!Array.isArray(ST.usage.uploadDevices))ST.usage.uploadDevices=['apk:tablet','apk:phone','pc'];
+ ST.usage.overrides=ST.usage.overrides||{};ST.usage.dayOverride=ST.usage.dayOverride||{};
  if(!ST.scheduleSchemes.length)ST.scheduleSchemes.push({id:uid(),name:'默认方案',days:[],enabled:true,fixed:JSON.parse(JSON.stringify(ST.schedule.fixed||defaultSchedule().fixed))});
  ST.scheduleSchemes.forEach(function(sc){if(sc.enabled==null)sc.enabled=true;sc.days=sc.days||[];sc.fixed=sc.fixed||[]});
  ST.milestones.forEach(function(ms){ms.dailyLog=ms.dailyLog||{};if(!ms.kind)ms.kind=inferMsKind(ms.scope);if(ms.deadline&&ms.deadline<today()){ms.deadline=addDays(today(),7);var left=Math.max(0,(ms.total||0)-(ms.done||0));ms.daily=Math.max(1,Math.ceil(left/7))}});
@@ -5603,6 +5777,7 @@ function renderAnalysis(){
  if(!p||p.type!==UI.anaType||!list.some(function(x){return x.id===p.id}))p=list[list.length-1]||null;
  var dr=draftPapers().length;
  var h='<div class="head"><h1>分析</h1><span class="small muted">共 '+list.length+' 套卷'+(dr?' · '+dr+' 套待补录':'')+'</span></div>';
+ h+='<button class="btn wide" data-act="usage-sheet" style="margin-bottom:10px;background:var(--purplebg);border-color:#CFCBF0;color:var(--purple)">📱 使用时长与隐私（默认关 · 白名单 · 默认不同步）</button>';
  var at=activeTrack();
  var sp=shenlunPaper(),spc=slPaperCfg();
  h+='<div class="card" style="margin-bottom:10px;padding:10px 12px"><div class="row" style="align-items:center;gap:8px"><span class="tiny muted" style="flex:none">当前备考</span><div class="seg" style="flex:1;margin:0"><button class="'+(at==='guokao'?'on':'')+'" data-act="track-switch" data-v="guokao">国考</button><button class="'+(at==='shaanxi'?'on':'')+'" data-act="track-switch" data-v="shaanxi">陕西省考</button></div></div><div class="row" style="align-items:center;gap:8px;margin-top:8px"><span class="tiny muted" style="flex:none">申论卷种</span><div class="seg" style="flex:1;margin:0"><button class="'+(sp==='A'?'on':'')+'" data-act="sl-paper" data-v="A">A 省市级</button><button class="'+(sp==='B'?'on':'')+'" data-act="sl-paper" data-v="B">B 县乡</button><button class="'+(sp==='C'?'on':'')+'" data-act="sl-paper" data-v="C">C 执法</button></div></div><div class="tiny muted" style="margin-top:7px">切换只改题量 / 时长 / 目标线 / 申论练什么题型；卷库、错题、资料库全部共用，不会隐藏。目标线：行测 '+targetOfType('xingce')+' · 申论 '+targetOfType('shenlun')+'<br>当前申论（'+spc.en+'·'+spc.name+'）重心：'+spc.focus+'</div></div>';
@@ -6217,6 +6392,39 @@ function settlePcGuard(){
   }).catch(function(){});
  }catch(e){}
 }
+/* v260：APK 值守罚单明细打通共享账本（不重复扣银两：银两仍以 totalDeduct 增量为准，详见 refreshGameLedger） */
+function settleApkGuard(){
+ try{
+  var WG=(window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.WatchGuard)||null;
+  if(!WG||!WG.getLedger)return;
+  WG.getLedger().then(function(s){
+   if(!s)return;
+   var g=ST.game;g.guardFines=Array.isArray(g.guardFines)?g.guardFines:[];g.props=g.props||{fine:0,time:0};
+   var arr=[];try{arr=JSON.parse(s.fines||'[]')}catch(e){}
+   var changed=false;
+   /* 银两按 Java 累计扣款增量同步（与 refreshGameLedger 幂等，不按流水二次扣） */
+   var deduct=s.totalDeduct||0,synced=g.ledgerDeduct||0;
+   if(deduct!==synced){g.silver=Math.max(0,g.silver+(synced-deduct));g.ledgerDeduct=deduct;changed=true}
+   /* 免罚券反向同步：Java 端消费后把差额同步回共享 props.fine */
+   if(g.apkPropFine!=null&&(s.propFine||0)<g.apkPropFine){g.props.fine=Math.max(0,g.props.fine-(g.apkPropFine-(s.propFine||0)));changed=true}
+   g.apkPropFine=s.propFine||0;
+   /* 罚单明细去重写入共享 ST.game.guardFines，随云同步到手机/平板/电脑 */
+   var seen={};g.guardFines.forEach(function(x){if(x.apkKey)seen[x.apkKey]=true});
+   arr.forEach(function(x){
+    if(!x||!x.date)return;
+    var key=x.date+'|'+(x.time||'')+'|'+(x.type||'')+'|'+(x.amount||0)+'|'+(x.reason||'');
+    if(seen[key])return;seen[key]=true;
+    g.guardFines.push({date:x.date,time:x.time||'',ts:Date.parse(x.date+'T'+(x.time||'00:00')+':00')||0,type:x.type||'cam_away',reason:x.reason||'值守罚单',amount:Number(x.amount)||0,balance:g.silver,apkKey:key,source:'apk'});
+    changed=true;
+   });
+   if(changed){
+    g.guardFines=g.guardFines.slice(-200);save();
+    if(UI.tab==='game'||(UI.tab==='me'&&UI.meSettingsOpen)){try{renderGame()}catch(e){}}
+    toast('账房已同步 '+arr.length+' 笔 APK 值守罚单（已云同步）');
+   }
+  }).catch(function(){});
+ }catch(e){}
+}
 /* v199：账房数据异步填充（APK 里走原生插件，网页版留空不影响） */
 function refreshGameLedger(){
  try{
@@ -6346,6 +6554,7 @@ h+='<div class="card"><h2 style="margin-bottom:9px">数据管理 / 云备份</h2
 
 h+='<div class="card"><h2 style="margin-bottom:8px;">电脑端 PDF 框选工具</h2><div class="note blue" style="margin-bottom:10px">电脑上打开下面的地址，上传题目 PDF 和答案 PDF，用鼠标拖框选题目 → 导出框选包 JSON → 回到「错题本 → 导入框选包」传到手机。手机屏幕小，批量录题用电脑更省力。</div><div class="row"><input id="tool-url" readonly value="https://eiheiha.github.io/kaogong-workbench/pdf-tool.html" style="flex:1;font-size:12px" onclick="this.select()"><button class="btn primary" data-act="copy-tool-url">复制</button></div><button class="btn sm" data-act="export-library" style="margin-top:10px;">导出套卷 + 知识点 + 资料/练习册给电脑</button><div class="tiny muted" style="margin-top:6px;">导出的 JSON 在电脑工具页顶部导入：套卷、资料库书名都能作为新题默认来源，知识点可关联错题，练习册专题正确率在电脑端也能查看。</div></div>';
 
+ h+='<div class="card"><div class="head" style="margin-bottom:6px"><h2>📱 使用时长与隐私</h2><button class="btn sm primary" data-act="usage-sheet">打开</button></div><div class="tiny muted">默认关闭、默认不同步；只统计白名单内 App / 进程，记录留在本机 kg-usage-local，银行/支付/相册/短信/浏览器硬性排除。可授权、改白名单、一键清空。</div></div>';
  h+='<div class="card"><h2 style="margin-bottom:8px;">让 AI 帮我做词表 / 时政考点</h2><div class="note" style="margin-bottom:10px">这里存着两段提示词，复制给任意 AI 就能按统一格式生成词表或考点，回来一键导入。不用再翻文档、也不怕忘。</div><button class="btn primary wide" data-act="word-import-sheet">导入词表</button><button class="btn wide" data-act="affair-import-sheet" style="margin-top:8px;">导入时政 / 内置考点（8 条）</button><button class="btn wide" data-act="prompt-sheet" style="margin-top:8px;">打开提示词（可一键复制）</button></div>';
  h+='</div></div>'; // 收起设置折叠区
 
@@ -9539,6 +9748,19 @@ document.addEventListener('click',function(e){
  var zim=e.target.closest('img.zoomimg');if(zim&&zim.src){openImgViewer(zim.src);return}
  var el=e.target.closest('[data-act]');if(!el)return;
  var a=el.getAttribute('data-act'),id=el.getAttribute('data-id'),v=el.getAttribute('data-v');
+ /* v260 使用时长与隐私 */
+ if(a==='usage-sheet'){usageOpenSheet();return}
+ if(a==='usage-toggle'){ST.usage.enabled=!ST.usage.enabled;ST.usage.overrides=ST.usage.overrides||{};ST.usage.dayOverride=ST.usage.dayOverride||{};save();usagePushPcConfig();if(ST.usage.enabled)setTimeout(collectDeviceUsage,300);usageOpenSheet();toast(ST.usage.enabled?'已开启本机时长采集（默认不进云）':'已关闭时长采集');return}
+ if(a==='usage-sync-toggle'){ST.usage.syncSummary=!ST.usage.syncSummary;save();usageOpenSheet();toast(ST.usage.syncSummary?'已允许勾选设备上传分类分钟数（不含包名）':'已关闭分类汇总同步');return}
+ if(a==='usage-upload-dev'){var ud=el.getAttribute('data-v');ST.usage.uploadDevices=Array.isArray(ST.usage.uploadDevices)?ST.usage.uploadDevices:['apk:tablet'];var ui2=ST.usage.uploadDevices.indexOf(ud);if(ui2>=0)ST.usage.uploadDevices.splice(ui2,1);else ST.usage.uploadDevices.push(ud);save();usageOpenSheet();toast(ST.usage.uploadDevices.length?'已更新上传设备（只传分类分钟数）':'已设为任何设备都不上传');return}
+ if(a==='usage-open-settings'){var uw=usageWg();if(uw&&uw.openUsageSettings)uw.openUsageSettings().then(function(){}).catch(function(e){toast('打不开设置：'+(e&&e.message||e))});else toast('仅 APK 支持');return}
+ if(a==='usage-check-perm'){usageOpenSheet();return}
+ if(a==='usage-pick-sheet'||a==='usage-pick-refresh'){usageOpenPickSheet();return}
+ if(a==='usage-pick-back'){usageOpenSheet();return}
+ if(a==='usage-pick-toggle'){var pk=el.getAttribute('data-v'),w2=usageWg(),al=w2?ST.usage.allow:ST.usage.pcAllow;al=Array.isArray(al)?al.slice():[];var pi=al.indexOf(pk);if(pi>=0)al.splice(pi,1);else al.push(pk);if(w2)ST.usage.allow=al;else ST.usage.pcAllow=al;save();usagePushPcConfig();usageOpenPickSheet();toast(pi>=0?'已移出白名单':'已加入白名单');return}
+ if(a==='usage-allow-save'){var uta=document.getElementById('usage-allow-text');if(!uta)return;var uarr=uta.value.split(/[\n,，;；\s]+/).map(function(x){return x.trim().toLowerCase()}).filter(Boolean).filter(function(x){return !USAGE_BLOCKED.test(x)});if(usageWg())ST.usage.allow=uarr;else ST.usage.pcAllow=uarr;save();usagePushPcConfig();usageOpenSheet();toast('白名单已保存（'+uarr.length+' 项）');return}
+ if(a==='usage-allow-reset'){if(usageWg())ST.usage.allow=USAGE_DEFAULT_ALLOW.slice();else ST.usage.pcAllow=USAGE_PC_DEFAULT_ALLOW.slice();save();usagePushPcConfig();usageOpenSheet();toast('已恢复默认白名单');return}
+ if(a==='usage-clear'){confirmBox('清空本机所有使用时长记录？不会影响云同步数据。',function(){usageLocalSave({});ST.usageStats={};save();usageOpenSheet();toast('已清空本机时长记录')});return}
  /* v259 每日复盘 · AI 交接 */
  if(a==='daily-open'){UI.addMode='daily';UI.drDraft=null;renderAdd();return}
  if(a==='daily-back'){UI.addMode='paper';UI.drDraft=null;renderAdd();return}
@@ -10484,15 +10706,22 @@ if(window.SYNC){
  setTimeout(function(){if(SYNC.available&&SYNC.enabled)SYNC.pull(false).catch(function(){})},1200);
 }
 /* v217：电脑端值守罚单结算——先拉云端再结算，避免和云同步相互覆盖；延时 1.8s 让首屏和同步都起来 */
-setTimeout(function(){if(typeof settlePcGuard==='function')settlePcGuard();if(typeof syncWakeRampEarly==='function')syncWakeRampEarly()},1800);
+setTimeout(function(){if(typeof settlePcGuard==='function')settlePcGuard();if(typeof settleApkGuard==='function')settleApkGuard();if(typeof syncWakeRampEarly==='function')syncWakeRampEarly();if(typeof collectDeviceUsage==='function')collectDeviceUsage()},1800);
+/* v260：APK 值守罚单明细 + 使用时长，定时与切回前台时同步 */
+setInterval(function(){if(typeof settleApkGuard==='function')settleApkGuard();if(typeof collectDeviceUsage==='function')collectDeviceUsage()},60000);
+document.addEventListener('visibilitychange',function(){if(!document.hidden){if(typeof settleApkGuard==='function')settleApkGuard();if(typeof collectDeviceUsage==='function')collectDeviceUsage()}});
 /* 从守卫页返回时带 ?tab=xxx，恢复到来源页签 */
 try{var _q=new URLSearchParams(location.search).get('tab');if(_q&&['work','game','add','analysis','mistakes','recite','notes','me'].indexOf(_q)>=0){UI.tab=_q;document.querySelectorAll('.page').forEach(function(el){el.classList.remove('on')});var _pg=document.getElementById('page-'+_q);if(_pg)_pg.classList.add('on')}}catch(e){}
-document.addEventListener('change',function(e){if(e.target&&e.target.id==='dr-date'){UI.drDate=e.target.value;UI.drDraft=null;renderAdd();}});
+document.addEventListener('change',function(e){
+ if(e.target&&e.target.id==='dr-date'){UI.drDate=e.target.value;UI.drDraft=null;renderAdd();}
+ var pc=e.target&&e.target.getAttribute&&e.target.getAttribute('data-pick-cat');
+ if(pc){ST.usage.overrides=ST.usage.overrides||{};ST.usage.overrides[pc]=e.target.value;save();toast('已把 '+pc+' 归为「'+((USAGE_CATS.find(function(c){return c.key===e.target.value})||{}).name||e.target.value)+'」');}
+});
 renderNav();render();initImgViewer();
 if(UI.rebased>0)setTimeout(function(){toast('断更的 '+UI.rebased+' 项复习已摊到后面几天，慢慢来 ✅')},500);
 if(window.innerWidth>820&&ST.sbCollapsed)document.body.classList.add('sb-collapsed');
 renderSidebar();
-if('serviceWorker' in navigator&&location.protocol!=='file:')window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js?v=259').catch(function(){})});
+if('serviceWorker' in navigator&&location.protocol!=='file:')window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js?v=260').catch(function(){})});
 /* v201：守卫页内嵌高度自适应——iframe 把内容高度报上来，跟着长高 */
 window.addEventListener('message',function(e){if(!e||!e.data||e.data.type!=='guard-h')return;var f=document.getElementById('guardEmbed');if(f&&e.data.h>0)f.style.height=e.data.h+'px'});
 /* v201：把顶层 Capacitor 桥注入内嵌守卫页，否则 iframe 里拿不到原生插件 */
