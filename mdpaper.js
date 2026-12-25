@@ -11,13 +11,6 @@ function boxCenter(n,li){
          CARD.top+row*CARD.rowH+CARD.numH+li*CARD.optH+CARD.optH/2];
 }
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
-/* 矢量 PDF 用 DroidSans 字体不含圈号/中文引号等符号，打印前统一替换成可绘制字符，避免方框 */
-function symClean(t){
- return String(t||'').replace(/[①②③④⑤⑥⑦⑧⑨⑩“”‘’·—–−×÷√℃βπ★△]/g,function(c){
-  return {'①':'(1)','②':'(2)','③':'(3)','④':'(4)','⑤':'(5)','⑥':'(6)','⑦':'(7)','⑧':'(8)','⑨':'(9)','⑩':'(10)',
-   '“':'"','”':'"','‘':"'",'’':"'",'·':'.','—':'-','–':'-','−':'-','×':'x','÷':'/','√':'根号','℃':'度','β':'beta','π':'pi','★':'*','△':'^'}[c]||c;
- });
-}
 
 /* ---------- 1. Markdown 真题 → A4 试卷（隐藏答案与解析） ---------- */
 function mdToPaper(md,title){
@@ -28,7 +21,7 @@ function mdToPaper(md,title){
  s=s.replace(/^>\s*候选采集稿.*$/gm,'');
  var lines=s.split('\n'),out=[],inQ=false,cur=null,titleLine=title||'',skip=false;
  function fmt(t){
-  var x=esc(symClean(t));
+  var x=esc(t);
   x=x.replace(/&lt;ins&gt;((?:&amp;nbsp;|&nbsp;|\s| )+)&lt;\/ins&gt;/g,'<span class="blank"></span>');
   x=x.replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>');
   return x;
@@ -40,8 +33,8 @@ function mdToPaper(md,title){
   if(/^##\s+题型与作答说明/.test(l)){skip=true;continue}
   if(skip){if(/^##\s+/.test(l)){skip=false}else continue}
   if(/^##\s+题目\s*$/.test(l)){flush();inQ=false;continue}
-  if(/^##\s+材料\s*\d+/.test(l)){flush();inQ=false;out.push('<div class="mat">'+esc(symClean(l.replace(/^##\s+/,'')))+'</div>');continue}
-  if(/^##\s+/.test(l)){flush();inQ=false;out.push('<div class="sec">'+esc(symClean(l.replace(/^##\s+/,'')))+'</div>');continue}
+  if(/^##\s+材料\s*\d+/.test(l)){flush();inQ=false;out.push('<div class="mat">'+esc(l.replace(/^##\s+/,''))+'</div>');continue}
+  if(/^##\s+/.test(l)){flush();inQ=false;out.push('<div class="sec">'+esc(l.replace(/^##\s+/,''))+'</div>');continue}
   var qm=l.match(/^###\s+第\s*(\d+)\s*题/);
   if(qm){flush();inQ=true;cur={n:+qm[1],body:[]};continue}
   var im=l.match(/^!\[[^\]]*\]\(([^)]+)\)$/);
@@ -83,7 +76,7 @@ function paperHTML(md,title){
  +'.blank{display:inline-block;border-bottom:1px solid #333;min-width:24px;height:1em;vertical-align:-.15em}'
  +'.tab{border-collapse:collapse;width:100%;font-size:9pt;margin:5px 0}.tab td{border:1px solid #888;padding:3px 6px}'
  +'.qb p{margin:0 0 3px}.opt{margin:1px 0 1px 10px}.fig{display:block;max-width:100%;margin:5px auto}.figmiss{font-size:8.5pt;color:#888;text-align:center;border:1px dashed #bbb;padding:8px;margin:4px 0}'
- +'</style></head><body><div class="hd"><h1>'+esc(symClean(r.title))+'</h1><div class="sub">姓名 ____________　准考证号 ____________________　考场纪律：独立作答，限时训练</div></div>'
+ +'</style></head><body><div class="hd"><h1>'+esc(r.title)+'</h1><div class="sub">姓名 ____________　准考证号 ____________________　考场纪律：独立作答，限时训练</div></div>'
  +'<div class="notice"><b>注意事项：</b>1. 本试卷仅用于限时刷题训练，答案与解析已隐去；2. 用 2B 铅笔在配套《通用答题卡》上填涂，不要直接在试卷上作答；3. 到点立即停笔，对答案后把错题错因写进错题本。</div>'
  +r.html+'</body></html>';
 }
@@ -230,7 +223,7 @@ function exportPDFVector(html,name,pad,vec){
   fr.onload=function(){setTimeout(function(){
    try{
     var papers=paginateA4(fr,pad),win=fr.contentWindow;
-    vec.renderPapers(papers,win).then(function(r){
+    vec.renderPapers(papers,win,null,{font:'simsun'}).then(function(r){
      return Promise.resolve(vec.deliver(r.blob,name+'.pdf')).then(function(){return r});
     }).then(function(r){clearTimeout(tm);fr.remove();res(r)})
       .catch(function(e){clearTimeout(tm);try{fr.remove()}catch(x){};rej(e)});

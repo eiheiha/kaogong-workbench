@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v275';
+var APP_VER='v276';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -7587,12 +7587,20 @@ function renderPrintPDFVector(f,pg){
 }
 /* v275：通用矢量 PDF 渲染器（供 MD 真题试卷/答题卡复用同一套 DroidSans 矢量引擎）。
    文字、框线、圆点全部矢量；内嵌 PNG/JPEG 原图不二次栅格化；无淡格线。 */
+/* v276：宋体子集（GB2312 + 真题实际用字，约 2.5MB），用于 MD 真题矢量 PDF，贴近原卷印刷字体 */
+function loadSimSunBytes(){
+ if(window.__SIM_SUN_LITE__)return Promise.resolve(window.__SIM_SUN_LITE__);
+ return fetch('vendor/fonts/SimSunLite.ttf').then(function(r){
+  if(!r||!r.ok)throw new Error('宋体字体加载失败');return r.arrayBuffer()
+ }).then(function(b){window.__SIM_SUN_LITE__=b;return b});
+}
 function renderVectorPapers(papers,win,pg,opt){
  pg=pg||function(){};
  opt=opt||{};
+ var wantSong=opt.font==='simsun';
  return loadVendor('pdf-lib.min.js',function(){return !!(window.PDFLib&&window.PDFLib.PDFDocument)})
   .then(function(){return loadVendor('fontkit.umd.min.js',function(){return !!printFontkit()})})
-  .then(function(){return loadPrintFontBytes(true)})
+  .then(function(){return wantSong?loadSimSunBytes():loadPrintFontBytes(true)})
   .then(function(fontBytes){
    return (async function(){
     var PDFLib=window.PDFLib,fk=printFontkit();
@@ -7601,7 +7609,10 @@ function renderVectorPapers(papers,win,pg,opt){
     var ascii=await doc.embedFont(PDFLib.StandardFonts.Helvetica);
     var asciiBold=await doc.embedFont(PDFLib.StandardFonts.HelveticaBold);
     var font=fontLite;
-    if(printFontMissing(win.document,liteObj))font=await doc.embedFont(await loadPrintFontBytes(false));
+    if(printFontMissing(win.document,liteObj)){
+     if(wantSong){try{font=await doc.embedFont(await loadPrintFontBytes(false))}catch(e){}}
+     else font=await doc.embedFont(await loadPrintFontBytes(false));
+    }
     for(var i=0;i<papers.length;i++){
      pg(Math.round(30+60*i/papers.length),'绘制第 '+(i+1)+'/'+papers.length+' 页');
      await drawPrintPaperVector(doc,font,ascii,asciiBold,papers[i],win,{grid:false});
