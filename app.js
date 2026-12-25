@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v271';
+var APP_VER='v272';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -1331,8 +1331,11 @@ function entState(){
  });
  ['lastSec','lastDay','unpaid','over','banned','reconciled'].forEach(function(k){if(!e[k]||typeof e[k]!=='object'||Array.isArray(e[k]))e[k]={}});
  if(!Array.isArray(e.ledger))e.ledger=[];
+ /* v272：旧账平账默认次日生效，避免当天一次性把账房银两扣空 */
+ if(!e.startDay){var nd=new Date();nd.setDate(nd.getDate()+1);e.startDay=nd.getFullYear()+'-'+String(nd.getMonth()+1).padStart(2,'0')+'-'+String(nd.getDate()).padStart(2,'0')}
  return e;
 }
+function entReconcileReady(){return today()>=(entState().startDay||'')}
 function entLog(cat,act,mins,silver,note){
  var e=entState(),d=today();
  e.ledger.push({ts:Date.now(),day:d,cat:cat,act:act,mins:mins,silver:silver,note:note||''});
@@ -1446,20 +1449,22 @@ function entDebtOf(range){
  return {rows:rows,range:range||'all',days:ds.filter(function(d){return !lim||d>=lim}).length,
   cost:rows.reduce(function(a,r){return a+r.cost},0),fullCost:rows.reduce(function(a,r){return a+r.fullCost},0)};
 }
-function entReconcile(range){
+function entReconcile(range,only){
+ if(!entReconcileReady()){toast('平账从明天（'+entState().startDay+'）开始，今天账房先不动');return}
  var d=entDebtOf(range),e=entState(),g=ST.game;
- var rows=d.rows.filter(function(r){return r.tickets>0});
- if(!rows.length){toast('旧账已平，不用补券 ✅');return}
- if(g.silver<d.fullCost){toast('银两不够：平账需 '+d.fullCost+' 两，当前 '+g.silver+' 两（差 '+(d.fullCost-g.silver)+' 两）');return}
+ var rows=d.rows.filter(function(r){return r.tickets>0&&(!only||r.id===only)});
+ if(!rows.length){toast('这类旧账已平，不用补券 ✅');return}
+ var cost=rows.reduce(function(a,r){return a+r.fullCost},0);
+ if(g.silver<cost){toast('银两不够：平账需 '+cost+' 两，当前 '+g.silver+' 两（差 '+(cost-g.silver)+' 两）');return}
  e.reconciled=e.reconciled||{};
  rows.forEach(function(r){
-  var t=entDef(r.id),m=r.tickets*t.mins,cost=r.tickets*t.price,w=e.wallets[r.id];
-  g.silver-=cost;w.bal+=m;w.bought+=m;
+  var t=entDef(r.id),m=r.tickets*t.mins,c=r.tickets*t.price,w=e.wallets[r.id];
+  g.silver-=c;w.bal+=m;w.bought+=m;
   var used=Math.min(m,r.debt);w.bal=Math.max(0,w.bal-used);w.spent+=used;
   e.reconciled[r.id]=(e.reconciled[r.id]||0)+used;
-  entLog(r.id,'reconcile',used,-cost,'平旧账 '+r.tickets+' 张'+(m-used?(' · 余 '+(m-used)+' 分'):''));
+  entLog(r.id,'reconcile',used,-c,'平旧账 '+r.tickets+' 张'+(m-used?(' · 余 '+(m-used)+' 分'):''));
  });
- save();renderGame();toast('📒 旧账已平 · -'+d.fullCost+' 两');
+ save();renderGame();toast('📒 '+(only?entDef(only).name:'旧账')+'已平 · -'+cost+' 两');
 }
 
 function save(){try{localStorage.setItem(KEY,JSON.stringify(ST))}catch(e){toast('保存失败，本地空间可能已满')}if(window.SYNC&&SYNC.enabled)SYNC.schedulePush()}
@@ -6603,8 +6608,8 @@ function gameBodyHTML(){
  });
  h+='<div class="tiny muted" style="margin:4px 2px 0">看多久扣多久：短剧/社区/聊天→刷手机，视频→看剧，游戏→打游戏；学习/音乐/阅读不扣。未购票只记账不扣钱；余额用完宽限 3 分，之后每超 5 分扣 10 两，当日超 15 分停售该类券。提前收工按剩余 '+rate+'% 退银两。</div>'
   +'<div class="tiny muted" style="margin:6px 2px 0">今日已扣 '+entTodaySpent(ed)+' 分 · 未购票 '+entTodayUnpaid(ed)+' 分 · 超额 '+entTodayOver(ed)+' 分</div>';
- /* v271：旧账差值，直接给出三类各该补买多少张券 */
- var dr=e.debtRange||'all',debt=entDebtOf(dr);
+ /* v271/v272：旧账差值，三类各给单类平账按钮，默认次日生效 */
+ var dr=e.debtRange||'all',debt=entDebtOf(dr),rdReady=entReconcileReady(),rdStart=e.startDay||'';
  h+='<div class="row" style="margin:13px 0 7px"><span class="small" style="font-weight:600">📒 旧账差值 · 平之前看的账</span><span class="grow"></span>'
   +[['today','今天'],['7d','近7天'],['all','全部']].map(function(x){
    return '<button class="btn sm'+(dr===x[0]?' primary':'')+'" data-act="ent-range" data-id="'+x[0]+'" style="padding:3px 8px;font-size:10px">'+x[1]+'</button>'
@@ -6612,16 +6617,18 @@ function gameBodyHTML(){
  h+='<div style="background:#FBF9F4;border:.5px solid #EFECE4;border-radius:11px;padding:9px 10px">';
  debt.rows.forEach(function(r){
   var done=r.debt<=0;
-  h+='<div class="row" style="padding:5px 0;border-bottom:.5px solid #F0EDE6"><div style="width:26px;font-size:14px;flex:none">'+r.icon+'</div>'
+  h+='<div style="padding:6px 0;border-bottom:.5px solid #F0EDE6"><div class="row"><div style="width:26px;font-size:14px;flex:none">'+r.icon+'</div>'
    +'<div class="grow"><div class="small" style="font-weight:600">'+r.name+(done?' <span style="color:#6D9A7E;font-weight:400">已平</span>':'')+'</div>'
-   +'<div class="tiny muted">历史 '+r.hist+' 分'+(r.done?' · 已平 '+r.done+' 分':'')+'</div></div>'
-   +'<div style="text-align:right"><div class="small" style="font-weight:600;color:'+(done?'#6D9A7E':'#8B7CB4')+'">'+(done?'0 张':r.tickets+' 张 · '+r.fullCost+' 两')+'</div>'
-   +'<div class="tiny muted">'+(done?'不用补':'待补 '+r.debt+' 分')+'</div></div></div>';
+   +'<div class="tiny muted">历史 '+r.hist+' 分'+(r.done?' · 已平 '+r.done+' 分':' · 待补 '+r.debt+' 分')+'</div></div>'
+   +'<div class="small" style="font-weight:600;color:'+(done?'#6D9A7E':'#8B7CB4')+'">'+(done?'0 张':r.tickets+' 张 · '+r.fullCost+' 两')+'</div></div>'
+   +(done?'':'<div class="row" style="margin-top:5px;padding-left:26px"><span class="grow"></span><button class="btn sm" data-act="ent-reconcile-one" data-id="'+r.id+'"'+(!rdReady||g.silver<r.fullCost?' disabled':'')+' style="padding:3px 10px;font-size:10px">'
+    +(rdReady?'平这类'+(g.silver<r.fullCost?'（差 '+(r.fullCost-g.silver)+' 两）':''):'明天起可平')+'</button></div>')
+   +'</div>';
  });
  var gap=Math.max(0,debt.fullCost-g.silver);
- h+='<div class="row" style="margin-top:8px"><div class="tiny muted">共 '+debt.days+' 天记录 · 平账需 <b>'+debt.fullCost+'</b> 两 · 当前 '+g.silver+' 两'+(gap?'（差 '+gap+' 两）':'（够）')+'</div>'
-  +'<button class="btn sm primary" data-act="ent-reconcile"'+(debt.fullCost<=0||gap>0?' disabled':'')+'>'+(debt.fullCost<=0?'已平 ✅':'一键平账')+'</button></div>'
-  +'<div class="tiny muted" style="margin-top:5px;line-height:1.6">按各端分类分钟汇总（同设备同日去重）折算整张券；平完后只扣之后新增的时长，不会重复扣。</div></div>';
+ h+='<div class="row" style="margin-top:8px"><div class="tiny muted">共 '+debt.days+' 天记录 · 全平需 <b>'+debt.fullCost+'</b> 两 · 当前 '+g.silver+' 两'+(gap?'（差 '+gap+' 两）':'（够）')+'</div>'
+  +'<button class="btn sm primary" data-act="ent-reconcile"'+(debt.fullCost<=0||gap>0||!rdReady?' disabled':'')+'>'+(debt.fullCost<=0?'已平 ✅':rdReady?'一键平账':'明天起可平')+'</button></div>'
+  +'<div class="tiny muted" style="margin-top:5px;line-height:1.6">'+(rdReady?'平账已生效':'平账从 '+rdStart+' 起生效，今天账房先不动')+'；按各端分类分钟汇总（同设备同日去重）折算整张券，可单类平、不必一次全平。平完后只扣之后新增的时长，不会重复扣。</div></div>';
  if(!autoOn)h+='<div class="note blue" style="margin:8px 0 0;line-height:1.7">本机时长采集未开启（或自动扣已关），暂不会按时长扣费。去「我的 → 📱 使用时长与隐私」开启采集；安卓还需系统「使用访问权限」。</div>';
  var lg=e.ledger.slice(-3).reverse();
  if(lg.length)h+='<div class="tiny muted" style="margin-top:8px;line-height:1.8"><b>最近流水</b><br>'+lg.map(function(x){return (entDef(x.cat)||{}).name+' '+x.mins+'分 '+(x.act==='buy'?'买券':x.act==='spend'?'扣费':x.act==='refund'?'提前收工退':x.act==='unpaid'?'未购票记账':x.act==='reconcile'?'平旧账':'超时')+(x.silver?(' '+(x.silver>0?'+':'')+x.silver+'两'):'')}).join('<br>')+'</div>';
@@ -10126,6 +10133,7 @@ document.addEventListener('click',function(e){
  if(a==='ent-refund'){entRefund(el.getAttribute('data-id'));return}
  if(a==='ent-range'){var e=entState();e.debtRange=el.getAttribute('data-id');save();renderGame();return}
  if(a==='ent-reconcile'){entReconcile(entState().debtRange||'all');return}
+ if(a==='ent-reconcile-one'){entReconcile(entState().debtRange||'all',el.getAttribute('data-id'));return}
  if(a==='gm-buy'){try{window.Capacitor.Plugins.WatchGuard.buyTicket({type:el.getAttribute('data-id')}).then(function(r){toast(r&&r.ok?'赎票成功，开始计时':((r&&r.msg)||'赎票失败'));refreshGameLedger()}).catch(function(e){toast('失败：'+(e&&e.message||e))})}catch(e){toast('需 APK 环境')};return}
  if(a==='gm-ticket-return'){try{window.Capacitor.Plugins.WatchGuard.openSpotCapture({slot:'ticket'}).then(function(){toast('已打开归位打卡')}).catch(function(e){toast('失败：'+(e&&e.message||e))})}catch(e){toast('需 APK 环境')};return}
  if(a==='go-guard'){
@@ -10140,7 +10148,7 @@ document.addEventListener('click',function(e){
   +'<b>等级与称号：</b>等级从 Lv.1 一级一级升到 Lv.21，每级都要升、不跳级；称号只有 6 个，在 Lv.1/3/6/10/15/21 才换：备考新人→勤学书生→刷题能手→笔试达人→面试准将→上岸状元。所以「距下一称号还差 N 级」说的是换称号，不是跳级。每升一级所需经验：Lv1→2 要 100，之后每级 ×1.25 取整，满级累计约 34224 XP。<br>'
   +'<b>每日打卡：</b>当天首次打卡+10XP+5两；全部任务打完+30XP+20两；连签3/7/14/21天各有额外奖励（漏一天次日补上不断链）。<br>'
   +'<b>经验兑换：</b>经验能换「免罚券」（120XP，抵 APK 下一次罚单）和「加时券」（80XP，放风票+10分钟）。券和备考账本、值守罚单是同一份，不用手动传。<br>'
-  +'<b>娱乐券按时长自动扣：</b>先用银两买券（刷手机 30分/20两、看剧 45分/35两、打游戏 30分/25两），开启本机时长采集后按分类分钟自动扣：短剧/社区/聊天→刷手机，视频→看剧，游戏→打游戏；学习/音乐/阅读不扣。提前收工按剩余 '+Math.round((Number(entState().refundRate)||ENT_REFUND_RATE)*100)+'% 退银两；没买券只记账不扣钱；余额用完宽限 3 分，之后每超 5 分扣 10 两，当日累计超 15 分只停售该类券。包名和窗口标题永远不进云。<br>'
+  +'<b>娱乐券按时长自动扣：</b>先用银两买券（刷手机 30分/20两、看剧 45分/35两、打游戏 30分/25两），开启本机时长采集后按分类分钟自动扣：短剧/社区/聊天→刷手机，视频→看剧，游戏→打游戏；学习/音乐/阅读不扣。提前收工按剩余 '+Math.round((Number(entState().refundRate)||ENT_REFUND_RATE)*100)+'% 退银两；没买券只记账不扣钱；余额用完宽限 3 分，之后每超 5 分扣 10 两，当日累计超 15 分只停售该类券。旧账差值默认次日生效，可单类平账，不必一次扣空账房。包名和窗口标题永远不进云。<br>'
   +'<b>诚实边界：</b>这些数字都存在你手机本地，能手动改；约束力来自"看得见的成长"+监督人看凭据，不靠数字本身。</div><button class="btn wide" data-act="sheet-close">知道了</button>');return}
  if(a==='stage-mod-toggle'){UI.stageModOpen=!UI.stageModOpen;renderWork();return}
  if(a==='goal-toggle'){UI.goalOpen=!UI.goalOpen;renderWork();return}
@@ -11055,7 +11063,7 @@ renderNav();render();initImgViewer();
 if(UI.rebased>0)setTimeout(function(){toast('断更的 '+UI.rebased+' 项复习已摊到后面几天，慢慢来 ✅')},500);
 if(window.innerWidth>820&&ST.sbCollapsed)document.body.classList.add('sb-collapsed');
 renderSidebar();
-if('serviceWorker' in navigator&&location.protocol!=='file:')window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js?v=271').catch(function(){})});
+if('serviceWorker' in navigator&&location.protocol!=='file:')window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js?v=272').catch(function(){})});
 /* v201：守卫页内嵌高度自适应——iframe 把内容高度报上来，跟着长高 */
 window.addEventListener('message',function(e){if(!e||!e.data||e.data.type!=='guard-h')return;var f=document.getElementById('guardEmbed');if(f&&e.data.h>0)f.style.height=e.data.h+'px'});
 /* v201：把顶层 Capacitor 桥注入内嵌守卫页，否则 iframe 里拿不到原生插件 */
