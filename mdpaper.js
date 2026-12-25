@@ -3,7 +3,7 @@
 /* 统一坐标（mm，A4 210×297）：打印与识别共用同一套常量，保证严格对齐
    v277 按官方《公务员考试答题卡》样张重排：1–140题、7行×4组×5题、粉红线框、右侧定位条 */
 var CARD={W:210,H:297,mark:6,marks:[[2,3],[202,3],[2,288],[202,288]],
- top:91.49,rowH:26.84,numH:5.73,optH:4.59,left:8.90,grpW:48.03,slotW:7.65,boxW:5.2,boxH:4.59,rows:7,perRow:20};
+ top:91.49,rowH:26.84,numH:5.73,optH:4.59,left:14.90,grpW:48.03,slotW:7.65,boxW:5.2,boxH:4.59,rows:7,perRow:20};
 var SCALE=4; /* 识别标准画布 840×1188 px */
 function boxCenter(n,li){
  var row=Math.floor((n-1)/CARD.perRow),col=(n-1)%CARD.perRow;
@@ -88,7 +88,7 @@ function cardHTML(){
  var h='<div class="sheet">';
  c.marks.forEach(function(m){h+='<div class="mk" style="'+pos(m[0],m[1])+'"></div>'});
  h+='<div class="ttl" style="left:10mm;top:5.5mm">公务员考试答题卡</div>';
- h+='<div class="nm" style="left:10mm;top:21mm">姓 名：<span class="ul"></span></div>';
+ h+='<div class="nm" style="left:16mm;top:21mm">姓 名：<span class="ul"></span></div>';
  h+='<div class="notice"><div class="nh">注 意 事 项</div>'
   +'<div class="nt">1. 用蓝、黑墨水笔分别在“姓名”，“准考证号”栏填写自己的姓名和准考证号。</div>'
   +'<div class="nt">2. 用2B铅笔按“涂写要求”涂写“准考证号”栏及各题的所选项（其它项不得作任何记号）。黑度以盖住框内字母或数字为准。</div>'
@@ -116,7 +116,7 @@ function cardHTML(){
   }
  }
  h+='<div class="bline"></div><div class="nofold">禁 止 折 叠</div>'
-  +'<div class="cross" style="left:17mm;top:291mm">+</div><div class="cross" style="left:180mm;top:291mm">+</div>';
+  +'<div class="cross" style="left:23mm;top:291mm">+</div><div class="cross" style="left:186mm;top:291mm">+</div>';
  h+='</div>';
  return '<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>公务员考试答题卡</title><style>'
  +'@page{size:A4;margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0;width:210mm;height:297mm;background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}'+BAR_CSS
@@ -125,22 +125,22 @@ function cardHTML(){
  +'.ttl{position:absolute;width:190mm;text-align:center;font:700 17pt/1.3 "SimSun",serif;letter-spacing:2px;color:#111}'
  +'.nm{position:absolute;width:96mm;font:700 11.5pt/1.3 "SimSun",serif;letter-spacing:1px}'
  +'.ul{display:inline-block;width:62mm;border-bottom:.25mm solid #E23E74;height:3.6mm;vertical-align:-.6mm}'
- +'.notice{position:absolute;left:7.8mm;top:27.1mm;width:103.8mm;height:41.5mm;border:.3mm solid #E23E74;color:#222}'
+ +'.notice{position:absolute;left:13.8mm;top:27.1mm;width:103.8mm;height:41.5mm;border:.3mm solid #E23E74;color:#222}'
  +'.nh{text-align:center;font:700 10pt/7mm "SimSun",serif;letter-spacing:2px}'
  +'.nt{font:9pt/1.5 "SimSun",serif;padding:0 2.5mm;margin:0 0 .6mm;text-align:justify}'
- +'.zkz{position:absolute;left:118.6mm;top:21mm;width:71.6mm;height:62.7mm;border:.3mm solid #E23E74}'
+ +'.zkz{position:absolute;left:124.6mm;top:21mm;width:71.6mm;height:62.7mm;border:.3mm solid #E23E74}'
  +'.zh{text-align:center;font:700 10pt/7.5mm "SimSun",serif;letter-spacing:3px;border-bottom:.3mm solid #E23E74}'
  +'.zcell{position:absolute;width:7.16mm;height:9.7mm;border-right:.25mm solid #E23E74;border-bottom:.3mm solid #E23E74}'
  +'.znum{position:absolute;width:7.16mm;text-align:center;font:400 7pt/4.03mm "SimSun",serif;color:#E23E74}'
- +'.req{position:absolute;left:10.1mm;top:70.1mm;width:101.5mm;height:13.6mm;border:.3mm solid #E23E74;display:flex;align-items:center;gap:2.2mm;padding:0 2.5mm;font:8.5pt/1 "SimSun",serif;color:#1a1a1a}'
+ +'.req{position:absolute;left:16.1mm;top:70.1mm;width:101.5mm;height:13.6mm;border:.3mm solid #E23E74;display:flex;align-items:center;gap:2.2mm;padding:0 2.5mm;font:8.5pt/1 "SimSun",serif;color:#1a1a1a}'
  +'.rl{font-weight:700;margin-right:1mm}.rc{margin-left:1.2mm}'
  +'.fill{display:inline-block;width:3.4mm;height:3.2mm;background:#111}'
  +'.bad{font:8pt/3.4mm "SimSun",serif;border:.2mm solid #555;width:3.4mm;height:3.4mm;text-align:center;color:#333}'
  +'.bad.half{position:relative}.bad.half i{position:absolute;left:0;top:0;width:50%;height:100%;background:#111}'
- +'.mainbox{position:absolute;left:7.8mm;top:90.34mm;width:182.4mm;height:189.26mm;border:.35mm solid #E23E74}'
+ +'.mainbox{position:absolute;left:13.8mm;top:90.34mm;width:182.4mm;height:189.26mm;border:.35mm solid #E23E74}'
  +'.num{position:absolute;width:4.4mm;text-align:center;font:400 9.5pt/5.73mm "SimSun",serif;color:#1a1a1a}'
  +'.box{position:absolute;width:5.2mm;height:4.59mm;text-align:center;font:400 9pt/4.59mm "SimSun",serif;color:#E23E74}'
- +'.bline{position:absolute;left:12mm;top:282.7mm;width:178mm;height:1.8mm;background:#111}'
+ +'.bline{position:absolute;left:18mm;top:282.7mm;width:178mm;height:1.8mm;background:#111}'
  +'.nofold{position:absolute;left:10mm;top:288mm;width:190mm;text-align:center;font:700 10pt/1.3 "SimSun",serif;letter-spacing:2px}'
  +'.cross{position:absolute;font:400 9pt/4mm "SimSun",serif;color:#111}'
  +'</style></head><body>'+h+'</body></html>';
