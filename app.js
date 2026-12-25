@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v265';
+var APP_VER='v266';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -1091,15 +1091,26 @@ var USAGE_CATS=[
  {key:'game',name:'打游戏',re:/tmgp|mihoyo|steam|wegame|league|game|pubg|honor|genshin|pvz|qiuqiu|luxgame|plantsvszombies|minimetro|happyclinic|jkchess|biubiu/i},
  {key:'study',name:'学习',re:/kaogong|watchguard|fenbi|chaoge|wps|pdf|anki|study/i},
  {key:'chat',name:'聊天社交',re:/wechat|weixin|qq|dingtalk|feishu|telegram/i},
+ {key:'music',name:'音乐 / 播客',re:/music|netease|kugou|kuwo|ximalaya|podcast|qingting/i},
+ {key:'read',name:'阅读 / 资讯',re:/reader|qidian|tomato|fanqie|zhangyue|toutiao|news/i},
  {key:'other',name:'其它白名单',re:/.*/}
 ];
+var USAGE_SYS_CN={battery:'电池',settings:'设置',camera:'相机',clock:'时钟',calendar:'日历',phone:'电话',contacts:'通讯录',messages:'信息',files:'文件管理',downloads:'下载',bluetooth:'蓝牙',wifi:'WLAN',search:'搜索',deskclock:'时钟',gallery:'图库',music:'音乐',recorder:'录音机',calculator:'计算器',notes:'备忘录',email:'电子邮件',maps:'地图',playstore:'应用商店',systemui:'系统界面',launcher:'桌面'};
 var USAGE_BLOCKED=/bank|alipay|payment|wallet|health|medical|photo|gallery|sms|mms|contact|password|keychain|browser/i;
 function usageWg(){return (window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.WatchGuard)||null}
 function usageDeviceKey(){var w=usageWg();return w?'apk:'+((window.KG_SYNC_CFG&&window.KG_SYNC_CFG.device)||'phone'):'pc'}
 function usageLocal(){try{return JSON.parse(localStorage.getItem(USAGE_KEY)||'{}')||{}}catch(e){return {}}}
 function usageLocalSave(o){try{localStorage.setItem(USAGE_KEY,JSON.stringify(o))}catch(e){}}
-function usageCatColor(k){return {video:'var(--purple)',short:'var(--amber)',social:'var(--blue)',game:'var(--red)',study:'var(--teal)',chat:'#A86B93',other:'#B8B8AE'}[k]||'#B8B8AE'}
-var USAGE_SHORT={video:'刷剧',short:'短剧',social:'社区',game:'游戏',study:'学习',chat:'聊天',other:'其它'};
+function usageCatColor(k){return {video:'var(--purple)',short:'var(--amber)',social:'var(--blue)',game:'var(--red)',study:'var(--teal)',chat:'#A86B93',music:'#E39A7B',read:'#8FA8C8',other:'#B8B8AE'}[k]||'#B8B8AE'}
+var USAGE_SHORT={video:'刷剧',short:'短剧',social:'社区',game:'游戏',study:'学习',chat:'聊天',music:'音乐',read:'阅读',other:'其它'};
+function usageNiceName(x){
+ var n=String(x.name||''),pkg=String(x.pkg||'');
+ if(USAGE_LABELS[pkg])return USAGE_LABELS[pkg];
+ if(n&&n!==pkg&&!/^[a-z0-9._ ]+$/i.test(n))return n;
+ var low=(n||pkg).toLowerCase();
+ for(var k in USAGE_SYS_CN){if(low.indexOf(k)>=0)return USAGE_SYS_CN[k]}
+ return n||pkg;
+}
 function usageLegendHTML(){
  return '<div style="display:flex;flex-wrap:wrap;gap:5px 10px;margin-bottom:8px">'+USAGE_CATS.map(function(c){
   return '<span class="tiny" style="display:inline-flex;align-items:center;gap:4px;white-space:nowrap"><i style="display:inline-block;width:9px;height:9px;border-radius:3px;background:'+usageCatColor(c.key)+'"></i>'+c.name+'</span>'
@@ -1197,66 +1208,94 @@ function usageSheetHTML(){
   h+='<div style="padding:7px 0;border-top:1px solid var(--line)"><div class="row"><span class="small">'+(x.date===today()?'今天':x.date.slice(5))+'</span><span class="tiny muted">娱乐合计 '+usageFmt(ent)+' · 学习 '+usageFmt(x.cats.cats.study)+'</span></div><div style="display:flex;flex-wrap:wrap;gap:2px 0;margin-top:3px">'+(tags||'<span class="tiny muted">暂无记录</span>')+'</div><div style="display:flex;gap:2px;height:10px;margin-top:5px;background:var(--line);border-radius:6px;overflow:hidden">'+segs+'</div></div>';
  });
  h+='</div>';
- h+='<button class="btn wide" data-act="usage-pick-sheet" style="margin-bottom:10px;background:var(--tealbg);border-color:#B9E4D3;color:var(--teal)">📱 从本机软件选择分类 / 加白名单（只列名字，不读时长）</button>';
- var allow=(isApk?(u.allow&&u.allow.length?u.allow:USAGE_DEFAULT_ALLOW):(u.pcAllow&&u.pcAllow.length?u.pcAllow:USAGE_PC_DEFAULT_ALLOW)).join('\n');
- h+='<div class="card tight" style="margin-bottom:10px"><div class="head" style="margin-bottom:6px"><h2>手动编辑白名单（'+(isApk?'Android 包名':'电脑进程名')+'）</h2><button class="btn sm" data-act="usage-allow-reset">恢复默认</button></div><div class="tiny muted" style="margin-bottom:6px">上面的「从本机软件选择分类」会自动维护白名单；这里可手动补电脑进程名或批量粘贴。名单外的不读、不记、不传。</div><textarea id="usage-allow-text" style="min-height:100px;font-size:11px">'+esc(allow)+'</textarea><button class="btn primary wide" data-act="usage-allow-save" style="margin-top:8px">保存白名单并同步电脑端</button></div>';
+ h+='<button class="btn wide" data-act="usage-pick-sheet" style="margin-bottom:10px;background:var(--tealbg);border-color:#B9E4D3;color:var(--teal)">📱 软件分类表（图标 + 中文名 + 分类，可收纳）</button>';
+ var allow=(isApk?(u.allow&&u.allow.length?u.allow:USAGE_DEFAULT_ALLOW):(u.pcAllow&&u.pcAllow.length?u.pcAllow:USAGE_PC_DEFAULT_ALLOW));
+ var cnList=allow.slice(0,8).map(function(k){return USAGE_LABELS[k]||k}).join('、');
+ h+='<div class="card tight" style="margin-bottom:10px"><div class="tiny muted" style="line-height:1.7">已统计 <b>'+allow.length+'</b> 个软件：'+esc(cnList)+(allow.length>8?' 等':'')+'。想看全表或改分类，点上面按钮。</div></div>';
+ h+='<details class="card tight" style="margin-bottom:10px"><summary class="small" style="cursor:pointer;font-weight:600">高级：手动粘贴包名（不常用，点开）</summary><div class="tiny muted" style="margin:8px 0 6px">只用于手动补电脑进程名或批量粘贴；日常请用上面的「软件分类表」，那里显示图标和中文名。名单外的不读、不记、不传。</div><textarea id="usage-allow-text" style="min-height:100px;font-size:11px">'+esc(allow.join('\n'))+'</textarea><div class="row" style="margin-top:8px"><button class="btn sm grow" data-act="usage-allow-reset">恢复默认</button><button class="btn sm primary grow" data-act="usage-allow-save">保存并同步电脑端</button></div></details>';
  h+='<button class="btn danger wide" data-act="usage-clear">清空本机时长记录</button>';
  h+='<button class="btn wide" data-act="sheet-close" style="margin-top:8px">关闭</button>';
  return h;
 }
-function usagePickRowsHTML(){
- var u=ST.usage=ST.usage||{},allow=(usageWg()?u.allow:u.pcAllow)||[];
- var q=(UI.usagePickQ||'').trim().toLowerCase();
+function usagePickGroupsHTML(){
+ var u=ST.usage=ST.usage||{},isApk=!!usageWg(),allow=(isApk?u.allow:u.pcAllow)||[];
+ var q=(UI.usagePickQ||'').trim().toLowerCase(),filter=UI.usagePickFilter||'all';
+ var open=UI.usagePickOpen=UI.usagePickOpen||{},showPkg=!!UI.usagePickPkg;
  var apps=(UI.usagePickApps||[]).filter(function(x){
   if(!UI.usagePickSys&&x.sys)return false;
-  if(q&&(x.name+' '+x.pkg).toLowerCase().indexOf(q)<0)return false;
+  if(q&&(usageNiceName(x)+' '+x.pkg).toLowerCase().indexOf(q)<0)return false;
   return true;
  });
- apps.sort(function(a,b){
-  var ao=allow.indexOf(a.pkg)>=0?0:1,bo=allow.indexOf(b.pkg)>=0?0:1;
-  return ao-bo||String(a.name).localeCompare(String(b.name),'zh');
+ var groups={},un=[];
+ USAGE_CATS.forEach(function(c){groups[c.key]=[]});
+ apps.forEach(function(x){
+  var on=allow.indexOf(x.pkg)>=0;
+  if(filter==='on'&&!on)return;
+  if(filter==='off'&&on)return;
+  if(on){var ck=usageCatOf(x.pkg);(groups[ck]||groups.other).push(x)}
+  else un.push(x);
  });
- if(!apps.length)return '<div class="tiny muted" style="padding:10px 0">没有匹配的软件，可点「显示系统应用」或换个关键词。</div>';
- return apps.map(function(x){
-  var on=allow.indexOf(x.pkg)>=0,cur=on?usageCatOf(x.pkg):'';
+ var html='';
+ function rowHTML(x){
+  var on=allow.indexOf(x.pkg)>=0,cur=on?usageCatOf(x.pkg):'',rec=usageCatOf(x.pkg);
+  var recName=(USAGE_CATS.find(function(c){return c.key===rec})||{}).name||'其它';
+  var nm=usageNiceName(x);
   return '<div class="row" style="border-top:1px solid var(--line);padding:8px 0;align-items:center">'
-   +'<div class="grow" style="min-width:0;padding-right:8px"><div class="small" style="font-weight:600">'+esc(x.name)+'</div><div class="tiny muted" style="word-break:break-all">'+esc(x.pkg)+'</div></div>'
-   +'<select data-pick-cat="'+esc(x.pkg)+'" style="width:118px;font-size:11px"><option value="" '+(on?'':'selected')+'>不统计</option>'
+   +(x.icon?'<img src="'+x.icon+'" alt="" style="width:30px;height:30px;border-radius:8px;flex:none;object-fit:contain;background:var(--bg)">':'<span style="width:30px;height:30px;border-radius:8px;flex:none;background:var(--line);display:inline-flex;align-items:center;justify-content:center;font-size:14px">📱</span>')
+   +'<div class="grow" style="min-width:0;padding:0 8px" title="'+esc(x.pkg)+'"><div class="small" style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(nm)+'</div>'
+   +'<div class="tiny muted" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+(showPkg?esc(x.pkg):('推荐：'+recName))+'</div></div>'
+   +'<select data-pick-cat="'+esc(x.pkg)+'" style="width:112px;font-size:11px;flex:none"><option value="" '+(on?'':'selected')+'>不统计</option>'
    +USAGE_CATS.map(function(c){return '<option value="'+c.key+'" '+(cur===c.key?'selected':'')+'>'+c.name+'</option>'}).join('')+'</select></div>';
- }).join('');
+ }
+ function groupHTML(key,title,color,items,defOpen){
+  var isOpen=open[key]===undefined?defOpen:!!open[key];
+  return '<div class="card tight" style="margin-bottom:8px;padding:0 10px">'
+   +'<div class="row" style="padding:9px 0;cursor:pointer" data-act="usage-pick-fold" data-v="'+key+'">'
+   +'<i style="display:inline-block;width:9px;height:9px;border-radius:3px;background:'+color+';margin-right:6px"></i>'
+   +'<span class="small" style="font-weight:600">'+title+'</span><span class="tiny muted" style="margin-left:6px">'+items.length+'</span>'
+   +'<span class="grow"></span><span class="tiny muted">'+(isOpen?'收起 ▴':'展开 ▾')+'</span></div>'
+   +(isOpen?items.map(rowHTML).join(''):'')+'</div>';
+ }
+ USAGE_CATS.forEach(function(c){
+  var items=groups[c.key].sort(function(a,b){return usageNiceName(a).localeCompare(usageNiceName(b),'zh')});
+  if(items.length||filter==='on')html+=groupHTML(c.key,c.name,usageCatColor(c.key),items,true);
+ });
+ if(un.length||filter==='off')html+=groupHTML('__off','未统计（收纳）','#D8D8D0',un.sort(function(a,b){return usageNiceName(a).localeCompare(usageNiceName(b),'zh')}),false);
+ return html||'<div class="tiny muted" style="padding:10px 0">没有匹配的软件，可点「显示系统应用」或换个关键词。</div>';
 }
 function usagePickHTML(){
- var u=ST.usage=ST.usage||{},allow=(usageWg()?u.allow:u.pcAllow)||[];
- var h='<h2>📱 从本机软件选分类</h2><div class="note blue" style="margin-bottom:10px;line-height:1.7">在手机/平板装好的软件里直接选分类，选中即加入白名单；选<b>「不统计」</b>即移出。这里<b>只读软件名和包名</b>，不读任何使用时长；银行、支付、相册、短信、浏览器等敏感类目不会出现。</div>';
- h+='<input id="usage-pick-q" type="search" placeholder="搜索软件名或包名…" value="'+esc(UI.usagePickQ||'')+'" style="margin-bottom:8px">';
- h+='<div class="row" style="margin-bottom:4px"><span class="tiny muted">已选 '+(allow||[]).length+' 个 · 共 '+((UI.usagePickApps||[]).length)+' 个软件</span><button class="btn sm" data-act="usage-pick-sys">'+(UI.usagePickSys?'隐藏系统应用':'显示系统应用')+'</button></div>';
- h+='<div id="usage-pick-list">'+usagePickRowsHTML()+'</div>';
+ var u=ST.usage=ST.usage||{},isApk=!!usageWg(),allow=(isApk?u.allow:u.pcAllow)||[];
+ var f=UI.usagePickFilter||'all';
+ var h='<h2>📱 软件分类表</h2><div class="note blue" style="margin-bottom:10px;line-height:1.7">按<b>图标＋中文名</b>列出本机软件，直接选分类即加入统计，选「不统计」即移出。已按分类收纳，点组名可展开/收起；<b>只读软件名和图标，不读使用时长</b>；银行、支付、相册、短信、浏览器等敏感类目不会出现。</div>';
+ h+='<div class="seg" style="margin-bottom:8px">'+[['all','全部'],['on','已统计'],['off','未统计']].map(function(x){return '<button class="'+(f===x[0]?'on':'')+'" data-act="usage-pick-filter" data-v="'+x[0]+'">'+x[1]+'</button>'}).join('')+'</div>';
+ h+='<input id="usage-pick-q" type="search" placeholder="搜索中文名…" value="'+esc(UI.usagePickQ||'')+'" style="margin-bottom:8px">';
+ h+='<div class="row" style="margin-bottom:8px"><span class="tiny muted">已选 '+(allow||[]).length+' 个 · 共 '+((UI.usagePickApps||[]).length)+' 个</span><span class="grow"></span><button class="btn sm" data-act="usage-pick-pkg">'+(UI.usagePickPkg?'隐藏包名':'显示包名')+'</button><button class="btn sm" data-act="usage-pick-sys">'+(UI.usagePickSys?'隐藏系统应用':'显示系统应用')+'</button></div>';
+ h+='<div id="usage-pick-list">'+usagePickGroupsHTML()+'</div>';
  h+='<div class="row" style="margin-top:8px"><button class="btn grow" data-act="usage-pick-refresh">刷新软件列表</button><button class="btn primary grow" data-act="usage-pick-back">完成</button></div>';
  return h;
 }
+function usagePickFinish(raw){
+ var list=(raw||[]).filter(function(x){return x&&x.pkg&&!USAGE_BLOCKED.test(x.pkg)}).map(function(x){
+  if(typeof x==='string')return {pkg:x,name:USAGE_LABELS[x]||x,icon:'',sys:false};
+  return {pkg:x.pkg||'',name:x.name||x.pkg||'',icon:x.icon||'',sys:!!x.sys};
+ });
+ UI.usagePickApps=list;
+ showSheet(usagePickHTML(),true);
+}
 function usageOpenPickSheet(){
  var w=usageWg();
- showSheet('<h2>📱 从本机软件选分类</h2><div class="tiny muted">正在读取本机软件列表（不读时长）…</div>',true);
+ showSheet('<h2>📱 软件分类表</h2><div class="tiny muted">正在读取本机软件列表（图标＋中文名，不读时长）…</div>',true);
  if(w&&w.getUsagePackages){
-  w.getUsagePackages({all:true}).then(function(r){
-   var raw=(r&&Array.isArray(r.packages))?r.packages:[];
-   var list=raw.map(function(x){
-    if(typeof x==='string')return {pkg:x,name:USAGE_LABELS[x]||x,sys:false};
-    return {pkg:x.pkg||'',name:x.name||x.pkg||'',sys:!!x.sys};
-   }).filter(function(x){return x.pkg&&!USAGE_BLOCKED.test(x.pkg)});
-   UI.usagePickApps=list;
-   showSheet(usagePickHTML(),true);
-  }).catch(function(){showSheet('<h2>读取失败</h2><button class="btn wide" data-act="usage-pick-back">返回</button>',true)});
+  w.getUsagePackages({all:true}).then(function(r){usagePickFinish(r&&r.packages)})
+   .catch(function(){showSheet('<h2>读取失败</h2><button class="btn wide" data-act="usage-pick-back">返回</button>',true)});
  }else if(location.protocol!=='file:'){
   fetch('./usage_local.json',{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(d){
    var s={};Object.keys(d||{}).forEach(function(day){Object.keys(d[day]||{}).forEach(function(k){s[k]=1})});
    (ST.usage&&ST.usage.pcAllow||[]).forEach(function(k){s[k]=1});
-   UI.usagePickApps=Object.keys(s).sort().filter(function(k){return !USAGE_BLOCKED.test(k)}).map(function(k){return {pkg:k,name:USAGE_LABELS[k]||k,sys:false}});
-   showSheet(usagePickHTML(),true);
-  }).catch(function(){showSheet(usagePickHTML(),true)});
+   usagePickFinish(Object.keys(s).sort().map(function(k){return {pkg:k,name:USAGE_LABELS[k]||k,icon:'',sys:false}}));
+  }).catch(function(){usagePickFinish([])});
  }else{
-  UI.usagePickApps=(ST.usage&&ST.usage.pcAllow||[]).filter(function(k){return !USAGE_BLOCKED.test(k)}).map(function(k){return {pkg:k,name:USAGE_LABELS[k]||k,sys:false}});
-  showSheet(usagePickHTML(),true);
+  usagePickFinish((ST.usage&&ST.usage.pcAllow||[]).map(function(k){return {pkg:k,name:USAGE_LABELS[k]||k,icon:'',sys:false}}));
  }
 }
 function usageOpenSheet(){
@@ -9825,9 +9864,12 @@ document.addEventListener('click',function(e){
  if(a==='usage-upload-dev'){var ud=el.getAttribute('data-v');ST.usage.uploadDevices=Array.isArray(ST.usage.uploadDevices)?ST.usage.uploadDevices:['apk:tablet'];var ui2=ST.usage.uploadDevices.indexOf(ud);if(ui2>=0)ST.usage.uploadDevices.splice(ui2,1);else ST.usage.uploadDevices.push(ud);save();usageOpenSheet();toast(ST.usage.uploadDevices.length?'已更新上传设备（只传分类分钟数）':'已设为任何设备都不上传');return}
  if(a==='usage-open-settings'){var uw=usageWg();if(uw&&uw.openUsageSettings)uw.openUsageSettings().then(function(){}).catch(function(e){toast('打不开设置：'+(e&&e.message||e))});else toast('仅 APK 支持');return}
  if(a==='usage-check-perm'){usageOpenSheet();return}
- if(a==='usage-pick-sheet'||a==='usage-pick-refresh'){usageOpenPickSheet();return}
+ if(a==='usage-pick-sheet'||a==='usage-pick-refresh'){UI.usagePickFilter='all';UI.usagePickOpen={};UI.usagePickQ='';usageOpenPickSheet();return}
  if(a==='usage-pick-back'){usageOpenSheet();return}
- if(a==='usage-pick-sys'){UI.usagePickSys=!UI.usagePickSys;el.textContent=UI.usagePickSys?'隐藏系统应用':'显示系统应用';var ul2=document.getElementById('usage-pick-list');if(ul2)ul2.innerHTML=usagePickRowsHTML();return}
+ if(a==='usage-pick-sys'){UI.usagePickSys=!UI.usagePickSys;el.textContent=UI.usagePickSys?'隐藏系统应用':'显示系统应用';var ul2=document.getElementById('usage-pick-list');if(ul2)ul2.innerHTML=usagePickGroupsHTML();return}
+ if(a==='usage-pick-pkg'){UI.usagePickPkg=!UI.usagePickPkg;el.textContent=UI.usagePickPkg?'隐藏包名':'显示包名';var ul3=document.getElementById('usage-pick-list');if(ul3)ul3.innerHTML=usagePickGroupsHTML();return}
+ if(a==='usage-pick-filter'){UI.usagePickFilter=v;showSheet(usagePickHTML(),true);return}
+ if(a==='usage-pick-fold'){UI.usagePickOpen=UI.usagePickOpen||{};UI.usagePickOpen[v]=!UI.usagePickOpen[v];var ul4=document.getElementById('usage-pick-list');if(ul4)ul4.innerHTML=usagePickGroupsHTML();return}
  if(a==='usage-allow-save'){var uta=document.getElementById('usage-allow-text');if(!uta)return;var uarr=uta.value.split(/[\n,，;；\s]+/).map(function(x){return x.trim().toLowerCase()}).filter(Boolean).filter(function(x){return !USAGE_BLOCKED.test(x)});if(usageWg())ST.usage.allow=uarr;else ST.usage.pcAllow=uarr;save();usagePushPcConfig();usageOpenSheet();toast('白名单已保存（'+uarr.length+' 项）');return}
  if(a==='usage-allow-reset'){if(usageWg())ST.usage.allow=USAGE_DEFAULT_ALLOW.slice();else ST.usage.pcAllow=USAGE_PC_DEFAULT_ALLOW.slice();save();usagePushPcConfig();usageOpenSheet();toast('已恢复默认白名单');return}
  if(a==='usage-clear'){confirmBox('清空本机所有使用时长记录？不会影响云同步数据。',function(){usageLocalSave({});ST.usageStats={};save();usageOpenSheet();toast('已清空本机时长记录')});return}
@@ -10797,18 +10839,18 @@ document.addEventListener('change',function(e){
   save();usagePushPcConfig();
   var nm=(UI.usagePickApps||[]).filter(function(x){return x.pkg===pc}).map(function(x){return x.name})[0]||USAGE_LABELS[pc]||pc;
   toast(val?'已把「'+nm+'」归为「'+((USAGE_CATS.find(function(c){return c.key===val})||{}).name||val)+'」':'已把「'+nm+'」移出统计');
-  var pl=document.getElementById('usage-pick-list');if(pl)pl.innerHTML=usagePickRowsHTML();
+  var pl=document.getElementById('usage-pick-list');if(pl)pl.innerHTML=usagePickGroupsHTML();
   return;
  }
 });
 document.addEventListener('input',function(e){
- if(e.target&&e.target.id==='usage-pick-q'){UI.usagePickQ=e.target.value;var pl=document.getElementById('usage-pick-list');if(pl)pl.innerHTML=usagePickRowsHTML()}
+ if(e.target&&e.target.id==='usage-pick-q'){UI.usagePickQ=e.target.value;var pl=document.getElementById('usage-pick-list');if(pl)pl.innerHTML=usagePickGroupsHTML()}
 });
 renderNav();render();initImgViewer();
 if(UI.rebased>0)setTimeout(function(){toast('断更的 '+UI.rebased+' 项复习已摊到后面几天，慢慢来 ✅')},500);
 if(window.innerWidth>820&&ST.sbCollapsed)document.body.classList.add('sb-collapsed');
 renderSidebar();
-if('serviceWorker' in navigator&&location.protocol!=='file:')window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js?v=265').catch(function(){})});
+if('serviceWorker' in navigator&&location.protocol!=='file:')window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js?v=266').catch(function(){})});
 /* v201：守卫页内嵌高度自适应——iframe 把内容高度报上来，跟着长高 */
 window.addEventListener('message',function(e){if(!e||!e.data||e.data.type!=='guard-h')return;var f=document.getElementById('guardEmbed');if(f&&e.data.h>0)f.style.height=e.data.h+'px'});
 /* v201：把顶层 Capacitor 桥注入内嵌守卫页，否则 iframe 里拿不到原生插件 */
