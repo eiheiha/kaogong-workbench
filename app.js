@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v258';
+var APP_VER='v259';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -879,6 +879,161 @@ function num(v){var n=parseFloat(v);return isNaN(n)?null:n}
 function pct(a,b){return (a>0&&b>0)?a/b:null}
 function fmtPct(v){return v==null?'—':Math.round(v*100)+'%'}
 function fmtNum(v,d){if(v==null)return '—';return Number(v).toFixed(d==null?1:d)}
+/* ===== v259 每日复盘结构化数据 + 任意 AI 可读可写的交接包 ===== */
+var AI_HANDOFF_SKILL=[
+ "# 考公诊断与周期重排",
+ "",
+ "## 用途",
+ "",
+ "把「排课表」转换成「练题驱动 + 每日复盘 + 周期重排」：用户只负责执行与记录，AI 负责诊断错因与权重、输出下一个窗口的具体调整。适用于「考公罗盘」项目（陕西西安省考，目标 210 = 行测 115 + 申论 95，按陕西 300 分制显示）。",
+ "",
+ "## 触发场景",
+ "",
+ "- 用户发每日复盘（5 个数字或一段文字）",
+ "- 用户发粉笔周日模考报告 / 记卷成绩",
+ "- 用户问「今天/这周怎么调」「理论都懂但做不出题怎么练」「背诵怎么安排/检测」",
+ "",
+ "## 核心诊断口径（必守）",
+ "",
+ "1. **理论已学过、分数不高 = 输出能力问题**，不是再听一遍课能解决的。主线改为「限时刷题 → 对答案复盘 → 背诵检测 → 错题回顾」。",
+ "2. **网课是有门槛的补丁，不是默认动作**：同类错因累计 ≥2 次，或首次遇到全新题型，才回看对应讲次 10–15 分钟片段，看完立刻做 3 道同类题验证。",
+ "3. **复盘过关标准**：不看答案重做一遍能过 + 能说出每个排除项错因；「看懂复盘笔记」不算过关。复盘后写一句话错因标签进错题本，隔天用同类型新题复测。",
+ "4. **只依据真实数据重排**，每次最多看 5 项：起床时间、完成率、行测各模块正确率与超时题数、政治理论正确率、申论采点率。缺哪项就注明「缺数据」，不臆测。",
+ "",
+ "## 题本分工（超格系为主）",
+ "",
+ "| 题本 | 形态 | 角色 |",
+ "|---|---|---|",
+ "| 夸夸刷 资09–13 / 酷酷刷 资14–18 | 专项 | 方法漏洞定位、专项打底；错因集中时插 1–2 组 |",
+ "| 超大杯 资19–24 / 疯狂刷 资27–32 | 专项套卷 | 主线限时训练；同模块二选一，另一套留二轮检验 |",
+ "| 花生 / 齐麟 / 欣说等 | 补充 | 薄弱点补充题源，不占主线 |",
+ "",
+ "## 背诵四条线（背什么 / 怎么测 / 达标线）",
+ "",
+ "| 背诵资料 | 检测方式 | 达标标准 |",
+ "|---|---|---|",
+ "| 资49 四海马原背诵清单 + 资33 政治背诵手册 + 资34 排坑速练 | 资50 超哥政治考前200题，每天 15–20 题限时 | 正确率 ≥80%，错题回标背诵条目 |",
+ "| 资51 忠政申论规范词（10组） | 当天申论小题手写后对照采点 | 每题踩中 ≥6 个规范词且写出原词 |",
+ "| 资42 花生成语1000词 / 资37 逻辑填空400词 | 言语逻辑填空 10 题限时 | ≥8 对 |",
+ "| 资47 高照资料默写表 / 资48 数量公式表 | 空白默写，限时 3 分钟 | 100% 默写正确 |",
+ "",
+ "统一规则：当天背、当天测、隔天抽测；连续 2 轮达标降频，错 1 次回炉。恢复期第 1–2 周只开「政治背诵 + 规范词」两条线，第 3 周再加成语与公式。",
+ "",
+ "## 重排周期与边界",
+ "",
+ "- 适应期（前 2 周，ramp 1–2，起床 12:00→10:30）：**2 天**一轮，保留恢复期总量与作息渐进。",
+ "- 诊断期（第 3–6 周，ramp 3–4）：**4 天**一轮，按模块正确率与超时数前移弱项。",
+ "- 冲刺期（第 7 周起）：**6 天 / 1 周**一轮，周日全真模考（粉笔陕西赛区行测 9:00–11:00、申论 14:00，或陕西真题整卷）+ 整卷复盘。",
+ "- **不动任务 id、不删任务、不改编号索引**，只换题本、顺序与时段，保住打卡历史与打印清单同源。",
+ "- 先 2 天试跑，用户每天复盘后再决定是否全量改到 905 条；不一次性全量重排。",
+ "",
+ "## 每次输出模板",
+ "",
+ "1. **数据核对**：列出收到的 5 项，标出缺失项与异常项。",
+ "2. **诊断结论**：哪块是输出问题、哪块是超时/取舍问题、哪块已达标可后移；不泛泛鼓励。",
+ "3. **下窗口任务表**：日期 / 时段 / 题本编号 / 限时 / 达标线 / 与上一窗口的差异。",
+ "4. **背诵与检测**：背哪份资料、用什么测、达标线。",
+ "5. **确认项**：需要用户点头才做的事（是否全量改、是否发实体打印、是否动数据）。",
+ "",
+ "## 禁忌",
+ "",
+ "- 不把「看懂课/看懂笔记」当成过关。",
+ "- 不因一次低分推翻整套计划，不把低正确率等同于「多听课」。",
+ "- 不擅自向实体打印机发测试作业；不擅自改打印机设置。",
+ "- 不擅自改代码或数据；写入 APP 前必须得到用户明确确认，且改活跃端（手机）而非只改云端。",
+ "- 不把政治理论或任一科目单独拎出来特殊化，所有科目统一按「题带点」处理。",
+ "",
+ "## 历史记录",
+ "",
+ "完整诊断与重排过程（v225 恢复期至今）见 `references/诊断与重排记录.md`。每次完成一轮诊断或重排后，在该文件末尾追加一条：日期、输入数据、诊断结论、调整决定、待验证项。",
+].join('\n');
+
+var DR_SCHEMA_NOTE='字段口径与「考公诊断与重排」5 项一一对应：wake=起床时间(HH:MM)；done/total=今日完成数/应完成数(自动算完成率)；xingce=行测各模块[{module,total,correct,minutes,overtime}]；politics=政治理论{total,correct,minutes,pitfalls}；shenlun=申论{type,full,score,points,hits}(hits=踩中规范词数,points=总点数)；recite=背诵{cards,passed}；note=自由备注。缺项留空，不要臆测。';
+function drEmpty(date){
+ return {date:date,wake:'',done:null,total:null,xingce:[],politics:{total:null,correct:null,minutes:null,pitfalls:''},shenlun:{type:'',full:null,score:null,points:null,hits:null},recite:{cards:null,passed:''},note:'',updatedAt:'',source:'manual'};
+}
+function drNum(x){if(x===''||x==null||x===undefined)return null;var n=Number(x);return isFinite(n)?n:null}
+function drOf(date){
+ var e=drEmpty(date),r=(ST.dailyReviews||{})[date];if(!r||typeof r!=='object')return e;
+ var o=Object.assign({},e,r);
+ o.wake=r.wake||'';o.done=drNum(r.done);o.total=drNum(r.total);
+ o.xingce=Array.isArray(r.xingce)?r.xingce.filter(function(x){return x&&typeof x==='object'}).map(function(x){return {module:String(x.module||''),total:drNum(x.total),correct:drNum(x.correct),minutes:drNum(x.minutes),overtime:drNum(x.overtime)}}):[];
+ o.politics=Object.assign({},e.politics,r.politics||{});
+ ['total','correct','minutes'].forEach(function(k){o.politics[k]=drNum(o.politics[k])});
+ o.shenlun=Object.assign({},e.shenlun,r.shenlun||{});
+ ['full','score','points','hits'].forEach(function(k){o.shenlun[k]=drNum(o.shenlun[k])});
+ o.recite=Object.assign({},e.recite,r.recite||{});o.recite.cards=drNum(o.recite.cards);
+ o.note=String(r.note||'');o.updatedAt=r.updatedAt||'';o.source=r.source||'manual';
+ return o;
+}
+function drRate(r){return (r&&r.done!=null&&r.total>0)?Math.round(r.done/r.total*100):null}
+function drSave(date,obj){
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(date))return false;
+ ST.dailyReviews=ST.dailyReviews||{};
+ var o=drOf(date);
+ Object.keys(obj||{}).forEach(function(k){if(k!=='date'&&k!=='updatedAt')o[k]=obj[k]});
+ o.date=date;o.updatedAt=new Date().toISOString();
+ ST.dailyReviews[date]=o;save();return true;
+}
+function drRecent(n){
+ var m=ST.dailyReviews||{},ks=Object.keys(m).filter(function(k){return /^\d{4}-\d{2}-\d{2}$/.test(k)}).sort();
+ return ks.slice(-(n||7)).map(function(k){return drOf(k)});
+}
+function drPlanSummary(){
+ var d=today(),fx=(typeof rampWeek==='function'?rampWeek(d):null),w=(typeof wakePlanOf==='function'?wakePlanOf(d):null);
+ var vis=0;try{vis=(typeof planTasksOf==='function'?planTasksOf(d):[]).length}catch(e){}
+ return {date:d,visibleTasks:vis,rampWeek:fx,wakePlan:w,target:{xingce:targetOfType('xingce','shaanxi'),shenlun:targetOfType('shenlun','shaanxi'),total:210},start:ST.studyPlan&&ST.studyPlan.start};
+}
+function drHandoffPack(){
+ var pack={
+  schema:'kaogong-daily-review/v1',
+  generatedAt:new Date().toISOString(),
+  appVersion:APP_VER,
+  fieldGuide:DR_SCHEMA_NOTE,
+  reviews:drRecent(7),
+  plan:drPlanSummary()
+ };
+ var h='# 考公罗盘 · 每日复盘 AI 交接包\n\n生成时间：'+pack.generatedAt+' · 版本：'+APP_VER+' · 目标线 210（行测115+申论95，陕西300分制）\n\n';
+ h+='## 一、给 AI 的话术（必读）\n\n'+AI_HANDOFF_SKILL+'\n\n';
+ h+='## 二、我的每日复盘数据（最近 7 天，机器可读）\n\n字段说明：'+DR_SCHEMA_NOTE+'\n\n```json\n'+JSON.stringify(pack,null,2)+'\n```\n\n';
+ h+='## 三、回写格式（别的 AI 录入用）\n\n如果要替我录入某天复盘，只输出一个 json 代码块，结构如下（可只含要录入的日期；字段可只填有的，缺项留空）：\n\n```json\n{"schema":"kaogong-daily-review/v1","reviews":[{"date":"'+today()+'","wake":"","done":null,"total":null,"xingce":[],"politics":{"total":null,"correct":null,"minutes":null,"pitfalls":""},"shenlun":{"type":"","full":null,"score":null,"points":null,"hits":null},"recite":{"cards":null,"passed":""},"note":""}]}\n```\n\n';
+ h+='把这段贴回 APP「记卷 → 每日复盘 → 粘贴 AI 录入」即可入库，并自动云同步到手机/平板/电脑端。\n\n';
+ h+='## 四、给有仓库权限的 AI：直接读写云端\n\n私有同步仓库 eiheiha/kaogong-sync 的 data.json 即为同一份数据：{_ts:毫秒时间戳,_device:设备名,_app:版本,data:ST}，其中 data.dailyReviews 是按日期索引的上述复盘对象。读取直接解码 gzip+base64；写入需保留 data 里的其它字段，gzip 后 base64 PUT，带 sha 与更大的 _ts。为避免和手机抢写，优先走 APP 内粘贴录入。\n';
+ return h;
+}
+function drParseImport(text){
+ if(!text||!String(text).trim())return {ok:false,err:'内容为空'};
+ var s=String(text),blocks=[],re=/```(?:json)?\s*([\s\S]*?)```/gi,m;
+ while((m=re.exec(s))!==null)blocks.push(m[1]);
+ var parsed=[];
+ blocks.forEach(function(b){try{parsed.push(JSON.parse(b.trim()))}catch(e){}});
+ if(!parsed.length){try{parsed.push(JSON.parse(s.trim()))}catch(e){}}
+ if(!parsed.length)return {ok:false,err:'没找到合法 JSON（请用 ```json 代码块输出）'};
+ var raw=[];
+ parsed.forEach(function(p){
+  if(!p||typeof p!=='object')return;
+  if(Array.isArray(p)){raw=raw.concat(p);return}
+  if(Array.isArray(p.reviews)){raw=raw.concat(p.reviews);return}
+  if(p.dailyReviews&&typeof p.dailyReviews==='object'){raw=raw.concat(Object.keys(p.dailyReviews).map(function(k){return Object.assign({date:k},p.dailyReviews[k])}));return}
+  if(p.data&&p.data.dailyReviews&&typeof p.data.dailyReviews==='object'){raw=raw.concat(Object.keys(p.data.dailyReviews).map(function(k){return Object.assign({date:k},p.data.dailyReviews[k])}));return}
+  if(p.date)raw.push(p);
+ });
+ var items=[],bad=0;
+ raw.forEach(function(r){
+  if(!r||typeof r!=='object'||!/^\d{4}-\d{2}-\d{2}$/.test(String(r.date||''))){bad++;return}
+  var o=drOf(String(r.date));
+  ['wake','done','total','note','source'].forEach(function(k){if(r[k]!==undefined&&r[k]!==null)o[k]=r[k]});
+  if(Array.isArray(r.xingce))o.xingce=r.xingce.filter(function(x){return x&&typeof x==='object'}).map(function(x){return {module:String(x.module||''),total:drNum(x.total),correct:drNum(x.correct),minutes:drNum(x.minutes),overtime:drNum(x.overtime)}});
+  if(r.politics&&typeof r.politics==='object')o.politics=Object.assign({},o.politics,r.politics);
+  if(r.shenlun&&typeof r.shenlun==='object')o.shenlun=Object.assign({},o.shenlun,r.shenlun);
+  if(r.recite&&typeof r.recite==='object')o.recite=Object.assign({},o.recite,r.recite);
+  o.source=o.source==='manual'?'ai':o.source;
+  items.push(o);
+ });
+ if(!items.length)return {ok:false,err:'没识别到带合法 date（YYYY-MM-DD）的复盘条目'};
+ return {ok:true,items:items,bad:bad};
+}
+
 function save(){try{localStorage.setItem(KEY,JSON.stringify(ST))}catch(e){toast('保存失败，本地空间可能已满')}if(window.SYNC&&SYNC.enabled)SYNC.schedulePush()}
 /* ===== v203：操作记录台（轻量撤销，只覆盖删了找不回的几类） ===== */
 var UNDO_KINDS={task:'tasks',mistake:'mistakes',note:'notes',habit:'habits',scheme:'scheduleSchemes',plan:'studyPlan',course:'courses',material:'materials'};
@@ -965,7 +1120,7 @@ function normalize(){
   if(!Array.isArray(ST[k]))ST[k]=[];
   ST[k]=ST[k].filter(function(x){return x&&typeof x==='object'&&!Array.isArray(x)});
  });
- ['dayPlan','taskDone','weekFocus','fixedDone','typeColors','cardFold','cardView','examCfg','prefs','settings'].forEach(function(k){
+ ['dayPlan','taskDone','weekFocus','fixedDone','typeColors','cardFold','cardView','examCfg','prefs','settings','dailyReviews'].forEach(function(k){
   if(!ST[k]||typeof ST[k]!=='object'||Array.isArray(ST[k]))ST[k]={};
  });
  ST.tiers=ST.tiers||JSON.parse(JSON.stringify(TIER_DEF));
@@ -995,6 +1150,9 @@ function normalize(){
  if(!Array.isArray(g.guardFines))g.guardFines=[];
  if(g.guardBannedDate==null)g.guardBannedDate='';
  ST.mistakes=ST.mistakes||[];ST.notes=ST.notes||[];ST.tasks=ST.tasks||[];ST.studyPlan=ST.studyPlan||null;ST.habits=ST.habits||[];ST.countdowns=ST.countdowns||[];ST.resources=ST.resources||[];ST.materials=ST.materials||[];ST.courses=ST.courses||[];ST.schedule=ST.schedule||defaultSchedule();ST.prefs=ST.prefs||defaultPrefs();ST.dayPlan=ST.dayPlan||{};ST.scheduleSchemes=ST.scheduleSchemes||[];ST.milestones=ST.milestones||[];ST.taskDone=ST.taskDone||{};ST.weekFocus=ST.weekFocus||{};ST.fixedDone=ST.fixedDone||{};ST.sbRecent=ST.sbRecent||[];ST.typeColors=ST.typeColors||defaultTypeColors();ST.cardFold=ST.cardFold||{};ST.aiNeeds=ST.aiNeeds||{daily:'',focus:'',rest:'',extra:''};ST.recitePlans=ST.recitePlans||[];ST.focusLog=ST.focusLog||[];ST.focusHabits=ST.focusHabits||[{id:'fh1',name:'早起'},{id:'fh2',name:'阅读'},{id:'fh3',name:'运动'}];ST.focusHabitLog=ST.focusHabitLog||{};
+ /* v259：每日复盘结构化数据（任意 AI 可读可写），只保留合法日期键与对象值 */
+ ST.dailyReviews=ST.dailyReviews||{};
+ Object.keys(ST.dailyReviews).forEach(function(k){if(!/^\d{4}-\d{2}-\d{2}$/.test(k)||!ST.dailyReviews[k]||typeof ST.dailyReviews[k]!=='object'||Array.isArray(ST.dailyReviews[k]))delete ST.dailyReviews[k]});
  if(!ST.scheduleSchemes.length)ST.scheduleSchemes.push({id:uid(),name:'默认方案',days:[],enabled:true,fixed:JSON.parse(JSON.stringify(ST.schedule.fixed||defaultSchedule().fixed))});
  ST.scheduleSchemes.forEach(function(sc){if(sc.enabled==null)sc.enabled=true;sc.days=sc.days||[];sc.fixed=sc.fixed||[]});
  ST.milestones.forEach(function(ms){ms.dailyLog=ms.dailyLog||{};if(!ms.kind)ms.kind=inferMsKind(ms.scope);if(ms.deadline&&ms.deadline<today()){ms.deadline=addDays(today(),7);var left=Math.max(0,(ms.total||0)-(ms.done||0));ms.daily=Math.max(1,Math.ceil(left/7))}});
@@ -5069,11 +5227,76 @@ function savePractice(mid,tid){
  UI.pracCorrect='';UI.pracTotal='';UI.pracMat=mid;UI.pracTopic=tid;UI.pracDate=date;
  save();renderPracticeAdd();toast('已记录 · 去「分析 → 练习册」看');
 }
+/* ===== v259 每日复盘填写界面与 AI 交接入口 ===== */
+function drVal(v){return v==null||v===''?'':esc(v)}
+function drCopy(text,msg){
+ var s=String(text||'');
+ function fallback(){var ta=document.createElement('textarea');ta.value=s;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();try{document.execCommand('copy');toast(msg||'已复制')}catch(e){toast('复制失败，请长按文本框手动复制')}document.body.removeChild(ta)}
+ if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(s).then(function(){toast(msg||'已复制')}).catch(fallback)}else fallback();
+}
+function drCollectForm(){
+ var g=function(id){var el=document.getElementById(id);return el?el.value:''};
+ var xc=[];
+ document.querySelectorAll('[data-xc-i]').forEach(function(row){
+  var q=function(k){var el=row.querySelector('[data-xc-k="'+k+'"]');return el?el.value:''};
+  xc.push({module:q('module'),total:drNum(q('total')),correct:drNum(q('correct')),minutes:drNum(q('minutes')),overtime:drNum(q('overtime'))});
+ });
+ return {
+  wake:g('dr-wake'),done:drNum(g('dr-done')),total:drNum(g('dr-total')),xingce:xc,
+  politics:{total:drNum(g('dr-pol-t')),correct:drNum(g('dr-pol-c')),minutes:drNum(g('dr-pol-m')),pitfalls:g('dr-pol-p')},
+  shenlun:{type:g('dr-sl-type'),full:drNum(g('dr-sl-full')),score:drNum(g('dr-sl-score')),points:drNum(g('dr-sl-points')),hits:drNum(g('dr-sl-hits'))},
+  recite:{cards:drNum(g('dr-rec-c')),passed:g('dr-rec-p')},
+  note:g('dr-note'),source:'manual'
+ };
+}
+function drSnapshot(){UI.drDraft=drCollectForm();return UI.drDraft}
+function renderDailyReview(){
+ if(!UI.drDate)UI.drDate=today();
+ var r=UI.drDraft||drOf(UI.drDate),rate=drRate(r),saved=!!((ST.dailyReviews||{})[UI.drDate]);
+ var h='<div class="head"><h1>每日复盘 · AI 交接</h1><button class="btn sm" data-act="daily-back">返回记卷</button></div>';
+ h+='<div class="note blue" style="margin-bottom:10px">填完自动云同步。点「复制给 AI」会把<b>话术 skill + 最近 7 天复盘数据</b>打包成一段，贴给任何 AI 都能接手排计划；别的 AI 填好的复盘贴回「粘贴 AI 录入」即可入库。</div>';
+ h+='<button class="btn primary wide" data-act="daily-copy-pack" style="margin-bottom:8px">📋 复制给 AI（话术 + 数据，一键交接）</button>';
+ h+='<div class="grid2" style="margin-bottom:12px"><button class="btn" data-act="daily-import-sheet">🤖 粘贴 AI 录入</button><button class="btn" data-act="daily-skill-sheet">📄 话术 skill</button></div>';
+ h+='<div class="card"><div class="row" style="align-items:center"><span style="font-weight:600">复盘日期</span><input type="date" id="dr-date" value="'+esc(UI.drDate)+'" style="flex:1;margin-left:8px"><span class="pill '+(saved?'teal':'gray')+'">'+(saved?'已存':'未填')+'</span></div></div>';
+ /* 1 起床 + 2 完成率（对应诊断口径前两项） */
+ h+='<div class="card"><div class="head" style="margin-bottom:8px"><h2>① 起床时间</h2><span class="tiny muted">与作息渐进对照</span></div><input type="time" id="dr-wake" value="'+drVal(r.wake)+'"></div>';
+ h+='<div class="card"><div class="head" style="margin-bottom:8px"><h2>② 任务完成率</h2><span class="pill '+(rate==null?'gray':(rate>=70?'teal':'amber'))+'">'+(rate==null?'未填':rate+'%')+'</span></div><div class="grid2"><div class="field" style="margin:0"><label>已完成条数</label><input type="number" inputmode="numeric" id="dr-done" value="'+drVal(r.done)+'" placeholder="—"></div><div class="field" style="margin:0"><label>应完成条数</label><input type="number" inputmode="numeric" id="dr-total" value="'+drVal(r.total)+'" placeholder="—"></div></div></div>';
+ /* 3 行测各模块正确率与超时题数 */
+ var xcRows=(r.xingce&&r.xingce.length)?r.xingce:[{module:'',total:null,correct:null,minutes:null,overtime:null}];
+ h+='<div class="card"><div class="head" style="margin-bottom:8px"><h2>③ 行测刷题</h2><button class="btn sm" data-act="daily-xc-add">+ 加一条</button></div><div class="tiny muted" style="margin-bottom:8px">按模块分别记：题数 / 正确数 / 用时 / 超时题数，AI 据此判断输出问题还是取舍问题。</div>';
+ xcRows.forEach(function(x,i){
+  h+='<div class="card tight" data-xc-i="'+i+'" style="margin-bottom:8px"><div class="row" style="margin-bottom:6px"><select data-xc-k="module" style="flex:1"><option value="">选模块</option>'+(XC||[]).map(function(m){return '<option '+(x.module===m.name?'selected':'')+' value="'+esc(m.name)+'">'+esc(m.name)+'</option>'}).join('')+((x.module&&!(XC||[]).some(function(m){return m.name===x.module}))?'<option selected value="'+esc(x.module)+'">'+esc(x.module)+'</option>':'')+'</select><button class="btn sm danger" data-act="daily-xc-del" data-i="'+i+'">删</button></div>';
+  h+='<div class="grid3"><div><label>总题</label><input type="number" inputmode="numeric" data-xc-k="total" value="'+drVal(x.total)+'" placeholder="—"></div><div><label>正确</label><input type="number" inputmode="numeric" data-xc-k="correct" value="'+drVal(x.correct)+'" placeholder="—"></div><div><label>用时(分)</label><input type="number" inputmode="decimal" data-xc-k="minutes" value="'+drVal(x.minutes)+'" placeholder="—"></div></div>';
+  h+='<div class="row" style="margin-top:6px;align-items:center"><span class="tiny muted">超时题数</span><input type="number" inputmode="numeric" data-xc-k="overtime" value="'+drVal(x.overtime)+'" placeholder="0" style="width:72px"></div></div>';
+ });
+ h+='</div>';
+ /* 4 政治理论 */
+ var p=r.politics||{};
+ h+='<div class="card"><div class="head" style="margin-bottom:8px"><h2>④ 政治理论</h2><span class="tiny muted">题带点 · 正确率 ≥80% 达标</span></div><div class="grid3"><div><label>总题</label><input type="number" inputmode="numeric" id="dr-pol-t" value="'+drVal(p.total)+'" placeholder="—"></div><div><label>正确</label><input type="number" inputmode="numeric" id="dr-pol-c" value="'+drVal(p.correct)+'" placeholder="—"></div><div><label>用时(分)</label><input type="number" inputmode="decimal" id="dr-pol-m" value="'+drVal(p.minutes)+'" placeholder="—"></div></div><div class="field" style="margin-top:8px"><label>错因 / 坑型（一句就够）</label><input id="dr-pol-p" value="'+drVal(p.pitfalls)+'" placeholder="例：混淆的根本任务 / 时间陷阱"></div></div>';
+ /* 5 申论采点率 */
+ var sl=r.shenlun||{};
+ h+='<div class="card"><div class="head" style="margin-bottom:8px"><h2>⑤ 申论采点</h2><span class="tiny muted">每题踩中 ≥6 个规范词</span></div><div class="grid2"><div class="field" style="margin:0"><label>题型</label><select id="dr-sl-type"><option value="">选择题型</option>'+['归纳概括','综合分析','提出对策','应用文','大作文','整卷'].map(function(t){return '<option '+(sl.type===t?'selected':'')+' value="'+t+'">'+t+'</option>'}).join('')+((sl.type&&['归纳概括','综合分析','提出对策','应用文','大作文','整卷'].indexOf(sl.type)<0)?'<option selected value="'+esc(sl.type)+'">'+esc(sl.type)+'</option>':'')+'</select></div><div class="field" style="margin:0"><label>得分 / 满分</label><div class="row" style="gap:6px"><input type="number" step="0.1" inputmode="decimal" id="dr-sl-score" value="'+drVal(sl.score)+'" placeholder="得分"><span class="tiny muted">/</span><input type="number" step="0.1" inputmode="decimal" id="dr-sl-full" value="'+drVal(sl.full)+'" placeholder="满分"></div></div></div><div class="grid2" style="margin-top:8px"><div><label>踩中规范词 / 点数</label><input type="number" inputmode="numeric" id="dr-sl-hits" value="'+drVal(sl.hits)+'" placeholder="—"></div><div><label>总采点数</label><input type="number" inputmode="numeric" id="dr-sl-points" value="'+drVal(sl.points)+'" placeholder="—"></div></div></div>';
+ /* 背诵 + 备注 */
+ var rc=r.recite||{};
+ h+='<div class="card"><div class="head" style="margin-bottom:8px"><h2>补充 · 背诵与状态</h2></div><div class="grid2"><div class="field" style="margin:0"><label>今日背诵张数</label><input type="number" inputmode="numeric" id="dr-rec-c" value="'+drVal(rc.cards)+'" placeholder="—"></div><div class="field" style="margin:0"><label>检测达标</label><select id="dr-rec-p"><option value="">未填</option>'+['达标','未达标','未测'].map(function(t){return '<option '+(rc.passed===t?'selected':'')+' value="'+t+'">'+t+'</option>'}).join('')+'</select></div></div><div class="field" style="margin-top:8px"><label>今天卡在哪 / 明天想怎么调（自由写）</label><textarea id="dr-note" style="min-height:66px" placeholder="例：资料分析前两篇超时，明天先限时再对答案；起床有点晚，中午补了 20 分钟">'+drVal(r.note)+'</textarea></div><button class="btn primary wide" data-act="daily-save" style="margin-top:10px">保存今日复盘</button></div>';
+ /* 最近记录 */
+ var rec=drRecent(7).slice().reverse(),allKeys=Object.keys(ST.dailyReviews||{});
+ h+='<div class="card"><div class="head" style="margin-bottom:6px"><h2>最近复盘记录</h2><span class="tiny muted">共 '+allKeys.length+' 天</span></div>';
+ if(!rec.length)h+='<div class="tiny muted">还没填过。上面填好点「保存今日复盘」，数据会自动同步到所有设备。</div>';
+ rec.forEach(function(x){
+  var rt=drRate(x),po=x.politics||{},slx=x.shenlun||{};
+  h+='<div class="row" style="border-top:1px solid var(--line);padding:7px 0"><button class="toggle grow" data-act="daily-pick" data-v="'+x.date+'" style="text-align:left;text-transform:none"><b>'+x.date+'</b> · 起'+(x.wake||'—')+' · 完成'+(rt==null?'—':rt+'%')+' · 行测'+x.xingce.length+'条 · 政治'+(po.correct!=null&&po.total?po.correct+'/'+po.total:'—')+' · 申论'+(slx.score!=null?slx.score:'—')+'</button></div>';
+ });
+ h+='<div class="tiny muted" style="margin-top:8px">所有复盘都存在 <b>data.dailyReviews</b>，随云同步；我和别的 AI 直接读这段就能灵活排后面计划，不需要重新口述。</div></div>';
+ document.getElementById('page-add').innerHTML=h;
+}
+
 function renderAdd(){
  if(UI.addMode==='practice'){renderPracticeAdd();return}
+ if(UI.addMode==='daily'){renderDailyReview();return}
  var p=UI.editPaper?getPaper(UI.editPaper):null,isX=UI.paperType==='xingce';
  var h='<div class="head"><h1>'+(p?'编辑套卷':'记一套卷')+'</h1>'+(p?'<button class="btn sm" data-act="cancel-edit">取消</button>':'')+'</div>';
- h+='<button class="btn wide" data-act="add-mode" data-v="practice" style="margin-bottom:10px;background:var(--tealbg);border-color:#B9E4D3;color:var(--teal)">📘 记练习册正确率（按资料库专题）→</button>';
+ h+='<button class="btn wide" data-act="daily-open" style="margin-bottom:10px;background:var(--tealbg);border-color:#B9E4D3;color:var(--teal)">📋 每日复盘 · AI 交接（手填 / 读取 / 录入）</button><button class="btn wide" data-act="add-mode" data-v="practice" style="margin-bottom:10px;background:var(--tealbg);border-color:#B9E4D3;color:var(--teal)">📘 记练习册正确率（按资料库专题）→</button>';
  h+='<button class="btn wide" data-act="mdcard-open" style="margin-bottom:10px;background:var(--purplebg);border-color:#CFCBF0;color:var(--purple)">📝 Markdown 答题卡（选 ABCD → 自动判分进记卷）</button>';
  var drafts=draftPapers();
  if(!p&&drafts.length){
@@ -9316,6 +9539,20 @@ document.addEventListener('click',function(e){
  var zim=e.target.closest('img.zoomimg');if(zim&&zim.src){openImgViewer(zim.src);return}
  var el=e.target.closest('[data-act]');if(!el)return;
  var a=el.getAttribute('data-act'),id=el.getAttribute('data-id'),v=el.getAttribute('data-v');
+ /* v259 每日复盘 · AI 交接 */
+ if(a==='daily-open'){UI.addMode='daily';UI.drDraft=null;renderAdd();return}
+ if(a==='daily-back'){UI.addMode='paper';UI.drDraft=null;renderAdd();return}
+ if(a==='daily-xc-add'){drSnapshot();UI.drDraft.xingce.push({module:'',total:null,correct:null,minutes:null,overtime:null});renderAdd();return}
+ if(a==='daily-xc-del'){drSnapshot();var xi=parseInt(el.getAttribute('data-i'),10);UI.drDraft.xingce.splice(xi,1);if(!UI.drDraft.xingce.length)UI.drDraft.xingce.push({module:'',total:null,correct:null,minutes:null,overtime:null});renderAdd();return}
+ if(a==='daily-save'){var o=drCollectForm();if(drSave(UI.drDate,o)){UI.drDraft=null;renderAdd();toast('已保存复盘 · 自动云同步')}return}
+ if(a==='daily-pick'){UI.drDate=el.getAttribute('data-v');UI.drDraft=null;renderAdd();return}
+ if(a==='daily-copy-pack'){drCopy(drHandoffPack(),'已复制话术+近7天复盘，贴给任意 AI');return}
+ if(a==='daily-skill-sheet'){showSheet('<h2>考公诊断与重排 · AI 话术</h2><div class="note blue" style="margin-bottom:10px">任何 AI 读了这段，都会按同一口径接手诊断与重排；配合「复制给 AI」的复盘数据一起贴过去即可。</div><div style="max-height:50vh;overflow:auto;white-space:pre-wrap;font-size:12px;line-height:1.7;border:1px solid var(--line);border-radius:10px;padding:10px;background:var(--bg)">'+esc(AI_HANDOFF_SKILL)+'</div><div class="grid2" style="margin-top:10px"><button class="btn primary" data-act="daily-skill-copy">复制话术</button><button class="btn" data-act="daily-skill-dl">下载 .md</button></div><button class="btn wide" data-act="sheet-close" style="margin-top:8px">关闭</button>',true);return}
+ if(a==='daily-skill-copy'){drCopy(AI_HANDOFF_SKILL,'话术已复制');return}
+ if(a==='daily-skill-dl'){deliverBlob(new Blob([AI_HANDOFF_SKILL],{type:'text/markdown;charset=utf-8'}),'考公诊断与重排-AI话术.md').then(function(){toast('已导出话术 .md')}).catch(function(e){toast('导出失败：'+(e&&e.message||e))});return}
+ if(a==='daily-import-sheet'){showSheet('<h2>粘贴 AI 录入复盘</h2><div class="note blue" style="margin-bottom:10px">把任意 AI 输出的 <b>json 代码块</b>（或整段交接包）贴进来，自动识别日期写入并云同步。支持一次录入多天。</div><textarea id="dr-import-text" style="min-height:190px" placeholder=\'{"schema":"kaogong-daily-review/v1","reviews":[{"date":"2026-12-25","wake":"11:45","done":1,"total":6,"note":"..."}]}\'></textarea><button class="btn primary wide" data-act="daily-import-apply" style="margin-top:10px">解析并入库</button><button class="btn wide" data-act="sheet-close" style="margin-top:6px">取消</button>',true);return}
+ if(a==='daily-import-apply'){var res=drParseImport((document.getElementById('dr-import-text')||{}).value);if(!res.ok){toast(res.err);return}res.items.forEach(function(it){drSave(it.date,it)});hideSheet();UI.drDraft=null;renderAdd();toast('已录入 '+res.items.length+' 天复盘'+(res.bad?'（跳过 '+res.bad+' 条非法日期）':''));return}
+
  if(!guardViewEdit(a))return;
  if(a==='go-game'){go('game');return}
  if(a==='me-settings-toggle'){UI.meSettingsOpen=!UI.meSettingsOpen;renderMe();return}
@@ -10250,11 +10487,12 @@ if(window.SYNC){
 setTimeout(function(){if(typeof settlePcGuard==='function')settlePcGuard();if(typeof syncWakeRampEarly==='function')syncWakeRampEarly()},1800);
 /* 从守卫页返回时带 ?tab=xxx，恢复到来源页签 */
 try{var _q=new URLSearchParams(location.search).get('tab');if(_q&&['work','game','add','analysis','mistakes','recite','notes','me'].indexOf(_q)>=0){UI.tab=_q;document.querySelectorAll('.page').forEach(function(el){el.classList.remove('on')});var _pg=document.getElementById('page-'+_q);if(_pg)_pg.classList.add('on')}}catch(e){}
+document.addEventListener('change',function(e){if(e.target&&e.target.id==='dr-date'){UI.drDate=e.target.value;UI.drDraft=null;renderAdd();}});
 renderNav();render();initImgViewer();
 if(UI.rebased>0)setTimeout(function(){toast('断更的 '+UI.rebased+' 项复习已摊到后面几天，慢慢来 ✅')},500);
 if(window.innerWidth>820&&ST.sbCollapsed)document.body.classList.add('sb-collapsed');
 renderSidebar();
-if('serviceWorker' in navigator&&location.protocol!=='file:')window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js?v=258').catch(function(){})});
+if('serviceWorker' in navigator&&location.protocol!=='file:')window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js?v=259').catch(function(){})});
 /* v201：守卫页内嵌高度自适应——iframe 把内容高度报上来，跟着长高 */
 window.addEventListener('message',function(e){if(!e||!e.data||e.data.type!=='guard-h')return;var f=document.getElementById('guardEmbed');if(f&&e.data.h>0)f.style.height=e.data.h+'px'});
 /* v201：把顶层 Capacitor 桥注入内嵌守卫页，否则 iframe 里拿不到原生插件 */
