@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v269';
+var APP_VER='v271';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -1329,7 +1329,7 @@ function entState(){
   if(!e.wallets[t.id]||typeof e.wallets[t.id]!=='object'||Array.isArray(e.wallets[t.id]))e.wallets[t.id]={bal:0,bought:0,spent:0};
   var w=e.wallets[t.id];if(w.bal==null)w.bal=0;if(w.bought==null)w.bought=0;if(w.spent==null)w.spent=0;
  });
- ['lastSec','unpaid','over','banned'].forEach(function(k){if(!e[k]||typeof e[k]!=='object'||Array.isArray(e[k]))e[k]={}});
+ ['lastSec','lastDay','unpaid','over','banned','reconciled'].forEach(function(k){if(!e[k]||typeof e[k]!=='object'||Array.isArray(e[k]))e[k]={}});
  if(!Array.isArray(e.ledger))e.ledger=[];
  return e;
 }
@@ -1365,13 +1365,16 @@ function entSettle(day,dev,apps){
  var e=entState();if(!e.enabled)return;
  day=day||today();dev=dev||usageDeviceKey();
  var c=usageCatsOf(apps,day);
- e.lastSec[dev]=e.lastSec[dev]||{};
+ /* 新设备接入 / 跨天首次结算：只记录当前累计作基线，不倒扣当天已玩时长；只扣之后新增 */
+ e.lastDay=e.lastDay||{};
+ var fresh=!e.lastSec[dev]||e.lastDay[dev]!==day;
+ if(fresh){e.lastSec[dev]={};e.lastDay[dev]=day}
  var g=ST.game,changed=false;
  ENT_TICKETS.forEach(function(t){
   var now=0;t.cats.forEach(function(ck){now+=Number(c.cats[ck])||0});
   var prev=Number(e.lastSec[dev][t.id])||0;
   e.lastSec[dev][t.id]=now;
-  if(!(now>prev))return;
+  if(fresh||!(now>prev))return;
   var delta=Math.min(ENT_MAX_DELTA,Math.floor((now-prev)/60));
   if(delta<=0)return;
   var w=e.wallets[t.id],use=Math.min(delta,Math.floor(w.bal||0));
@@ -1408,6 +1411,56 @@ function entSettle(day,dev,apps){
 function entTodaySpent(day){var e=entState(),d=day||today();return e.ledger.filter(function(x){return x.day===d&&x.act==='spend'}).reduce(function(a,x){return a+(x.mins||0)},0)}
 function entTodayUnpaid(day){var e=entState(),u=e.unpaid[day||today()]||{};return ENT_TICKETS.reduce(function(a,t){return a+(u[t.id]||0)},0)}
 function entTodayOver(day){var e=entState(),o=e.over[day||today()]||{};return ENT_TICKETS.reduce(function(a,t){return a+((o[t.id]||{}).mins||0)},0)}
+/* v271：旧账差值——按(日,设备)去重汇总历史分类分钟，算出三类各需补买多少张券平账 */
+function entDebtOf(range){
+ var e=entState(),cloud=ST.usageStats||{},loc=usageLocal();
+ var days={};Object.keys(cloud).forEach(function(d){days[d]=1});Object.keys(loc).forEach(function(d){days[d]=1});
+ var ds=Object.keys(days).sort(),td=today(),lim=null;
+ if(range==='today')lim=td;
+ else if(range==='7d'){
+  var dt=new Date(td+'T00:00:00');dt.setDate(dt.getDate()-6);
+  lim=dt.getFullYear()+'-'+String(dt.getMonth()+1).padStart(2,'0')+'-'+String(dt.getDate()).padStart(2,'0');
+ }
+ var mins={phone:0,drama:0,game:0};
+ ds.forEach(function(d){
+  if(lim&&d<lim)return;
+  var src={},cd=cloud[d]||{},ld=loc[d]||{};
+  Object.keys(cd).forEach(function(dev){src[dev]=cd[dev].mins||{}});
+  Object.keys(ld).forEach(function(dev){
+   if(src[dev])return;
+   var c=usageCatsOf(ld[dev].apps||{},d).cats,m={};
+   Object.keys(c).forEach(function(k){m[k]=Math.round(c[k]/60)});
+   src[dev]=m;
+  });
+  Object.keys(src).forEach(function(dev){
+   ENT_TICKETS.forEach(function(t){
+    t.cats.forEach(function(ck){mins[t.id]+=Number(src[dev][ck])||0});
+   });
+  });
+ });
+ var rec=e.reconciled||{},rows=ENT_TICKETS.map(function(t){
+  var hist=Math.round(mins[t.id]||0),done=Math.round(rec[t.id]||0),debt=Math.max(0,hist-done);
+  var tickets=Math.ceil(debt/t.mins);
+  return {id:t.id,name:t.name,icon:t.icon,hist:hist,done:done,debt:debt,tickets:tickets,cost:entPrice(t.id,debt),fullCost:tickets*t.price};
+ });
+ return {rows:rows,range:range||'all',days:ds.filter(function(d){return !lim||d>=lim}).length,
+  cost:rows.reduce(function(a,r){return a+r.cost},0),fullCost:rows.reduce(function(a,r){return a+r.fullCost},0)};
+}
+function entReconcile(range){
+ var d=entDebtOf(range),e=entState(),g=ST.game;
+ var rows=d.rows.filter(function(r){return r.tickets>0});
+ if(!rows.length){toast('旧账已平，不用补券 ✅');return}
+ if(g.silver<d.fullCost){toast('银两不够：平账需 '+d.fullCost+' 两，当前 '+g.silver+' 两（差 '+(d.fullCost-g.silver)+' 两）');return}
+ e.reconciled=e.reconciled||{};
+ rows.forEach(function(r){
+  var t=entDef(r.id),m=r.tickets*t.mins,cost=r.tickets*t.price,w=e.wallets[r.id];
+  g.silver-=cost;w.bal+=m;w.bought+=m;
+  var used=Math.min(m,r.debt);w.bal=Math.max(0,w.bal-used);w.spent+=used;
+  e.reconciled[r.id]=(e.reconciled[r.id]||0)+used;
+  entLog(r.id,'reconcile',used,-cost,'平旧账 '+r.tickets+' 张'+(m-used?(' · 余 '+(m-used)+' 分'):''));
+ });
+ save();renderGame();toast('📒 旧账已平 · -'+d.fullCost+' 两');
+}
 
 function save(){try{localStorage.setItem(KEY,JSON.stringify(ST))}catch(e){toast('保存失败，本地空间可能已满')}if(window.SYNC&&SYNC.enabled)SYNC.schedulePush()}
 /* ===== v203：操作记录台（轻量撤销，只覆盖删了找不回的几类） ===== */
@@ -6550,9 +6603,28 @@ function gameBodyHTML(){
  });
  h+='<div class="tiny muted" style="margin:4px 2px 0">看多久扣多久：短剧/社区/聊天→刷手机，视频→看剧，游戏→打游戏；学习/音乐/阅读不扣。未购票只记账不扣钱；余额用完宽限 3 分，之后每超 5 分扣 10 两，当日超 15 分停售该类券。提前收工按剩余 '+rate+'% 退银两。</div>'
   +'<div class="tiny muted" style="margin:6px 2px 0">今日已扣 '+entTodaySpent(ed)+' 分 · 未购票 '+entTodayUnpaid(ed)+' 分 · 超额 '+entTodayOver(ed)+' 分</div>';
+ /* v271：旧账差值，直接给出三类各该补买多少张券 */
+ var dr=e.debtRange||'all',debt=entDebtOf(dr);
+ h+='<div class="row" style="margin:13px 0 7px"><span class="small" style="font-weight:600">📒 旧账差值 · 平之前看的账</span><span class="grow"></span>'
+  +[['today','今天'],['7d','近7天'],['all','全部']].map(function(x){
+   return '<button class="btn sm'+(dr===x[0]?' primary':'')+'" data-act="ent-range" data-id="'+x[0]+'" style="padding:3px 8px;font-size:10px">'+x[1]+'</button>'
+  }).join('')+'</div>';
+ h+='<div style="background:#FBF9F4;border:.5px solid #EFECE4;border-radius:11px;padding:9px 10px">';
+ debt.rows.forEach(function(r){
+  var done=r.debt<=0;
+  h+='<div class="row" style="padding:5px 0;border-bottom:.5px solid #F0EDE6"><div style="width:26px;font-size:14px;flex:none">'+r.icon+'</div>'
+   +'<div class="grow"><div class="small" style="font-weight:600">'+r.name+(done?' <span style="color:#6D9A7E;font-weight:400">已平</span>':'')+'</div>'
+   +'<div class="tiny muted">历史 '+r.hist+' 分'+(r.done?' · 已平 '+r.done+' 分':'')+'</div></div>'
+   +'<div style="text-align:right"><div class="small" style="font-weight:600;color:'+(done?'#6D9A7E':'#8B7CB4')+'">'+(done?'0 张':r.tickets+' 张 · '+r.fullCost+' 两')+'</div>'
+   +'<div class="tiny muted">'+(done?'不用补':'待补 '+r.debt+' 分')+'</div></div></div>';
+ });
+ var gap=Math.max(0,debt.fullCost-g.silver);
+ h+='<div class="row" style="margin-top:8px"><div class="tiny muted">共 '+debt.days+' 天记录 · 平账需 <b>'+debt.fullCost+'</b> 两 · 当前 '+g.silver+' 两'+(gap?'（差 '+gap+' 两）':'（够）')+'</div>'
+  +'<button class="btn sm primary" data-act="ent-reconcile"'+(debt.fullCost<=0||gap>0?' disabled':'')+'>'+(debt.fullCost<=0?'已平 ✅':'一键平账')+'</button></div>'
+  +'<div class="tiny muted" style="margin-top:5px;line-height:1.6">按各端分类分钟汇总（同设备同日去重）折算整张券；平完后只扣之后新增的时长，不会重复扣。</div></div>';
  if(!autoOn)h+='<div class="note blue" style="margin:8px 0 0;line-height:1.7">本机时长采集未开启（或自动扣已关），暂不会按时长扣费。去「我的 → 📱 使用时长与隐私」开启采集；安卓还需系统「使用访问权限」。</div>';
  var lg=e.ledger.slice(-3).reverse();
- if(lg.length)h+='<div class="tiny muted" style="margin-top:8px;line-height:1.8"><b>最近流水</b><br>'+lg.map(function(x){return (entDef(x.cat)||{}).name+' '+x.mins+'分 '+(x.act==='buy'?'买券':x.act==='spend'?'扣费':x.act==='refund'?'提前收工退':x.act==='unpaid'?'未购票记账':'超时')+(x.silver?(' '+(x.silver>0?'+':'')+x.silver+'两'):'')}).join('<br>')+'</div>';
+ if(lg.length)h+='<div class="tiny muted" style="margin-top:8px;line-height:1.8"><b>最近流水</b><br>'+lg.map(function(x){return (entDef(x.cat)||{}).name+' '+x.mins+'分 '+(x.act==='buy'?'买券':x.act==='spend'?'扣费':x.act==='refund'?'提前收工退':x.act==='unpaid'?'未购票记账':x.act==='reconcile'?'平旧账':'超时')+(x.silver?(' '+(x.silver>0?'+':'')+x.silver+'两'):'')}).join('<br>')+'</div>';
  h+='<details style="margin-top:9px"><summary class="tiny muted" style="cursor:pointer">旧版放风票（不支持自动扣时兜底，需拍照归位）</summary>'
   +'<div class="gm-xchg" style="margin-top:7px">'
   +'<div class="gm-xrow"><div class="ei">📱</div><div class="en">刷手机 30 分<small>到点归位，超时记罚单</small></div><span class="own">20 两</span><button class="btn sm" data-act="gm-buy" data-id="phone">赎票</button></div>'
@@ -10052,6 +10124,8 @@ document.addEventListener('click',function(e){
  if(a==='ent-toggle'){var e=entState();e.enabled=!e.enabled;save();renderGame();toast(e.enabled?'已开启娱乐券按时长自动扣':'已关闭自动扣（旧版赎票仍可用）');return}
  if(a==='ent-buy'){entBuy(el.getAttribute('data-id'));return}
  if(a==='ent-refund'){entRefund(el.getAttribute('data-id'));return}
+ if(a==='ent-range'){var e=entState();e.debtRange=el.getAttribute('data-id');save();renderGame();return}
+ if(a==='ent-reconcile'){entReconcile(entState().debtRange||'all');return}
  if(a==='gm-buy'){try{window.Capacitor.Plugins.WatchGuard.buyTicket({type:el.getAttribute('data-id')}).then(function(r){toast(r&&r.ok?'赎票成功，开始计时':((r&&r.msg)||'赎票失败'));refreshGameLedger()}).catch(function(e){toast('失败：'+(e&&e.message||e))})}catch(e){toast('需 APK 环境')};return}
  if(a==='gm-ticket-return'){try{window.Capacitor.Plugins.WatchGuard.openSpotCapture({slot:'ticket'}).then(function(){toast('已打开归位打卡')}).catch(function(e){toast('失败：'+(e&&e.message||e))})}catch(e){toast('需 APK 环境')};return}
  if(a==='go-guard'){
@@ -10981,7 +11055,7 @@ renderNav();render();initImgViewer();
 if(UI.rebased>0)setTimeout(function(){toast('断更的 '+UI.rebased+' 项复习已摊到后面几天，慢慢来 ✅')},500);
 if(window.innerWidth>820&&ST.sbCollapsed)document.body.classList.add('sb-collapsed');
 renderSidebar();
-if('serviceWorker' in navigator&&location.protocol!=='file:')window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js?v=269').catch(function(){})});
+if('serviceWorker' in navigator&&location.protocol!=='file:')window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js?v=271').catch(function(){})});
 /* v201：守卫页内嵌高度自适应——iframe 把内容高度报上来，跟着长高 */
 window.addEventListener('message',function(e){if(!e||!e.data||e.data.type!=='guard-h')return;var f=document.getElementById('guardEmbed');if(f&&e.data.h>0)f.style.height=e.data.h+'px'});
 /* v201：把顶层 Capacitor 桥注入内嵌守卫页，否则 iframe 里拿不到原生插件 */
