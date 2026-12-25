@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v262';
+var APP_VER='v264';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -950,13 +950,14 @@ var AI_HANDOFF_SKILL=[
 
 var DR_SCHEMA_NOTE='字段口径与「考公诊断与重排」5 项一一对应：wake=起床时间(HH:MM)；done/total=今日完成数/应完成数(自动算完成率)；xingce=行测各模块[{module,total,correct,minutes,overtime}]；politics=政治理论{total,correct,minutes,pitfalls}；shenlun=申论{type,full,score,points,hits}(hits=踩中规范词数,points=总点数)；recite=背诵{cards,passed}；note=自由备注。缺项留空，不要臆测。';
 function drEmpty(date){
- return {date:date,wake:'',done:null,total:null,xingce:[],politics:{total:null,correct:null,minutes:null,pitfalls:''},shenlun:{type:'',full:null,score:null,points:null,hits:null},recite:{cards:null,passed:''},note:'',updatedAt:'',source:'manual'};
+ return {date:date,wake:'',done:null,total:null,doneAuto:true,xingce:[],politics:{total:null,correct:null,minutes:null,pitfalls:''},shenlun:{type:'',full:null,score:null,points:null,hits:null},recite:{cards:null,passed:''},note:'',updatedAt:'',source:'manual'};
 }
 function drNum(x){if(x===''||x==null||x===undefined)return null;var n=Number(x);return isFinite(n)?n:null}
 function drOf(date){
  var e=drEmpty(date),r=(ST.dailyReviews||{})[date];if(!r||typeof r!=='object')return e;
  var o=Object.assign({},e,r);
  o.wake=r.wake||'';o.done=drNum(r.done);o.total=drNum(r.total);
+ o.doneAuto=r.doneAuto!==false;
  o.xingce=Array.isArray(r.xingce)?r.xingce.filter(function(x){return x&&typeof x==='object'}).map(function(x){return {module:String(x.module||''),total:drNum(x.total),correct:drNum(x.correct),minutes:drNum(x.minutes),overtime:drNum(x.overtime)}}):[];
  o.politics=Object.assign({},e.politics,r.politics||{});
  ['total','correct','minutes'].forEach(function(k){o.politics[k]=drNum(o.politics[k])});
@@ -967,6 +968,17 @@ function drOf(date){
  return o;
 }
 function drRate(r){return (r&&r.done!=null&&r.total>0)?Math.round(r.done/r.total*100):null}
+/* v264：完成率默认直接读「今日安排」打勾（含可打卡学习固定时段），与工作台口径同源；手填可覆盖 */
+function drTaskStats(date){
+ var t=date||today(),pool=[],done=0,total=0;
+ try{pool=collectTasks(t)}catch(e){}
+ pool.forEach(function(x){total++;done+=doneScore(t,x.key)});
+ try{
+  var fd=fixedDoneMap(t);
+  currentFixed(t).filter(function(f){return f.study}).forEach(function(f){total++;if(fd[f.id])done+=1});
+ }catch(e){}
+ return {done:Math.round(done),total:total};
+}
 function drSave(date,obj){
  if(!/^\d{4}-\d{2}-\d{2}$/.test(date))return false;
  ST.dailyReviews=ST.dailyReviews||{};
@@ -1024,6 +1036,7 @@ function drParseImport(text){
   if(!r||typeof r!=='object'||!/^\d{4}-\d{2}-\d{2}$/.test(String(r.date||''))){bad++;return}
   var o=drOf(String(r.date));
   ['wake','done','total','note','source'].forEach(function(k){if(r[k]!==undefined&&r[k]!==null)o[k]=r[k]});
+  if(r.done!==undefined||r.total!==undefined)o.doneAuto=false;
   if(Array.isArray(r.xingce))o.xingce=r.xingce.filter(function(x){return x&&typeof x==='object'}).map(function(x){return {module:String(x.module||''),total:drNum(x.total),correct:drNum(x.correct),minutes:drNum(x.minutes),overtime:drNum(x.overtime)}});
   if(r.politics&&typeof r.politics==='object')o.politics=Object.assign({},o.politics,r.politics);
   if(r.shenlun&&typeof r.shenlun==='object')o.shenlun=Object.assign({},o.shenlun,r.shenlun);
@@ -1081,7 +1094,13 @@ function usageWg(){return (window.Capacitor&&window.Capacitor.Plugins&&window.Ca
 function usageDeviceKey(){var w=usageWg();return w?'apk:'+((window.KG_SYNC_CFG&&window.KG_SYNC_CFG.device)||'phone'):'pc'}
 function usageLocal(){try{return JSON.parse(localStorage.getItem(USAGE_KEY)||'{}')||{}}catch(e){return {}}}
 function usageLocalSave(o){try{localStorage.setItem(USAGE_KEY,JSON.stringify(o))}catch(e){}}
-function usageCatColor(k){return {video:'purple',short:'amber',social:'blue',game:'red',study:'teal',chat:'blue',other:'muted'}[k]||'muted'}
+function usageCatColor(k){return {video:'var(--purple)',short:'var(--amber)',social:'var(--blue)',game:'var(--red)',study:'var(--teal)',chat:'#A86B93',other:'#B8B8AE'}[k]||'#B8B8AE'}
+var USAGE_SHORT={video:'刷剧',short:'短剧',social:'社区',game:'游戏',study:'学习',chat:'聊天',other:'其它'};
+function usageLegendHTML(){
+ return '<div style="display:flex;flex-wrap:wrap;gap:5px 10px;margin-bottom:8px">'+USAGE_CATS.map(function(c){
+  return '<span class="tiny" style="display:inline-flex;align-items:center;gap:4px;white-space:nowrap"><i style="display:inline-block;width:9px;height:9px;border-radius:3px;background:'+usageCatColor(c.key)+'"></i>'+c.name+'</span>'
+ }).join('')+'</div>';
+}
 function usageCatOf(key,day){
  var u=ST.usage||{},ov=u.overrides||{};
  if(day&&u.dayOverride&&u.dayOverride[day]&&u.dayOverride[day][key])return u.dayOverride[day][key];
@@ -1164,47 +1183,77 @@ function usageSheetHTML(){
  var days=usageRecentDays(7),max=1;
  days.forEach(function(x){max=Math.max(max,x.cats.total)});
  h+='<div class="card tight" style="margin-bottom:10px"><div class="head" style="margin-bottom:6px"><h2>近 7 天分类时长</h2><span class="tiny muted">本机合计</span></div>';
+ h+=usageLegendHTML();
  if(!days.length)h+='<div class="tiny muted">暂无记录。打开采集开关后，每分钟自动从本机汇总一次。</div>';
  days.forEach(function(x){
   var ent=Math.max(0,x.cats.total-(x.cats.cats.study||0));
-  var segs=USAGE_CATS.filter(function(c){return x.cats.cats[c.key]>0}).map(function(c){return '<span title="'+c.name+' '+usageFmt(x.cats.cats[c.key])+'" style="display:inline-block;height:10px;width:'+Math.max(2,Math.round(x.cats.cats[c.key]/max*100))+'%;background:var(--'+usageCatColor(c.key)+')"></span>'}).join('');
-  h+='<div style="padding:7px 0;border-top:1px solid var(--line)"><div class="row"><span class="small">'+(x.date===today()?'今天':x.date.slice(5))+'</span><span class="tiny muted">娱乐合计 '+usageFmt(ent)+' · 学习 '+usageFmt(x.cats.cats.study)+'</span></div><div class="row" style="margin-top:2px"><span class="tiny muted" style="flex:1">刷剧 '+usageFmt(x.cats.cats.video)+' · 短剧 '+usageFmt(x.cats.cats.short)+' · 社区 '+usageFmt(x.cats.cats.social)+' · 游戏 '+usageFmt(x.cats.cats.game)+'</span></div><div style="display:flex;gap:2px;height:10px;margin-top:5px;background:var(--line);border-radius:6px;overflow:hidden">'+segs+'</div></div>';
+  var active=USAGE_CATS.filter(function(c){return x.cats.cats[c.key]>0});
+  var segs=active.map(function(c){return '<span title="'+c.name+' '+usageFmt(x.cats.cats[c.key])+'" style="display:inline-block;height:10px;width:'+Math.max(2,Math.round(x.cats.cats[c.key]/max*100))+'%;background:'+usageCatColor(c.key)+'"></span>'}).join('');
+  var tags=active.map(function(c){return '<span class="tiny" style="display:inline-flex;align-items:center;gap:3px;margin-right:8px;white-space:nowrap"><i style="display:inline-block;width:7px;height:7px;border-radius:2px;background:'+usageCatColor(c.key)+'"></i>'+(USAGE_SHORT[c.key]||c.name)+' '+usageFmt(x.cats.cats[c.key])+'</span>'}).join('');
+  h+='<div style="padding:7px 0;border-top:1px solid var(--line)"><div class="row"><span class="small">'+(x.date===today()?'今天':x.date.slice(5))+'</span><span class="tiny muted">娱乐合计 '+usageFmt(ent)+' · 学习 '+usageFmt(x.cats.cats.study)+'</span></div><div style="display:flex;flex-wrap:wrap;gap:2px 0;margin-top:3px">'+(tags||'<span class="tiny muted">暂无记录</span>')+'</div><div style="display:flex;gap:2px;height:10px;margin-top:5px;background:var(--line);border-radius:6px;overflow:hidden">'+segs+'</div></div>';
  });
  h+='</div>';
- h+='<button class="btn wide" data-act="usage-pick-sheet" style="margin-bottom:10px;background:var(--tealbg);border-color:#B9E4D3;color:var(--teal)">🔎 从本机已用 App 勾选白名单 / 改分类（只列名字，不读时长）</button>';
+ h+='<button class="btn wide" data-act="usage-pick-sheet" style="margin-bottom:10px;background:var(--tealbg);border-color:#B9E4D3;color:var(--teal)">📱 从本机软件选择分类 / 加白名单（只列名字，不读时长）</button>';
  var allow=(isApk?(u.allow&&u.allow.length?u.allow:USAGE_DEFAULT_ALLOW):(u.pcAllow&&u.pcAllow.length?u.pcAllow:USAGE_PC_DEFAULT_ALLOW)).join('\n');
- h+='<div class="card tight" style="margin-bottom:10px"><div class="head" style="margin-bottom:6px"><h2>白名单（'+(isApk?'Android 包名':'电脑进程名')+'）</h2><button class="btn sm" data-act="usage-allow-reset">恢复默认</button></div><div class="tiny muted" style="margin-bottom:6px">一行一个，保存后立即生效；名单外的不读、不记、不传。</div><textarea id="usage-allow-text" style="min-height:100px;font-size:11px">'+esc(allow)+'</textarea><button class="btn primary wide" data-act="usage-allow-save" style="margin-top:8px">保存白名单并同步电脑端</button></div>';
+ h+='<div class="card tight" style="margin-bottom:10px"><div class="head" style="margin-bottom:6px"><h2>手动编辑白名单（'+(isApk?'Android 包名':'电脑进程名')+'）</h2><button class="btn sm" data-act="usage-allow-reset">恢复默认</button></div><div class="tiny muted" style="margin-bottom:6px">上面的「从本机软件选择分类」会自动维护白名单；这里可手动补电脑进程名或批量粘贴。名单外的不读、不记、不传。</div><textarea id="usage-allow-text" style="min-height:100px;font-size:11px">'+esc(allow)+'</textarea><button class="btn primary wide" data-act="usage-allow-save" style="margin-top:8px">保存白名单并同步电脑端</button></div>';
  h+='<button class="btn danger wide" data-act="usage-clear">清空本机时长记录</button>';
  h+='<button class="btn wide" data-act="sheet-close" style="margin-top:8px">关闭</button>';
  return h;
 }
-function usagePickHTML(names){
+function usagePickRowsHTML(){
  var u=ST.usage=ST.usage||{},allow=(usageWg()?u.allow:u.pcAllow)||[];
- var h='<h2>🔎 勾选白名单 / 改分类</h2><div class="note blue" style="margin-bottom:10px;line-height:1.7">这里<b>只列 App 包名或进程名</b>，不读取、不显示任何时长。勾中的才允许被采集；「分类」可单独改（如 B站 想算学习就选「学习」，也可在当天一键标学习）。</div>';
- if(!names.length)h+='<div class="tiny muted">还没读到已用 App 列表。请先开启「使用访问权限」，再点刷新。</div>';
- names.forEach(function(k){
-  var on=allow.indexOf(k)>=0,cur=usageCatOf(k);
-  h+='<div class="row" style="border-top:1px solid var(--line);padding:8px 0;align-items:center"><button class="btn sm '+(on?'primary':'')+'" data-act="usage-pick-toggle" data-v="'+esc(k)+'">'+(on?'✓ 已允许':'＋ 加入')+'</button><div class="grow" style="min-width:0;padding-left:8px"><div class="small" style="font-weight:600">'+esc(USAGE_LABELS[k]||k)+'</div><div class="tiny muted" style="word-break:break-all">'+esc(k)+'</div></div><select data-pick-cat="'+esc(k)+'" style="width:104px;font-size:11px">'+USAGE_CATS.map(function(c){return '<option value="'+c.key+'" '+(cur===c.key?'selected':'')+'>'+c.name+'</option>'}).join('')+'</select></div>';
+ var q=(UI.usagePickQ||'').trim().toLowerCase();
+ var apps=(UI.usagePickApps||[]).filter(function(x){
+  if(!UI.usagePickSys&&x.sys)return false;
+  if(q&&(x.name+' '+x.pkg).toLowerCase().indexOf(q)<0)return false;
+  return true;
  });
- h+='<div class="row" style="margin-top:8px"><button class="btn grow" data-act="usage-pick-refresh">刷新列表</button><button class="btn primary grow" data-act="usage-pick-back">完成</button></div>';
+ apps.sort(function(a,b){
+  var ao=allow.indexOf(a.pkg)>=0?0:1,bo=allow.indexOf(b.pkg)>=0?0:1;
+  return ao-bo||String(a.name).localeCompare(String(b.name),'zh');
+ });
+ if(!apps.length)return '<div class="tiny muted" style="padding:10px 0">没有匹配的软件，可点「显示系统应用」或换个关键词。</div>';
+ return apps.map(function(x){
+  var on=allow.indexOf(x.pkg)>=0,cur=on?usageCatOf(x.pkg):'';
+  return '<div class="row" style="border-top:1px solid var(--line);padding:8px 0;align-items:center">'
+   +'<div class="grow" style="min-width:0;padding-right:8px"><div class="small" style="font-weight:600">'+esc(x.name)+'</div><div class="tiny muted" style="word-break:break-all">'+esc(x.pkg)+'</div></div>'
+   +'<select data-pick-cat="'+esc(x.pkg)+'" style="width:118px;font-size:11px"><option value="" '+(on?'':'selected')+'>不统计</option>'
+   +USAGE_CATS.map(function(c){return '<option value="'+c.key+'" '+(cur===c.key?'selected':'')+'>'+c.name+'</option>'}).join('')+'</select></div>';
+ }).join('');
+}
+function usagePickHTML(){
+ var u=ST.usage=ST.usage||{},allow=(usageWg()?u.allow:u.pcAllow)||[];
+ var h='<h2>📱 从本机软件选分类</h2><div class="note blue" style="margin-bottom:10px;line-height:1.7">在手机/平板装好的软件里直接选分类，选中即加入白名单；选<b>「不统计」</b>即移出。这里<b>只读软件名和包名</b>，不读任何使用时长；银行、支付、相册、短信、浏览器等敏感类目不会出现。</div>';
+ h+='<input id="usage-pick-q" type="search" placeholder="搜索软件名或包名…" value="'+esc(UI.usagePickQ||'')+'" style="margin-bottom:8px">';
+ h+='<div class="row" style="margin-bottom:4px"><span class="tiny muted">已选 '+(allow||[]).length+' 个 · 共 '+((UI.usagePickApps||[]).length)+' 个软件</span><button class="btn sm" data-act="usage-pick-sys">'+(UI.usagePickSys?'隐藏系统应用':'显示系统应用')+'</button></div>';
+ h+='<div id="usage-pick-list">'+usagePickRowsHTML()+'</div>';
+ h+='<div class="row" style="margin-top:8px"><button class="btn grow" data-act="usage-pick-refresh">刷新软件列表</button><button class="btn primary grow" data-act="usage-pick-back">完成</button></div>';
  return h;
 }
 function usageOpenPickSheet(){
  var w=usageWg();
- showSheet('<h2>🔎 勾选白名单 / 改分类</h2><div class="tiny muted">正在读取本机已用 App 名字（不读时长）…</div>',true);
+ showSheet('<h2>📱 从本机软件选分类</h2><div class="tiny muted">正在读取本机软件列表（不读时长）…</div>',true);
  if(w&&w.getUsagePackages){
-  w.getUsagePackages({days:7}).then(function(r){
-   if(!r||!r.granted){showSheet('<h2>还没授权「使用访问权限」</h2><div class="note blue">Android 需要先在系统设置里允许本应用查看应用使用情况，才能列出名字。授权后回来点刷新即可。</div><button class="btn primary wide" data-act="usage-open-settings">去授权</button><button class="btn wide" data-act="usage-pick-back">返回</button>',true);return}
-   var list=(r.packages&&Array.isArray(r.packages))?r.packages:[];
-   try{list=JSON.parse(r.packages||'[]')}catch(e){}
-   showSheet(usagePickHTML(list.filter(function(x){return !USAGE_BLOCKED.test(x)})),true);
+  w.getUsagePackages({all:true}).then(function(r){
+   var raw=(r&&Array.isArray(r.packages))?r.packages:[];
+   var list=raw.map(function(x){
+    if(typeof x==='string')return {pkg:x,name:USAGE_LABELS[x]||x,sys:false};
+    return {pkg:x.pkg||'',name:x.name||x.pkg||'',sys:!!x.sys};
+   }).filter(function(x){return x.pkg&&!USAGE_BLOCKED.test(x.pkg)});
+   UI.usagePickApps=list;
+   showSheet(usagePickHTML(),true);
   }).catch(function(){showSheet('<h2>读取失败</h2><button class="btn wide" data-act="usage-pick-back">返回</button>',true)});
  }else if(location.protocol!=='file:'){
   fetch('./usage_local.json',{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(d){
    var s={};Object.keys(d||{}).forEach(function(day){Object.keys(d[day]||{}).forEach(function(k){s[k]=1})});
-   showSheet(usagePickHTML(Object.keys(s).sort()),true);
-  }).catch(function(){showSheet(usagePickHTML([]),true)});
- }else showSheet(usagePickHTML([]),true);
+   (ST.usage&&ST.usage.pcAllow||[]).forEach(function(k){s[k]=1});
+   UI.usagePickApps=Object.keys(s).sort().filter(function(k){return !USAGE_BLOCKED.test(k)}).map(function(k){return {pkg:k,name:USAGE_LABELS[k]||k,sys:false}});
+   showSheet(usagePickHTML(),true);
+  }).catch(function(){showSheet(usagePickHTML(),true)});
+ }else{
+  UI.usagePickApps=(ST.usage&&ST.usage.pcAllow||[]).filter(function(k){return !USAGE_BLOCKED.test(k)}).map(function(k){return {pkg:k,name:USAGE_LABELS[k]||k,sys:false}});
+  showSheet(usagePickHTML(),true);
+ }
 }
 function usageOpenSheet(){
  showSheet(usageSheetHTML(),true);
@@ -5438,7 +5487,9 @@ function drCollectForm(){
 function drSnapshot(){UI.drDraft=drCollectForm();return UI.drDraft}
 function renderDailyReview(){
  if(!UI.drDate)UI.drDate=today();
- var r=UI.drDraft||drOf(UI.drDate),rate=drRate(r),saved=!!((ST.dailyReviews||{})[UI.drDate]);
+ var r=UI.drDraft||drOf(UI.drDate),saved=!!((ST.dailyReviews||{})[UI.drDate]);
+ var at=drTaskStats(UI.drDate),isAuto=r.doneAuto!==false;
+ var dv=isAuto?at.done:r.done,tv=isAuto?at.total:r.total,rate=drRate({done:dv,total:tv});
  var h='<div class="head"><h1>每日复盘 · AI 交接</h1><button class="btn sm" data-act="daily-back">返回记卷</button></div>';
  h+='<div class="note blue" style="margin-bottom:10px">填完自动云同步。点「复制给 AI」会把<b>话术 skill + 最近 7 天复盘数据</b>打包成一段，贴给任何 AI 都能接手排计划；别的 AI 填好的复盘贴回「粘贴 AI 录入」即可入库。</div>';
  h+='<button class="btn primary wide" data-act="daily-copy-pack" style="margin-bottom:8px">📋 复制给 AI（话术 + 数据，一键交接）</button>';
@@ -5446,7 +5497,7 @@ function renderDailyReview(){
  h+='<div class="card"><div class="row" style="align-items:center"><span style="font-weight:600">复盘日期</span><input type="date" id="dr-date" value="'+esc(UI.drDate)+'" style="flex:1;margin-left:8px"><span class="pill '+(saved?'teal':'gray')+'">'+(saved?'已存':'未填')+'</span></div></div>';
  /* 1 起床 + 2 完成率（对应诊断口径前两项） */
  h+='<div class="card"><div class="head" style="margin-bottom:8px"><h2>① 起床时间</h2><span class="tiny muted">与作息渐进对照</span></div><input type="time" id="dr-wake" value="'+drVal(r.wake)+'"></div>';
- h+='<div class="card"><div class="head" style="margin-bottom:8px"><h2>② 任务完成率</h2><span class="pill '+(rate==null?'gray':(rate>=70?'teal':'amber'))+'">'+(rate==null?'未填':rate+'%')+'</span></div><div class="grid2"><div class="field" style="margin:0"><label>已完成条数</label><input type="number" inputmode="numeric" id="dr-done" value="'+drVal(r.done)+'" placeholder="—"></div><div class="field" style="margin:0"><label>应完成条数</label><input type="number" inputmode="numeric" id="dr-total" value="'+drVal(r.total)+'" placeholder="—"></div></div></div>';
+ h+='<div class="card"><div class="head" style="margin-bottom:8px"><h2>② 任务完成率</h2><span class="pill '+(rate==null?'gray':(rate>=70?'teal':'amber'))+'">'+(rate==null?'未填':rate+'%')+'</span></div><div class="tiny muted" style="margin-bottom:8px">'+(isAuto?'自动读取「今日安排」打勾：'+at.done+' / '+at.total+' 条（手动改数字即转为手填）':'当前为手填；可点「恢复自动读取」改回按打勾计算。')+'</div><div class="grid2"><div class="field" style="margin:0"><label>已完成条数</label><input type="number" inputmode="numeric" id="dr-done" value="'+drVal(dv)+'" placeholder="—"></div><div class="field" style="margin:0"><label>应完成条数</label><input type="number" inputmode="numeric" id="dr-total" value="'+drVal(tv)+'" placeholder="—"></div></div><div class="row" style="margin-top:8px"><button class="btn sm grow" data-act="daily-done-refresh">↻ 用今日打勾刷新</button>'+(isAuto?'':'<button class="btn sm primary grow" data-act="daily-done-auto">恢复自动读取</button>')+'</div></div>';
  /* 3 行测各模块正确率与超时题数 */
  var xcRows=(r.xingce&&r.xingce.length)?r.xingce:[{module:'',total:null,correct:null,minutes:null,overtime:null}];
  h+='<div class="card"><div class="head" style="margin-bottom:8px"><h2>③ 行测刷题</h2><button class="btn sm" data-act="daily-xc-add">+ 加一条</button></div><div class="tiny muted" style="margin-bottom:8px">按模块分别记：题数 / 正确数 / 用时 / 超时题数，AI 据此判断输出问题还是取舍问题。</div>';
@@ -9769,7 +9820,7 @@ document.addEventListener('click',function(e){
  if(a==='usage-check-perm'){usageOpenSheet();return}
  if(a==='usage-pick-sheet'||a==='usage-pick-refresh'){usageOpenPickSheet();return}
  if(a==='usage-pick-back'){usageOpenSheet();return}
- if(a==='usage-pick-toggle'){var pk=el.getAttribute('data-v'),w2=usageWg(),al=w2?ST.usage.allow:ST.usage.pcAllow;al=Array.isArray(al)?al.slice():[];var pi=al.indexOf(pk);if(pi>=0)al.splice(pi,1);else al.push(pk);if(w2)ST.usage.allow=al;else ST.usage.pcAllow=al;save();usagePushPcConfig();usageOpenPickSheet();toast(pi>=0?'已移出白名单':'已加入白名单');return}
+ if(a==='usage-pick-sys'){UI.usagePickSys=!UI.usagePickSys;el.textContent=UI.usagePickSys?'隐藏系统应用':'显示系统应用';var ul2=document.getElementById('usage-pick-list');if(ul2)ul2.innerHTML=usagePickRowsHTML();return}
  if(a==='usage-allow-save'){var uta=document.getElementById('usage-allow-text');if(!uta)return;var uarr=uta.value.split(/[\n,，;；\s]+/).map(function(x){return x.trim().toLowerCase()}).filter(Boolean).filter(function(x){return !USAGE_BLOCKED.test(x)});if(usageWg())ST.usage.allow=uarr;else ST.usage.pcAllow=uarr;save();usagePushPcConfig();usageOpenSheet();toast('白名单已保存（'+uarr.length+' 项）');return}
  if(a==='usage-allow-reset'){if(usageWg())ST.usage.allow=USAGE_DEFAULT_ALLOW.slice();else ST.usage.pcAllow=USAGE_PC_DEFAULT_ALLOW.slice();save();usagePushPcConfig();usageOpenSheet();toast('已恢复默认白名单');return}
  if(a==='usage-clear'){confirmBox('清空本机所有使用时长记录？不会影响云同步数据。',function(){usageLocalSave({});ST.usageStats={};save();usageOpenSheet();toast('已清空本机时长记录')});return}
@@ -9778,7 +9829,8 @@ document.addEventListener('click',function(e){
  if(a==='daily-back'){UI.addMode='paper';UI.drDraft=null;renderAdd();return}
  if(a==='daily-xc-add'){drSnapshot();UI.drDraft.xingce.push({module:'',total:null,correct:null,minutes:null,overtime:null});renderAdd();return}
  if(a==='daily-xc-del'){drSnapshot();var xi=parseInt(el.getAttribute('data-i'),10);UI.drDraft.xingce.splice(xi,1);if(!UI.drDraft.xingce.length)UI.drDraft.xingce.push({module:'',total:null,correct:null,minutes:null,overtime:null});renderAdd();return}
- if(a==='daily-save'){var o=drCollectForm();if(drSave(UI.drDate,o)){UI.drDraft=null;renderAdd();toast('已保存复盘 · 自动云同步')}return}
+ if(a==='daily-save'){var o=drCollectForm(),at2=drTaskStats(UI.drDate);o.doneAuto=(o.done===at2.done&&o.total===at2.total);if(drSave(UI.drDate,o)){UI.drDraft=null;renderAdd();toast('已保存复盘 · 自动云同步')}return}
+ if(a==='daily-done-refresh'||a==='daily-done-auto'){var at3=drTaskStats(UI.drDate);drSnapshot();UI.drDraft.done=at3.done;UI.drDraft.total=at3.total;UI.drDraft.doneAuto=true;renderAdd();toast('已按今日安排打勾读取：'+at3.done+' / '+at3.total+' 条');return}
  if(a==='daily-pick'){UI.drDate=el.getAttribute('data-v');UI.drDraft=null;renderAdd();return}
  if(a==='daily-copy-pack'){drCopy(drHandoffPack(),'已复制话术+近7天复盘，贴给任意 AI');return}
  if(a==='daily-skill-sheet'){showSheet('<h2>考公诊断与重排 · AI 话术</h2><div class="note blue" style="margin-bottom:10px">任何 AI 读了这段，都会按同一口径接手诊断与重排；配合「复制给 AI」的复盘数据一起贴过去即可。</div><div style="max-height:50vh;overflow:auto;white-space:pre-wrap;font-size:12px;line-height:1.7;border:1px solid var(--line);border-radius:10px;padding:10px;background:var(--bg)">'+esc(AI_HANDOFF_SKILL)+'</div><div class="grid2" style="margin-top:10px"><button class="btn primary" data-act="daily-skill-copy">复制话术</button><button class="btn" data-act="daily-skill-dl">下载 .md</button></div><button class="btn wide" data-act="sheet-close" style="margin-top:8px">关闭</button>',true);return}
@@ -10727,13 +10779,29 @@ try{var _q=new URLSearchParams(location.search).get('tab');if(_q&&['work','game'
 document.addEventListener('change',function(e){
  if(e.target&&e.target.id==='dr-date'){UI.drDate=e.target.value;UI.drDraft=null;renderAdd();}
  var pc=e.target&&e.target.getAttribute&&e.target.getAttribute('data-pick-cat');
- if(pc){ST.usage.overrides=ST.usage.overrides||{};ST.usage.overrides[pc]=e.target.value;save();toast('已把 '+pc+' 归为「'+((USAGE_CATS.find(function(c){return c.key===e.target.value})||{}).name||e.target.value)+'」');}
+ if(pc){
+  var w=usageWg(),al=w?ST.usage.allow:ST.usage.pcAllow;
+  al=Array.isArray(al)?al.slice():[];
+  var pi=al.indexOf(pc),val=e.target.value;
+  ST.usage.overrides=ST.usage.overrides||{};
+  if(!val){if(pi>=0)al.splice(pi,1);delete ST.usage.overrides[pc];}
+  else{if(pi<0)al.push(pc);ST.usage.overrides[pc]=val;}
+  if(w)ST.usage.allow=al;else ST.usage.pcAllow=al;
+  save();usagePushPcConfig();
+  var nm=(UI.usagePickApps||[]).filter(function(x){return x.pkg===pc}).map(function(x){return x.name})[0]||USAGE_LABELS[pc]||pc;
+  toast(val?'已把「'+nm+'」归为「'+((USAGE_CATS.find(function(c){return c.key===val})||{}).name||val)+'」':'已把「'+nm+'」移出统计');
+  var pl=document.getElementById('usage-pick-list');if(pl)pl.innerHTML=usagePickRowsHTML();
+  return;
+ }
+});
+document.addEventListener('input',function(e){
+ if(e.target&&e.target.id==='usage-pick-q'){UI.usagePickQ=e.target.value;var pl=document.getElementById('usage-pick-list');if(pl)pl.innerHTML=usagePickRowsHTML()}
 });
 renderNav();render();initImgViewer();
 if(UI.rebased>0)setTimeout(function(){toast('断更的 '+UI.rebased+' 项复习已摊到后面几天，慢慢来 ✅')},500);
 if(window.innerWidth>820&&ST.sbCollapsed)document.body.classList.add('sb-collapsed');
 renderSidebar();
-if('serviceWorker' in navigator&&location.protocol!=='file:')window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js?v=262').catch(function(){})});
+if('serviceWorker' in navigator&&location.protocol!=='file:')window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js?v=264').catch(function(){})});
 /* v201：守卫页内嵌高度自适应——iframe 把内容高度报上来，跟着长高 */
 window.addEventListener('message',function(e){if(!e||!e.data||e.data.type!=='guard-h')return;var f=document.getElementById('guardEmbed');if(f&&e.data.h>0)f.style.height=e.data.h+'px'});
 /* v201：把顶层 Capacitor 桥注入内嵌守卫页，否则 iframe 里拿不到原生插件 */
