@@ -1,8 +1,9 @@
 /* 打印试卷 + 通用A4答题卡 + 拍照识别涂卡 → 判分分析。独立模块，不触碰原打印代码。 */
 (function(){
-/* 统一坐标（mm，A4 210×297）：打印与识别共用同一套常量，保证严格对齐 */
-var CARD={W:210,H:297,mark:6,marks:[[4,4],[200,4],[4,287],[200,287]],
- top:52,rowH:31,numH:5,optH:5.6,left:10,grpW:46,slotW:9.2,boxW:4.4,boxH:5.0,rows:7,perRow:20};
+/* 统一坐标（mm，A4 210×297）：打印与识别共用同一套常量，保证严格对齐
+   v277 按官方《公务员考试答题卡》样张重排：1–140题、7行×4组×5题、粉红线框、右侧定位条 */
+var CARD={W:210,H:297,mark:6,marks:[[2,3],[202,3],[2,288],[202,288]],
+ top:86,rowH:26.8,numH:4.5,optH:4.6,left:8,grpW:45.5,slotW:8.8,boxW:5.6,boxH:4.6,rows:7,perRow:20};
 var SCALE=4; /* 识别标准画布 840×1188 px */
 function boxCenter(n,li){
  var row=Math.floor((n-1)/CARD.perRow),col=(n-1)%CARD.perRow;
@@ -81,44 +82,69 @@ function paperHTML(md,title){
  +r.html+'</body></html>';
 }
 
-/* ---------- 2. 通用 A4 答题卡（一份卡通用 120/130 题，坐标严格固定） ---------- */
+/* ---------- 2. 官方版 A4 行测答题卡（1–140 题，按样张重排；坐标与识别严格一致） ---------- */
 function cardHTML(){
  var c=CARD,pos=function(x,y){return 'left:'+x+'mm;top:'+y+'mm'};
  var h='<div class="sheet">';
  c.marks.forEach(function(m){h+='<div class="mk" style="'+pos(m[0],m[1])+'"></div>'});
- h+='<div class="ttl" style="left:16mm;top:12mm">公务员录用考试《行政职业能力测验》答题卡（通用练习版）</div>';
- h+='<div class="info" style="left:16mm;top:20mm">姓名 ________________　准考证号 ______________________　考试日期 ____________　试卷 ________________</div>';
- h+='<div class="tip" style="left:16mm;top:27mm">填涂样例：<span class="sbox">A</span><span class="sbox on">B</span><span class="sbox">C</span><span class="sbox">D</span>　用 2B 铅笔涂满盖住字母，修改用橡皮擦净；准、满、深、匀、净</div>';
- h+='<div class="lbar" style="left:203mm;top:'+c.top+'mm;height:'+(c.rows*c.rowH)+'mm"></div>';
+ h+='<div class="ttl" style="left:10mm;top:5.5mm">公务员考试答题卡</div>';
+ h+='<div class="nm" style="left:10mm;top:16mm">姓 名：<span class="ul"></span></div>';
+ h+='<div class="notice"><div class="nh">注 意 事 项</div>'
+  +'<div class="nt">1. 用蓝、黑墨水笔分别在“姓名”，“准考证号”栏填写自己的姓名和准考证号。</div>'
+  +'<div class="nt">2. 用2B铅笔按“涂写要求”涂写“准考证号”栏及各题的所选项（其它项不得作任何记号）。黑度以盖住框内字母或数字为准。</div>'
+  +'<div class="nt">3. 修改时用塑料橡皮擦干净！必须保持卷面整洁！</div>'
+  +'<div class="nt">4. 禁止折叠！</div></div>';
+ h+='<div class="zkz"><div class="zh">准 考 证 号</div>';
+ for(var k=0;k<10;k++)h+='<div class="zcell" style="left:'+(k*7.6)+'mm;top:7.5mm"></div>';
+ for(var d=0;d<10;d++)for(var k2=0;k2<10;k2++)
+  h+='<div class="znum" style="left:'+(k2*7.6)+'mm;top:'+(15+d*4.35)+'mm">['+d+']</div>';
+ h+='</div>';
+ h+='<div class="req"><span class="rl">涂写要求</span><span class="rc">正确填涂</span><span class="fill"></span>'
+  +'<span class="rc">错误填涂</span><span class="bad">×</span><span class="bad">▽</span><span class="bad half"><i></i></span></div>';
+ /* 右侧读卡机定位条：与官方样张一致，避开四角黑块 */
+ for(var b=0;b<30;b++)h+='<div class="bar" style="left:194mm;top:'+(36+b*8.2)+'mm"></div>';
+ h+='<div class="mainbox"></div>';
  for(var row=0;row<c.rows;row++){
   var start=row*c.perRow+1;
-  h+='<div class="rlabel" style="left:2mm;top:'+(c.top+row*c.rowH+2)+'mm">'+(row+1)+'</div>';
   for(var col=0;col<c.perRow;col++){
    var n=start+col,grp=Math.floor(col/5),inG=col%5;
    var cx=c.left+grp*c.grpW+inG*c.slotW+c.slotW/2;
-   h+='<div class="num" style="left:'+(cx-2.2)+'mm;top:'+(c.top+row*c.rowH)+'mm">'+(n<=130?n:'')+'</div>';
+   h+='<div class="num" style="left:'+(cx-2.2)+'mm;top:'+(c.top+row*c.rowH)+'mm">'+n+'</div>';
    for(var li=0;li<4;li++){
     var cy=c.top+row*c.rowH+c.numH+li*c.optH;
-    h+='<div class="box" style="left:'+(cx-c.boxW/2)+'mm;top:'+cy+'mm">'+"ABCD"[li]+'</div>';
+    h+='<div class="box" style="left:'+(cx-c.boxW/2)+'mm;top:'+cy+'mm">['+"ABCD"[li]+']</div>';
    }
   }
  }
- h+='<div class="foot" style="left:16mm;top:274mm">1–120 题对应陕西行测；121–130 题备用（粉笔模考等 130 题卷）。拍照识别时请铺平、四角定位块完整入镜、光线均匀。</div>';
+ h+='<div class="bline"></div><div class="nofold">禁 止 折 叠</div>'
+  +'<div class="cross" style="left:10mm;top:290mm">+</div><div class="cross" style="left:190mm;top:290mm">+</div>';
  h+='</div>';
- return '<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>通用答题卡</title><style>'
- +'@page{size:A4;margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0;width:210mm;min-height:297mm;background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}'+BAR_CSS
- +'.sheet{position:relative;width:210mm;height:297mm;background:#FFF3F5;overflow:hidden}'
+ return '<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>公务员考试答题卡</title><style>'
+ +'@page{size:A4;margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0;width:210mm;height:297mm;background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}'+BAR_CSS
+ +'.sheet{position:relative;width:210mm;height:297mm;background:#fff;overflow:hidden;font-family:"SimSun","Songti SC",serif;color:#1a1a1a}'
  +'.mk{position:absolute;width:6mm;height:6mm;background:#111}'
- +'.ttl{position:absolute;width:178mm;text-align:center;font:700 12pt/1.3 "SimHei",sans-serif;color:#222;letter-spacing:.5px}'
- +'.info{position:absolute;width:178mm;font:9pt/1.4 "SimSun",serif;color:#333}'
- +'.tip{position:absolute;width:178mm;font:8.5pt/1.4 "SimSun",serif;color:#444}'
- +'.sbox{display:inline-block;width:3.6mm;height:4mm;border:1px solid #8b6b70;margin:0 1mm;text-align:center;font:8.5pt/4mm "SimSun",serif;color:#b08a90;vertical-align:middle}'
- +'.sbox.on{background:#222;color:#fff}'
- +'.num{position:absolute;width:4.4mm;text-align:center;font:700 7pt/5mm "SimSun",serif;color:#222}'
- +'.box{position:absolute;width:4.4mm;height:5mm;border:.25mm solid #a97e86;text-align:center;font:400 7pt/5mm "SimSun",serif;color:#c69aa1}'
- +'.lbar{position:absolute;width:2mm;background:#111}'
- +'.rlabel{position:absolute;font:700 7pt/5mm "SimSun",serif;color:#666}'
- +'.foot{position:absolute;width:178mm;font:8pt/1.4 "SimSun",serif;color:#666}'
+ +'.ttl{position:absolute;width:190mm;text-align:center;font:700 15pt/1.3 "SimSun",serif;letter-spacing:2px;color:#111}'
+ +'.nm{position:absolute;width:96mm;font:700 11pt/1.3 "SimSun",serif;letter-spacing:1px}'
+ +'.ul{display:inline-block;width:62mm;border-bottom:.25mm solid #E23E74;height:3.6mm;vertical-align:-.6mm}'
+ +'.notice{position:absolute;left:5mm;top:23mm;width:104mm;height:43mm;border:.3mm solid #E23E74;color:#222}'
+ +'.nh{text-align:center;font:700 9.5pt/7mm "SimSun",serif;letter-spacing:2px}'
+ +'.nt{font:7.3pt/1.45 "SimSun",serif;padding:0 2.5mm;margin:0 0 .6mm;text-align:justify}'
+ +'.zkz{position:absolute;left:116mm;top:16mm;width:76mm;height:62mm;border:.3mm solid #E23E74}'
+ +'.zh{text-align:center;font:700 9.5pt/7.5mm "SimSun",serif;letter-spacing:3px;border-bottom:.3mm solid #E23E74}'
+ +'.zcell{position:absolute;width:7.6mm;height:7mm;border-right:.25mm solid #E23E74;border-bottom:.3mm solid #E23E74}'
+ +'.znum{position:absolute;width:7.6mm;text-align:center;font:400 6.5pt/4.35mm "SimSun",serif;color:#E23E74}'
+ +'.req{position:absolute;left:8mm;top:68mm;width:100mm;height:11mm;border:.3mm solid #E23E74;display:flex;align-items:center;gap:2.2mm;padding:0 2.5mm;font:7.8pt/1 "SimSun",serif;color:#1a1a1a}'
+ +'.rl{font-weight:700;margin-right:1mm}.rc{margin-left:1.2mm}'
+ +'.fill{display:inline-block;width:3.4mm;height:3.2mm;background:#111}'
+ +'.bad{font:8pt/3.4mm "SimSun",serif;border:.2mm solid #555;width:3.4mm;height:3.4mm;text-align:center;color:#333}'
+ +'.bad.half{position:relative}.bad.half i{position:absolute;left:0;top:0;width:50%;height:100%;background:#111}'
+ +'.bar{position:absolute;width:5mm;height:1.9mm;background:#111}'
+ +'.mainbox{position:absolute;left:5mm;top:84mm;width:186mm;height:192mm;border:.35mm solid #E23E74}'
+ +'.num{position:absolute;width:4.4mm;text-align:center;font:400 7.2pt/4.5mm "SimSun",serif;color:#E23E74}'
+ +'.box{position:absolute;width:5.6mm;height:4.6mm;border:.25mm solid #E23E74;text-align:center;font:400 6.2pt/4.6mm "SimSun",serif;color:#E23E74}'
+ +'.bline{position:absolute;left:12mm;top:281mm;width:178mm;height:1.8mm;background:#111}'
+ +'.nofold{position:absolute;left:10mm;top:284mm;width:190mm;text-align:center;font:700 9pt/1.3 "SimSun",serif;letter-spacing:2px}'
+ +'.cross{position:absolute;font:400 9pt/4mm "SimSun",serif;color:#111}'
  +'</style></head><body>'+h+'</body></html>';
 }
 /* 同页全屏预览：自带返回键与导出 PDF，不新开窗口，手机返回键不会退出 APP */
