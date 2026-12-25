@@ -1043,12 +1043,24 @@ var USAGE_LABELS={
  'com.smile.gifmaker':'快手极速版','com.tencent.qqlive':'腾讯视频','com.qiyi.video':'爱奇艺',
  'com.youku.android':'优酷','com.mgtv.free':'芒果TV','com.kaogong.watchguard':'考公罗盘',
  'com.fenbi.android.sxw':'粉笔','com.fenbi.android.tiku':'粉笔题库','cn.wps.moffice_eng':'WPS',
- 'com.tencent.tmgp.sgame':'王者荣耀','com.miHoYo.Yuanshen':'原神'
+ 'com.tencent.tmgp.sgame':'王者荣耀','com.miHoYo.Yuanshen':'原神',
+ 'tv.danmaku.bilibilihd':'哔哩哔哩 HD','com.youku.phone':'优酷',
+ 'main.qiuqiu.org.luxgame':'球球旅行记','com.xuwugame.pvzhecard':'植物大战僵尸·杂交版',
+ 'xvwugame.PlantsVsZombies':'植物大战僵尸','com.tencent.tmgp.speedmobile':'QQ飞车',
+ 'com.east2west.minimetro.TapTap':'迷你地铁','com.nordcurrent.happyclinicf2p':'Happy Clinic',
+ 'com.tencent.jkchess':'天天象棋','com.chaoge.athena_android':'超格',
+ 'com.fenbi.android.servant':'粉笔','com.ichi2.anki':'Anki',
+ 'com.foreader.xingyue':'微信读书','org.b3log.siyuan':'思源笔记',
+ 'com.shanbay.sentence':'扇贝单词','com.duolingo':'多邻国'
 };
 var USAGE_DEFAULT_ALLOW=[
  'tv.danmaku.bili','com.bilibili.app.in','com.tencent.qqlive','com.qiyi.video','com.youku.android','com.mgtv.free',
  'com.phoenix.read','com.xingin.xhs','com.ss.android.ugc.aweme','com.kuaishou.nebula','com.smile.gifmaker',
  'com.tencent.tmgp.sgame','com.miHoYo.Yuanshen','com.tencent.tmgp.pubgmhd',
+ 'main.qiuqiu.org.luxgame','com.xuwugame.pvzhecard','xvwugame.PlantsVsZombies',
+ 'com.tencent.tmgp.speedmobile','com.east2west.minimetro.TapTap','com.nordcurrent.happyclinicf2p','com.tencent.jkchess',
+ 'tv.danmaku.bilibilihd','com.youku.phone',
+ 'com.chaoge.athena_android','com.fenbi.android.servant','com.ichi2.anki','com.foreader.xingyue','org.b3log.siyuan','com.shanbay.sentence','com.duolingo',
  'com.kaogong.watchguard','com.fenbi.android.sxw','com.fenbi.android.tiku','cn.wps.moffice_eng'
 ];
 var USAGE_PC_DEFAULT_ALLOW=[
@@ -1059,7 +1071,7 @@ var USAGE_CATS=[
  {key:'video',name:'刷剧 / 视频',re:/qqlive|iqiyi|youku|mgtv|bili|potplayer|video|iptv/i},
  {key:'short',name:'短视频 / 短剧',re:/phoenix.read|aweme|douyin|kuaishou|gifmaker|tiktok/i},
  {key:'social',name:'社区 / 图文',re:/xingin.xhs|zhihu|weibo/i},
- {key:'game',name:'打游戏',re:/tmgp|mihoyo|steam|wegame|league|game|pubg|honor|genshin|pvz|ball.?travel/i},
+ {key:'game',name:'打游戏',re:/tmgp|mihoyo|steam|wegame|league|game|pubg|honor|genshin|pvz|qiuqiu|luxgame|plantsvszombies|minimetro|happyclinic|jkchess|biubiu/i},
  {key:'study',name:'学习',re:/kaogong|watchguard|fenbi|chaoge|wps|pdf|anki|study/i},
  {key:'chat',name:'聊天社交',re:/wechat|weixin|qq|dingtalk|feishu|telegram/i},
  {key:'other',name:'其它白名单',re:/.*/}
