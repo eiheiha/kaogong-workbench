@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v272';
+var APP_VER='v273';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -1424,8 +1424,10 @@ function entDebtOf(range){
   var dt=new Date(td+'T00:00:00');dt.setDate(dt.getDate()-6);
   lim=dt.getFullYear()+'-'+String(dt.getMonth()+1).padStart(2,'0')+'-'+String(dt.getDate()).padStart(2,'0');
  }
- var mins={phone:0,drama:0,game:0};
+ var mins={phone:0,drama:0,game:0},cap=e.startDay||'';
  ds.forEach(function(d){
+  /* v273：旧账锁定在平账生效日前，生效日起的新时长由 entSettle 自动扣，避免重复平账/无限增长 */
+  if(cap&&d>=cap)return;
   if(lim&&d<lim)return;
   var src={},cd=cloud[d]||{},ld=loc[d]||{};
   Object.keys(cd).forEach(function(dev){src[dev]=cd[dev].mins||{}});
@@ -1446,7 +1448,7 @@ function entDebtOf(range){
   var tickets=Math.ceil(debt/t.mins);
   return {id:t.id,name:t.name,icon:t.icon,hist:hist,done:done,debt:debt,tickets:tickets,cost:entPrice(t.id,debt),fullCost:tickets*t.price};
  });
- return {rows:rows,range:range||'all',days:ds.filter(function(d){return !lim||d>=lim}).length,
+ return {rows:rows,range:range||'all',days:ds.filter(function(d){return !(cap&&d>=cap)&&(!lim||d>=lim)}).length,
   cost:rows.reduce(function(a,r){return a+r.cost},0),fullCost:rows.reduce(function(a,r){return a+r.fullCost},0)};
 }
 function entReconcile(range,only){
@@ -6628,7 +6630,7 @@ function gameBodyHTML(){
  var gap=Math.max(0,debt.fullCost-g.silver);
  h+='<div class="row" style="margin-top:8px"><div class="tiny muted">共 '+debt.days+' 天记录 · 全平需 <b>'+debt.fullCost+'</b> 两 · 当前 '+g.silver+' 两'+(gap?'（差 '+gap+' 两）':'（够）')+'</div>'
   +'<button class="btn sm primary" data-act="ent-reconcile"'+(debt.fullCost<=0||gap>0||!rdReady?' disabled':'')+'>'+(debt.fullCost<=0?'已平 ✅':rdReady?'一键平账':'明天起可平')+'</button></div>'
-  +'<div class="tiny muted" style="margin-top:5px;line-height:1.6">'+(rdReady?'平账已生效':'平账从 '+rdStart+' 起生效，今天账房先不动')+'；按各端分类分钟汇总（同设备同日去重）折算整张券，可单类平、不必一次全平。平完后只扣之后新增的时长，不会重复扣。</div></div>';
+  +'<div class="tiny muted" style="margin-top:5px;line-height:1.6">'+(rdReady?'平账已生效':'平账从 '+rdStart+' 起生效，今天账房先不动')+'；按各端分类分钟汇总（同设备同日去重）折算整张券，可单类平、不必一次全平；旧账锁定在 '+rdStart+' 之前，之后的新时长由券自动扣，不会重复扣。</div></div>';
  if(!autoOn)h+='<div class="note blue" style="margin:8px 0 0;line-height:1.7">本机时长采集未开启（或自动扣已关），暂不会按时长扣费。去「我的 → 📱 使用时长与隐私」开启采集；安卓还需系统「使用访问权限」。</div>';
  var lg=e.ledger.slice(-3).reverse();
  if(lg.length)h+='<div class="tiny muted" style="margin-top:8px;line-height:1.8"><b>最近流水</b><br>'+lg.map(function(x){return (entDef(x.cat)||{}).name+' '+x.mins+'分 '+(x.act==='buy'?'买券':x.act==='spend'?'扣费':x.act==='refund'?'提前收工退':x.act==='unpaid'?'未购票记账':x.act==='reconcile'?'平旧账':'超时')+(x.silver?(' '+(x.silver>0?'+':'')+x.silver+'两'):'')}).join('<br>')+'</div>';
@@ -11063,7 +11065,7 @@ renderNav();render();initImgViewer();
 if(UI.rebased>0)setTimeout(function(){toast('断更的 '+UI.rebased+' 项复习已摊到后面几天，慢慢来 ✅')},500);
 if(window.innerWidth>820&&ST.sbCollapsed)document.body.classList.add('sb-collapsed');
 renderSidebar();
-if('serviceWorker' in navigator&&location.protocol!=='file:')window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js?v=272').catch(function(){})});
+if('serviceWorker' in navigator&&location.protocol!=='file:')window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js?v=273').catch(function(){})});
 /* v201：守卫页内嵌高度自适应——iframe 把内容高度报上来，跟着长高 */
 window.addEventListener('message',function(e){if(!e||!e.data||e.data.type!=='guard-h')return;var f=document.getElementById('guardEmbed');if(f&&e.data.h>0)f.style.height=e.data.h+'px'});
 /* v201：把顶层 Capacitor 桥注入内嵌守卫页，否则 iframe 里拿不到原生插件 */
