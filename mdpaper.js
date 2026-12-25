@@ -126,7 +126,7 @@ function cardHTML(){
  +'.ttl{position:absolute;width:190mm;text-align:center;font:700 17pt/1.3 "SimSun",serif;letter-spacing:2px;color:#111}'
  +'.nm{position:absolute;width:96mm;font:700 11.5pt/1.3 "SimSun",serif;letter-spacing:1px}'
  +'.ul{display:inline-block;width:62mm;border-bottom:.25mm solid #E23E74;height:3.6mm;vertical-align:-.6mm}'
- +'.notice{position:absolute;left:7.8mm;top:27.1mm;width:103.8mm;height:45.1mm;border:.3mm solid #E23E74;color:#222}'
+ +'.notice{position:absolute;left:7.8mm;top:27.1mm;width:103.8mm;height:41.5mm;border:.3mm solid #E23E74;color:#222}'
  +'.nh{text-align:center;font:700 10pt/7mm "SimSun",serif;letter-spacing:2px}'
  +'.nt{font:9pt/1.5 "SimSun",serif;padding:0 2.5mm;margin:0 0 .6mm;text-align:justify}'
  +'.zkz{position:absolute;left:118.6mm;top:21mm;width:71.6mm;height:62.7mm;border:.3mm solid #E23E74}'
