@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v273';
+var APP_VER='v274';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -6710,6 +6710,26 @@ function settlePcGuard(){
  }catch(e){}
 }
 /* v260：APK 值守罚单明细打通共享账本（不重复扣银两：银两仍以 totalDeduct 增量为准，详见 refreshGameLedger） */
+/* v274：各设备 Java 账本独立，改按 apkKey 去重单向扣银两，绝不用 totalDeduct 绝对差反向返还 */
+function apkGuardArr(s){var arr=[];try{arr=JSON.parse(s.fines||'[]')}catch(e){}return Array.isArray(arr)?arr:[]}
+function apkGuardKey(x){return (x.date||'')+'|'+(x.time||'')+'|'+(x.type||'')+'|'+(Number(x.amount)||0)+'|'+(x.reason||'')}
+function apkGuardSyncSilver(s,arr){
+ var g=ST.game,changed=false;
+ if(!g.apkDeductKeys||typeof g.apkDeductKeys!=='object'||Array.isArray(g.apkDeductKeys))g.apkDeductKeys={};
+ if(!g.apkDeductInit){
+  (g.guardFines||[]).forEach(function(x){if(x.apkKey)g.apkDeductKeys[x.apkKey]=true});
+  g.apkDeductInit=true;
+ }
+ arr.forEach(function(x){
+  if(!x||!x.date)return;
+  var key=apkGuardKey(x);
+  if(g.apkDeductKeys[key])return;
+  var amt=Number(x.amount)||0;
+  if(amt>0){g.silver=Math.max(0,g.silver-amt);g.ledgerDeduct=(g.ledgerDeduct||0)+amt}
+  g.apkDeductKeys[key]=true;changed=true;
+ });
+ return changed;
+}
 function settleApkGuard(){
  try{
   var WG=(window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.WatchGuard)||null;
@@ -6717,11 +6737,8 @@ function settleApkGuard(){
   WG.getLedger().then(function(s){
    if(!s)return;
    var g=ST.game;g.guardFines=Array.isArray(g.guardFines)?g.guardFines:[];g.props=g.props||{fine:0,time:0};
-   var arr=[];try{arr=JSON.parse(s.fines||'[]')}catch(e){}
-   var changed=false;
-   /* 银两按 Java 累计扣款增量同步（与 refreshGameLedger 幂等，不按流水二次扣） */
-   var deduct=s.totalDeduct||0,synced=g.ledgerDeduct||0;
-   if(deduct!==synced){g.silver=Math.max(0,g.silver+(synced-deduct));g.ledgerDeduct=deduct;changed=true}
+   var arr=apkGuardArr(s),changed=false;
+   if(apkGuardSyncSilver(s,arr))changed=true;
    /* 免罚券反向同步：Java 端消费后把差额同步回共享 props.fine */
    if(g.apkPropFine!=null&&(s.propFine||0)<g.apkPropFine){g.props.fine=Math.max(0,g.props.fine-(g.apkPropFine-(s.propFine||0)));changed=true}
    g.apkPropFine=s.propFine||0;
@@ -6729,7 +6746,7 @@ function settleApkGuard(){
    var seen={};g.guardFines.forEach(function(x){if(x.apkKey)seen[x.apkKey]=true});
    arr.forEach(function(x){
     if(!x||!x.date)return;
-    var key=x.date+'|'+(x.time||'')+'|'+(x.type||'')+'|'+(x.amount||0)+'|'+(x.reason||'');
+    var key=apkGuardKey(x);
     if(seen[key])return;seen[key]=true;
     g.guardFines.push({date:x.date,time:x.time||'',ts:Date.parse(x.date+'T'+(x.time||'00:00')+':00')||0,type:x.type||'cam_away',reason:x.reason||'值守罚单',amount:Number(x.amount)||0,balance:g.silver,apkKey:key,source:'apk'});
     changed=true;
@@ -6753,10 +6770,9 @@ function refreshGameLedger(){
   if(!WG.getLedger)return;
   WG.getLedger().then(function(s){
    if(!s)return;
-   /* v200：银两统一——以 g.silver 为唯一显示源；Java 累计扣款(totalDeduct)的增量同步扣到这里 */
-   var g=ST.game,deduct=s.totalDeduct||0,synced=g.ledgerDeduct||0;
-   if(deduct>synced){g.silver=Math.max(0,g.silver-(deduct-synced));g.ledgerDeduct=deduct;save()}
-   else if(deduct<synced){g.silver=g.silver+(synced-deduct);g.ledgerDeduct=deduct;save()} /* reset 后返还 */
+   /* v274：银两统一——以 g.silver 为唯一显示源；按 apkKey 去重单向扣，不按 Java totalDeduct 绝对差反向返还 */
+   var g=ST.game,fines=apkGuardArr(s);
+   if(apkGuardSyncSilver(s,fines))save();
    // 两处银两显示同步成同一个数
    var b=document.getElementById('gm-led-balance');if(b)b.textContent=g.silver;
    var st=document.querySelector('.gm-stat.silver .v');if(st)st.textContent=g.silver;
@@ -11065,7 +11081,7 @@ renderNav();render();initImgViewer();
 if(UI.rebased>0)setTimeout(function(){toast('断更的 '+UI.rebased+' 项复习已摊到后面几天，慢慢来 ✅')},500);
 if(window.innerWidth>820&&ST.sbCollapsed)document.body.classList.add('sb-collapsed');
 renderSidebar();
-if('serviceWorker' in navigator&&location.protocol!=='file:')window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js?v=273').catch(function(){})});
+if('serviceWorker' in navigator&&location.protocol!=='file:')window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js?v=274').catch(function(){})});
 /* v201：守卫页内嵌高度自适应——iframe 把内容高度报上来，跟着长高 */
 window.addEventListener('message',function(e){if(!e||!e.data||e.data.type!=='guard-h')return;var f=document.getElementById('guardEmbed');if(f&&e.data.h>0)f.style.height=e.data.h+'px'});
 /* v201：把顶层 Capacitor 桥注入内嵌守卫页，否则 iframe 里拿不到原生插件 */
