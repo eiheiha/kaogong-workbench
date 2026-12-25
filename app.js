@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v267';
+var APP_VER='v268';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -1150,6 +1150,8 @@ function usageReceive(day,dev,apps){
   ST.usageStats[day][dev]={mins:mins,total:Math.round(c.total/60),at:new Date().toISOString()};
   save();
  }
+ /* v268：娱乐券按新增分类分钟自动扣（只用本机分类分钟数，不碰包名/窗口标题） */
+ try{entSettle(day,dev,clean)}catch(err){}
 }
 function usagePushPcConfig(){
  if(location.protocol==='file:')return;
@@ -1303,6 +1305,106 @@ function usageOpenSheet(){
  var w=usageWg(),tip=document.getElementById('usage-perm-tip');
  if(w&&w.hasUsagePermission&&tip)w.hasUsagePermission().then(function(r){tip.textContent=r&&r.granted?'已授权 ✅ 可读取白名单 App 时长':'未授权 · 点下方按钮去系统开启「使用访问权限」'}).catch(function(){tip.textContent='检测失败，请手动去系统授权'});
 }
+/* ===== v268：娱乐券 · 用分类使用时长自动扣分钟 =====
+   映射：短视频/社区/聊天→刷手机券，刷剧/视频→看剧券，游戏→打游戏券；学习/音乐/阅读不扣。
+   买券花银两，按新增分类分钟扣余额；提前收工按剩余比例退；未购票只记账不扣钱；
+   余额归零宽限 3 分，之后每超 5 分扣 10 两，当日累计超 15 分只停售该类券。 */
+var ENT_TICKETS=[
+ {id:'phone',icon:'📱',name:'刷手机券',mins:30,price:20,cats:['short','social','chat'],desc:'短剧 / 社区 / 聊天'},
+ {id:'drama',icon:'📺',name:'看剧券',mins:45,price:35,cats:['video'],desc:'刷剧 / 视频'},
+ {id:'game', icon:'🎮',name:'打游戏券',mins:30,price:25,cats:['game'],desc:'打游戏'}
+];
+var ENT_REFUND_RATE=0.7,ENT_GRACE_MINS=3,ENT_FINE_STEP=5,ENT_FINE_SILVER=10,ENT_BAN_MINS=15,ENT_MAX_DELTA=120;
+function entDef(id){for(var i=0;i<ENT_TICKETS.length;i++)if(ENT_TICKETS[i].id===id)return ENT_TICKETS[i];return null}
+function entState(){
+ if(!ST.entTickets||typeof ST.entTickets!=='object'||Array.isArray(ST.entTickets))ST.entTickets={};
+ var e=ST.entTickets;
+ if(e.enabled==null)e.enabled=true;
+ if(e.refundRate==null)e.refundRate=ENT_REFUND_RATE;
+ if(!e.wallets||typeof e.wallets!=='object'||Array.isArray(e.wallets))e.wallets={};
+ ENT_TICKETS.forEach(function(t){
+  if(!e.wallets[t.id]||typeof e.wallets[t.id]!=='object'||Array.isArray(e.wallets[t.id]))e.wallets[t.id]={bal:0,bought:0,spent:0};
+  var w=e.wallets[t.id];if(w.bal==null)w.bal=0;if(w.bought==null)w.bought=0;if(w.spent==null)w.spent=0;
+ });
+ ['lastSec','unpaid','over','banned'].forEach(function(k){if(!e[k]||typeof e[k]!=='object'||Array.isArray(e[k]))e[k]={}});
+ if(!Array.isArray(e.ledger))e.ledger=[];
+ return e;
+}
+function entLog(cat,act,mins,silver,note){
+ var e=entState(),d=today();
+ e.ledger.push({ts:Date.now(),day:d,cat:cat,act:act,mins:mins,silver:silver,note:note||''});
+ if(e.ledger.length>80)e.ledger=e.ledger.slice(-80);
+}
+function entPrice(cat,mins){var t=entDef(cat);return t?Math.max(1,Math.round(mins*t.price/t.mins)):0}
+function entBanned(cat,day){var e=entState(),b=e.banned[day||today()]||[];return b.indexOf(cat)>=0}
+function entBuy(cat,mins){
+ var t=entDef(cat);if(!t)return;
+ var e=entState(),d=today(),m=Math.max(1,Math.round(Number(mins)||t.mins));
+ if(entBanned(cat,d)){toast('⛔ '+t.name+'今天已停售（超额），明天再来');return}
+ var cost=entPrice(cat,m),g=ST.game;
+ if(g.silver<cost){toast('银两不够（需 '+cost+' 两）');return}
+ g.silver-=cost;var w=e.wallets[cat];w.bal+=m;w.bought+=m;
+ entLog(cat,'buy',m,-cost,'买券 '+m+' 分');
+ save();renderGame();toast('🎟 '+t.name+' +'+m+' 分 · -'+cost+' 两');
+}
+function entRefund(cat){
+ var t=entDef(cat);if(!t)return;
+ var e=entState(),w=e.wallets[cat],m=Math.floor(w.bal||0);
+ if(m<=0){toast('没有可退的余额');return}
+ var rate=Math.max(0,Math.min(1,Number(e.refundRate)||ENT_REFUND_RATE));
+ var back=Math.round(entPrice(cat,m)*rate);
+ w.bal=0;ST.game.silver+=back;
+ entLog(cat,'refund',m,back,'提前收工退 '+Math.round(rate*100)+'%');
+ save();renderGame();toast('提前收工 · 退 '+back+' 两（'+m+' 分 × '+Math.round(rate*100)+'%）');
+}
+function entSettle(day,dev,apps){
+ if(!ST.usage||!ST.usage.enabled)return;
+ var e=entState();if(!e.enabled)return;
+ day=day||today();dev=dev||usageDeviceKey();
+ var c=usageCatsOf(apps,day);
+ e.lastSec[dev]=e.lastSec[dev]||{};
+ var g=ST.game,changed=false;
+ ENT_TICKETS.forEach(function(t){
+  var now=0;t.cats.forEach(function(ck){now+=Number(c.cats[ck])||0});
+  var prev=Number(e.lastSec[dev][t.id])||0;
+  e.lastSec[dev][t.id]=now;
+  if(!(now>prev))return;
+  var delta=Math.min(ENT_MAX_DELTA,Math.floor((now-prev)/60));
+  if(delta<=0)return;
+  var w=e.wallets[t.id],use=Math.min(delta,Math.floor(w.bal||0));
+  if(use>0){w.bal=Math.max(0,w.bal-use);w.spent+=use;entLog(t.id,'spend',use,0,'按时长扣');changed=true}
+  var over=delta-use;
+  if(over>0){
+   if((w.bought||0)<=0){
+    e.unpaid[day]=e.unpaid[day]||{};
+    e.unpaid[day][t.id]=(e.unpaid[day][t.id]||0)+over;
+    entLog(t.id,'unpaid',over,0,'未购票只记账');changed=true;
+   }else{
+    e.over[day]=e.over[day]||{};
+    var o=e.over[day][t.id]=e.over[day][t.id]||{mins:0,fined:0};
+    o.mins+=over;
+    var should=Math.floor(Math.max(0,o.mins-ENT_GRACE_MINS)/ENT_FINE_STEP);
+    var times=should-(o.fined||0);
+    if(times>0){
+     var fine=times*ENT_FINE_SILVER;
+     g.silver=Math.max(0,g.silver-fine);g.totalFine=(g.totalFine||0)+fine;
+     o.fined=should;
+     entLog(t.id,'over',over,-fine,'超时累计 '+o.mins+' 分');
+     toast('⚠️ '+t.name+' 超额，扣 '+fine+' 两');changed=true;
+    }else{entLog(t.id,'over',over,0,'宽限内');changed=true}
+    if(o.mins>ENT_BAN_MINS){
+     var bl=e.banned[day]=e.banned[day]||[];
+     if(bl.indexOf(t.id)<0){bl.push(t.id);toast('⛔ '+t.name+' 今日停售（累计超 '+o.mins+' 分）');changed=true}
+    }
+   }
+  }
+ });
+ if(changed)save();
+ return changed;
+}
+function entTodaySpent(day){var e=entState(),d=day||today();return e.ledger.filter(function(x){return x.day===d&&x.act==='spend'}).reduce(function(a,x){return a+(x.mins||0)},0)}
+function entTodayUnpaid(day){var e=entState(),u=e.unpaid[day||today()]||{};return ENT_TICKETS.reduce(function(a,t){return a+(u[t.id]||0)},0)}
+function entTodayOver(day){var e=entState(),o=e.over[day||today()]||{};return ENT_TICKETS.reduce(function(a,t){return a+((o[t.id]||{}).mins||0)},0)}
 
 function save(){try{localStorage.setItem(KEY,JSON.stringify(ST))}catch(e){toast('保存失败，本地空间可能已满')}if(window.SYNC&&SYNC.enabled)SYNC.schedulePush()}
 /* ===== v203：操作记录台（轻量撤销，只覆盖删了找不回的几类） ===== */
@@ -1431,6 +1533,8 @@ function normalize(){
  if(!Array.isArray(ST.usage.pcAllow)||!ST.usage.pcAllow.length)ST.usage.pcAllow=USAGE_PC_DEFAULT_ALLOW.slice();
  if(!Array.isArray(ST.usage.uploadDevices))ST.usage.uploadDevices=['apk:tablet','apk:phone','pc'];
  ST.usage.overrides=ST.usage.overrides||{};ST.usage.dayOverride=ST.usage.dayOverride||{};
+ /* v268：娱乐券（按分类时长自动扣）初始化，老数据无感升级 */
+ entState();
  if(!ST.scheduleSchemes.length)ST.scheduleSchemes.push({id:uid(),name:'默认方案',days:[],enabled:true,fixed:JSON.parse(JSON.stringify(ST.schedule.fixed||defaultSchedule().fixed))});
  ST.scheduleSchemes.forEach(function(sc){if(sc.enabled==null)sc.enabled=true;sc.days=sc.days||[];sc.fixed=sc.fixed||[]});
  ST.milestones.forEach(function(ms){ms.dailyLog=ms.dailyLog||{};if(!ms.kind)ms.kind=inferMsKind(ms.scope);if(ms.deadline&&ms.deadline<today()){ms.deadline=addDays(today(),7);var left=Math.max(0,(ms.total||0)-(ms.done||0));ms.daily=Math.max(1,Math.ceil(left/7))}});
@@ -6419,19 +6523,39 @@ function gameBodyHTML(){
    +'<button class="btn sm" data-act="gm-exchange" data-id="'+x.id+'"'+(can?'':' disabled')+'>'+x.cost+' XP</button></div>';
  });
  h+='</div><div class="tiny muted" style="margin:6px 0 0">兑换后券存这里，值守 APP 的罚单/放风票会直接用同一份券抵扣，不用手动传。</div>';
- // v200：账房（精致版，和备考成长共用同一份银两 g.silver）
- h+='<div class="gm-sect">账房 · 罚单 · 放风票 <span>和值守罚单同一份</span></div>';
+ // v268：娱乐券（按分类时长自动扣）+ v200：账房（和备考成长共用同一份银两 g.silver）
+ var e=entState(),ed=today(),autoOn=!!(ST.usage&&ST.usage.enabled&&e.enabled);
+ var rate=Math.round((Number(e.refundRate)||ENT_REFUND_RATE)*100);
+ h+='<div class="gm-sect">🎟 娱乐券 · 按时长自动扣 <span>'+(autoOn?'已接通分类时长':'未接通采集')+'</span></div>';
  h+='<div class="gm-ledger">'
   +'<div class="gl-top"><div class="gl-coin">◈</div><div class="gl-bal"><div class="gl-num" id="gm-led-balance">'+g.silver+'</div><div class="gl-cap">当前银两 · 与备考成长同一份</div></div><div class="gl-today" id="gm-led-today">今日罚单 --</div></div>'
   +'<div class="gl-ticket" id="gm-led-ticket">游戏票 --</div>'
   +'<div id="gm-led-fines" class="gl-fines">今天还没有罚单</div>'
-  +'<div class="gl-label">赎一张放风票 <span>计时结束要拍照归位</span></div>'
-  +'<div class="gm-xchg">'
+  +'<div class="row" style="margin:11px 0 7px"><span class="small" style="font-weight:600">券余额（三端共用）</span><span class="grow"></span><button class="btn sm '+(e.enabled?'primary':'')+'" data-act="ent-toggle">'+(e.enabled?'自动扣：开':'自动扣：关')+'</button></div>';
+ ENT_TICKETS.forEach(function(t){
+  var w=e.wallets[t.id],bal=Math.max(0,Math.floor(w.bal||0)),banned=entBanned(t.id,ed);
+  var ov=(e.over[ed]||{})[t.id]||{mins:0,fined:0};
+  var pct=bal>0?Math.min(100,Math.round(bal/t.mins*100)):0;
+  h+='<div style="background:#fff;border:.5px solid #EFECE4;border-radius:11px;padding:9px 10px;margin-bottom:7px">'
+   +'<div class="row"><div style="width:30px;height:30px;border-radius:9px;background:#F6F2FA;display:flex;align-items:center;justify-content:center;font-size:14px;flex:none">'+t.icon+'</div>'
+   +'<div class="grow"><div class="small" style="font-weight:600">'+t.name+(banned?' <span style="color:var(--red);font-size:10px">今日停售</span>':'')+'</div>'
+   +'<div class="tiny muted">'+t.desc+(ov.mins?' · 今日超 '+ov.mins+' 分':'')+'</div></div>'
+   +'<span class="own" style="font-size:9.5px;color:#8B7CB4;background:#F0EAF8;border-radius:7px;padding:3px 7px;white-space:nowrap">'+(bal>0?bal+' / '+t.mins+' 分':'未买')+'</span></div>'
+   +'<div style="height:6px;border-radius:6px;background:#F0EFEA;overflow:hidden;margin-top:7px"><i style="display:block;height:100%;width:'+pct+'%;border-radius:6px;background:'+(banned?'#D68C8C':'#E4B26C')+'"></i></div>'
+   +'<div class="row" style="margin-top:7px"><button class="btn sm grow" data-act="ent-buy" data-id="'+t.id+'"'+(banned?' disabled':'')+'>买 '+t.mins+' 分 · '+t.price+' 两</button>'
+   +(bal>0?'<button class="btn sm grow" data-act="ent-refund" data-id="'+t.id+'">提前收工 · 退 '+rate+'%</button>':'')+'</div></div>';
+ });
+ h+='<div class="tiny muted" style="margin:4px 2px 0">看多久扣多久：短剧/社区/聊天→刷手机，视频→看剧，游戏→打游戏；学习/音乐/阅读不扣。未购票只记账不扣钱；余额用完宽限 3 分，之后每超 5 分扣 10 两，当日超 15 分停售该类券。提前收工按剩余 '+rate+'% 退银两。</div>'
+  +'<div class="tiny muted" style="margin:6px 2px 0">今日已扣 '+entTodaySpent(ed)+' 分 · 未购票 '+entTodayUnpaid(ed)+' 分 · 超额 '+entTodayOver(ed)+' 分</div>';
+ if(!autoOn)h+='<div class="note blue" style="margin:8px 0 0;line-height:1.7">本机时长采集未开启（或自动扣已关），暂不会按时长扣费。去「我的 → 📱 使用时长与隐私」开启采集；安卓还需系统「使用访问权限」。</div>';
+ var lg=e.ledger.slice(-3).reverse();
+ if(lg.length)h+='<div class="tiny muted" style="margin-top:8px;line-height:1.8"><b>最近流水</b><br>'+lg.map(function(x){return (entDef(x.cat)||{}).name+' '+x.mins+'分 '+(x.act==='buy'?'买券':x.act==='spend'?'扣费':x.act==='refund'?'提前收工退':x.act==='unpaid'?'未购票记账':'超时')+(x.silver?(' '+(x.silver>0?'+':'')+x.silver+'两'):'')}).join('<br>')+'</div>';
+ h+='<details style="margin-top:9px"><summary class="tiny muted" style="cursor:pointer">旧版放风票（不支持自动扣时兜底，需拍照归位）</summary>'
+  +'<div class="gm-xchg" style="margin-top:7px">'
   +'<div class="gm-xrow"><div class="ei">📱</div><div class="en">刷手机 30 分<small>到点归位，超时记罚单</small></div><span class="own">20 两</span><button class="btn sm" data-act="gm-buy" data-id="phone">赎票</button></div>'
   +'<div class="gm-xrow"><div class="ei">📺</div><div class="en">看一集剧<small>到点归位，超时记罚单</small></div><span class="own">35 两</span><button class="btn sm" data-act="gm-buy" data-id="drama">赎票</button></div>'
   +'<div class="gm-xrow"><div class="ei">🎮</div><div class="en">打一局游戏<small>到点归位，超时记罚单</small></div><span class="own">25 两</span><button class="btn sm" data-act="gm-buy" data-id="game">赎票</button></div>'
-  +'</div><div class="gl-actions"><button class="btn sm" data-act="gm-ticket-return">归位打卡</button><button class="btn sm" data-act="gm-led-share">分享罚单卡</button><button class="btn sm" data-act="gm-led-reset">清空测试数据</button></div>'
-  +'<div class="tiny muted" style="margin:8px 2px 0">放风票用银两赎，计时到点要拍照归位；超时记罚单并停售当天游戏票。券在上面的「经验兑换」里换。</div>'
+  +'</div><div class="gl-actions"><button class="btn sm" data-act="gm-ticket-return">归位打卡</button><button class="btn sm" data-act="gm-led-share">分享罚单卡</button><button class="btn sm" data-act="gm-led-reset">清空测试数据</button></div></details>'
   +'</div>';
  // v197：强制值守入口（合成后 APK 里跳到 guard.html）
  h+='<div class="gm-sect">监督值守 <span>到点自启 · 摄像头 · 到位打卡</span></div>';
@@ -9922,6 +10046,9 @@ document.addEventListener('click',function(e){
    cleanLedger();renderPcGuardLedger();if(typeof renderMe==='function')renderMe();toast('账本已恢复干净（已云同步）');
   }
   return}
+ if(a==='ent-toggle'){var e=entState();e.enabled=!e.enabled;save();renderGame();toast(e.enabled?'已开启娱乐券按时长自动扣':'已关闭自动扣（旧版赎票仍可用）');return}
+ if(a==='ent-buy'){entBuy(el.getAttribute('data-id'));return}
+ if(a==='ent-refund'){entRefund(el.getAttribute('data-id'));return}
  if(a==='gm-buy'){try{window.Capacitor.Plugins.WatchGuard.buyTicket({type:el.getAttribute('data-id')}).then(function(r){toast(r&&r.ok?'赎票成功，开始计时':((r&&r.msg)||'赎票失败'));refreshGameLedger()}).catch(function(e){toast('失败：'+(e&&e.message||e))})}catch(e){toast('需 APK 环境')};return}
  if(a==='gm-ticket-return'){try{window.Capacitor.Plugins.WatchGuard.openSpotCapture({slot:'ticket'}).then(function(){toast('已打开归位打卡')}).catch(function(e){toast('失败：'+(e&&e.message||e))})}catch(e){toast('需 APK 环境')};return}
  if(a==='go-guard'){
@@ -9936,6 +10063,7 @@ document.addEventListener('click',function(e){
   +'<b>等级与称号：</b>等级从 Lv.1 一级一级升到 Lv.21，每级都要升、不跳级；称号只有 6 个，在 Lv.1/3/6/10/15/21 才换：备考新人→勤学书生→刷题能手→笔试达人→面试准将→上岸状元。所以「距下一称号还差 N 级」说的是换称号，不是跳级。每升一级所需经验：Lv1→2 要 100，之后每级 ×1.25 取整，满级累计约 34224 XP。<br>'
   +'<b>每日打卡：</b>当天首次打卡+10XP+5两；全部任务打完+30XP+20两；连签3/7/14/21天各有额外奖励（漏一天次日补上不断链）。<br>'
   +'<b>经验兑换：</b>经验能换「免罚券」（120XP，抵 APK 下一次罚单）和「加时券」（80XP，放风票+10分钟）。券和备考账本、值守罚单是同一份，不用手动传。<br>'
+  +'<b>娱乐券按时长自动扣：</b>先用银两买券（刷手机 30分/20两、看剧 45分/35两、打游戏 30分/25两），开启本机时长采集后按分类分钟自动扣：短剧/社区/聊天→刷手机，视频→看剧，游戏→打游戏；学习/音乐/阅读不扣。提前收工按剩余 '+Math.round((Number(entState().refundRate)||ENT_REFUND_RATE)*100)+'% 退银两；没买券只记账不扣钱；余额用完宽限 3 分，之后每超 5 分扣 10 两，当日累计超 15 分只停售该类券。包名和窗口标题永远不进云。<br>'
   +'<b>诚实边界：</b>这些数字都存在你手机本地，能手动改；约束力来自"看得见的成长"+监督人看凭据，不靠数字本身。</div><button class="btn wide" data-act="sheet-close">知道了</button>');return}
  if(a==='stage-mod-toggle'){UI.stageModOpen=!UI.stageModOpen;renderWork();return}
  if(a==='goal-toggle'){UI.goalOpen=!UI.goalOpen;renderWork();return}
@@ -10850,7 +10978,7 @@ renderNav();render();initImgViewer();
 if(UI.rebased>0)setTimeout(function(){toast('断更的 '+UI.rebased+' 项复习已摊到后面几天，慢慢来 ✅')},500);
 if(window.innerWidth>820&&ST.sbCollapsed)document.body.classList.add('sb-collapsed');
 renderSidebar();
-if('serviceWorker' in navigator&&location.protocol!=='file:')window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js?v=267').catch(function(){})});
+if('serviceWorker' in navigator&&location.protocol!=='file:')window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js?v=268').catch(function(){})});
 /* v201：守卫页内嵌高度自适应——iframe 把内容高度报上来，跟着长高 */
 window.addEventListener('message',function(e){if(!e||!e.data||e.data.type!=='guard-h')return;var f=document.getElementById('guardEmbed');if(f&&e.data.h>0)f.style.height=e.data.h+'px'});
 /* v201：把顶层 Capacitor 桥注入内嵌守卫页，否则 iframe 里拿不到原生插件 */
