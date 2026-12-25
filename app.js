@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v264';
+var APP_VER='v265';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -898,7 +898,7 @@ var AI_HANDOFF_SKILL=[
  "1. **理论已学过、分数不高 = 输出能力问题**，不是再听一遍课能解决的。主线改为「限时刷题 → 对答案复盘 → 背诵检测 → 错题回顾」。",
  "2. **网课是有门槛的补丁，不是默认动作**：同类错因累计 ≥2 次，或首次遇到全新题型，才回看对应讲次 10–15 分钟片段，看完立刻做 3 道同类题验证。",
  "3. **复盘过关标准**：不看答案重做一遍能过 + 能说出每个排除项错因；「看懂复盘笔记」不算过关。复盘后写一句话错因标签进错题本，隔天用同类型新题复测。",
- "4. **只依据真实数据重排**，每次最多看 5 项：起床时间、完成率、行测各模块正确率与超时题数、政治理论正确率、申论采点率。缺哪项就注明「缺数据」，不臆测。",
+ "4. **只依据真实数据重排**，每次最多看 5 项：起床时间、完成率、行测各模块正确率与超时题数、政治理论正确率、申论批改得分与六项评分（要点契合度/逻辑结构力/归纳概括力/对策有效性/语言规范性/卷面与字数，来自「综尚所申」小程序，不用自己换算点数）。缺哪项就注明「缺数据」，不臆测。",
  "",
  "## 题本分工（超格系为主）",
  "",
@@ -948,9 +948,10 @@ var AI_HANDOFF_SKILL=[
  "完整诊断与重排过程（v225 恢复期至今）见 `references/诊断与重排记录.md`。每次完成一轮诊断或重排后，在该文件末尾追加一条：日期、输入数据、诊断结论、调整决定、待验证项。",
 ].join('\n');
 
-var DR_SCHEMA_NOTE='字段口径与「考公诊断与重排」5 项一一对应：wake=起床时间(HH:MM)；done/total=今日完成数/应完成数(自动算完成率)；xingce=行测各模块[{module,total,correct,minutes,overtime}]；politics=政治理论{total,correct,minutes,pitfalls}；shenlun=申论{type,full,score,points,hits}(hits=踩中规范词数,points=总点数)；recite=背诵{cards,passed}；note=自由备注。缺项留空，不要臆测。';
+var DR_SL_SCORES=[{k:'points',name:'要点契合度',max:5},{k:'structure',name:'逻辑结构力',max:2},{k:'summary',name:'归纳概括力',max:3},{k:'counter',name:'对策有效性',max:2},{k:'language',name:'语言规范性',max:2},{k:'neat',name:'卷面与字数',max:1}];
+var DR_SCHEMA_NOTE='字段口径与「考公诊断与重排」5 项一一对应：wake=起床时间(HH:MM)；done/total=今日完成数/应完成数(自动读今日安排打勾，可手填覆盖)；xingce=行测各模块[{module,total,correct,minutes,overtime}]；politics=政治理论{total,correct,minutes,pitfalls}；shenlun=申论{type,full,score,scores:{points,structure,summary,counter,language,neat},misses}（照抄「综尚所申」小程序：预计得分/满分 + 六项评分 + 遗漏要点，不用自己换算点数）；recite=背诵{cards,passed}；note=自由备注。缺项留空，不要臆测。';
 function drEmpty(date){
- return {date:date,wake:'',done:null,total:null,doneAuto:true,xingce:[],politics:{total:null,correct:null,minutes:null,pitfalls:''},shenlun:{type:'',full:null,score:null,points:null,hits:null},recite:{cards:null,passed:''},note:'',updatedAt:'',source:'manual'};
+ return {date:date,wake:'',done:null,total:null,doneAuto:true,xingce:[],politics:{total:null,correct:null,minutes:null,pitfalls:''},shenlun:{type:'',full:null,score:null,scores:{points:null,structure:null,summary:null,counter:null,language:null,neat:null},misses:'',points:null,hits:null},recite:{cards:null,passed:''},note:'',updatedAt:'',source:'manual'};
 }
 function drNum(x){if(x===''||x==null||x===undefined)return null;var n=Number(x);return isFinite(n)?n:null}
 function drOf(date){
@@ -963,6 +964,9 @@ function drOf(date){
  ['total','correct','minutes'].forEach(function(k){o.politics[k]=drNum(o.politics[k])});
  o.shenlun=Object.assign({},e.shenlun,r.shenlun||{});
  ['full','score','points','hits'].forEach(function(k){o.shenlun[k]=drNum(o.shenlun[k])});
+ o.shenlun.scores=Object.assign({},e.shenlun.scores,r.shenlun.scores||{});
+ DR_SL_SCORES.forEach(function(c){o.shenlun.scores[c.k]=drNum(o.shenlun.scores[c.k])});
+ o.shenlun.misses=String(r.shenlun.misses||'');
  o.recite=Object.assign({},e.recite,r.recite||{});o.recite.cards=drNum(o.recite.cards);
  o.note=String(r.note||'');o.updatedAt=r.updatedAt||'';o.source=r.source||'manual';
  return o;
@@ -1009,7 +1013,7 @@ function drHandoffPack(){
  var h='# 考公罗盘 · 每日复盘 AI 交接包\n\n生成时间：'+pack.generatedAt+' · 版本：'+APP_VER+' · 目标线 210（行测115+申论95，陕西300分制）\n\n';
  h+='## 一、给 AI 的话术（必读）\n\n'+AI_HANDOFF_SKILL+'\n\n';
  h+='## 二、我的每日复盘数据（最近 7 天，机器可读）\n\n字段说明：'+DR_SCHEMA_NOTE+'\n\n```json\n'+JSON.stringify(pack,null,2)+'\n```\n\n';
- h+='## 三、回写格式（别的 AI 录入用）\n\n如果要替我录入某天复盘，只输出一个 json 代码块，结构如下（可只含要录入的日期；字段可只填有的，缺项留空）：\n\n```json\n{"schema":"kaogong-daily-review/v1","reviews":[{"date":"'+today()+'","wake":"","done":null,"total":null,"xingce":[],"politics":{"total":null,"correct":null,"minutes":null,"pitfalls":""},"shenlun":{"type":"","full":null,"score":null,"points":null,"hits":null},"recite":{"cards":null,"passed":""},"note":""}]}\n```\n\n';
+ h+='## 三、回写格式（别的 AI 录入用）\n\n如果要替我录入某天复盘，只输出一个 json 代码块，结构如下（可只含要录入的日期；字段可只填有的，缺项留空）：\n\n```json\n{"schema":"kaogong-daily-review/v1","reviews":[{"date":"'+today()+'","wake":"","done":null,"total":null,"xingce":[],"politics":{"total":null,"correct":null,"minutes":null,"pitfalls":""},"shenlun":{"type":"","full":null,"score":null,"scores":{"points":null,"structure":null,"summary":null,"counter":null,"language":null,"neat":null},"misses":""},"recite":{"cards":null,"passed":""},"note":""}]}\n```\n\n';
  h+='把这段贴回 APP「记卷 → 每日复盘 → 粘贴 AI 录入」即可入库，并自动云同步到手机/平板/电脑端。\n\n';
  h+='## 四、给有仓库权限的 AI：直接读写云端\n\n私有同步仓库 eiheiha/kaogong-sync 的 data.json 即为同一份数据：{_ts:毫秒时间戳,_device:设备名,_app:版本,data:ST}，其中 data.dailyReviews 是按日期索引的上述复盘对象。读取直接解码 gzip+base64；写入需保留 data 里的其它字段，gzip 后 base64 PUT，带 sha 与更大的 _ts。为避免和手机抢写，优先走 APP 内粘贴录入。\n';
  return h;
@@ -5479,7 +5483,7 @@ function drCollectForm(){
  return {
   wake:g('dr-wake'),done:drNum(g('dr-done')),total:drNum(g('dr-total')),xingce:xc,
   politics:{total:drNum(g('dr-pol-t')),correct:drNum(g('dr-pol-c')),minutes:drNum(g('dr-pol-m')),pitfalls:g('dr-pol-p')},
-  shenlun:{type:g('dr-sl-type'),full:drNum(g('dr-sl-full')),score:drNum(g('dr-sl-score')),points:drNum(g('dr-sl-points')),hits:drNum(g('dr-sl-hits'))},
+  shenlun:(function(){var sc={};document.querySelectorAll('[data-sl-k]').forEach(function(el){sc[el.getAttribute('data-sl-k')]=drNum(el.value)});return {type:g('dr-sl-type'),full:drNum(g('dr-sl-full')),score:drNum(g('dr-sl-score')),scores:sc,misses:g('dr-sl-miss')}})(),
   recite:{cards:drNum(g('dr-rec-c')),passed:g('dr-rec-p')},
   note:g('dr-note'),source:'manual'
  };
@@ -5510,9 +5514,12 @@ function renderDailyReview(){
  /* 4 政治理论 */
  var p=r.politics||{};
  h+='<div class="card"><div class="head" style="margin-bottom:8px"><h2>④ 政治理论</h2><span class="tiny muted">题带点 · 正确率 ≥80% 达标</span></div><div class="grid3"><div><label>总题</label><input type="number" inputmode="numeric" id="dr-pol-t" value="'+drVal(p.total)+'" placeholder="—"></div><div><label>正确</label><input type="number" inputmode="numeric" id="dr-pol-c" value="'+drVal(p.correct)+'" placeholder="—"></div><div><label>用时(分)</label><input type="number" inputmode="decimal" id="dr-pol-m" value="'+drVal(p.minutes)+'" placeholder="—"></div></div><div class="field" style="margin-top:8px"><label>错因 / 坑型（一句就够）</label><input id="dr-pol-p" value="'+drVal(p.pitfalls)+'" placeholder="例：混淆的根本任务 / 时间陷阱"></div></div>';
- /* 5 申论采点率 */
- var sl=r.shenlun||{};
- h+='<div class="card"><div class="head" style="margin-bottom:8px"><h2>⑤ 申论采点</h2><span class="tiny muted">每题踩中 ≥6 个规范词</span></div><div class="grid2"><div class="field" style="margin:0"><label>题型</label><select id="dr-sl-type"><option value="">选择题型</option>'+['归纳概括','综合分析','提出对策','应用文','大作文','整卷'].map(function(t){return '<option '+(sl.type===t?'selected':'')+' value="'+t+'">'+t+'</option>'}).join('')+((sl.type&&['归纳概括','综合分析','提出对策','应用文','大作文','整卷'].indexOf(sl.type)<0)?'<option selected value="'+esc(sl.type)+'">'+esc(sl.type)+'</option>':'')+'</select></div><div class="field" style="margin:0"><label>得分 / 满分</label><div class="row" style="gap:6px"><input type="number" step="0.1" inputmode="decimal" id="dr-sl-score" value="'+drVal(sl.score)+'" placeholder="得分"><span class="tiny muted">/</span><input type="number" step="0.1" inputmode="decimal" id="dr-sl-full" value="'+drVal(sl.full)+'" placeholder="满分"></div></div></div><div class="grid2" style="margin-top:8px"><div><label>踩中规范词 / 点数</label><input type="number" inputmode="numeric" id="dr-sl-hits" value="'+drVal(sl.hits)+'" placeholder="—"></div><div><label>总采点数</label><input type="number" inputmode="numeric" id="dr-sl-points" value="'+drVal(sl.points)+'" placeholder="—"></div></div></div>';
+ /* 5 申论 · 综尚所申批改口径 */
+ var sl=r.shenlun||{},sls=sl.scores||{};
+ h+='<div class="card"><div class="head" style="margin-bottom:8px"><h2>⑤ 申论 · 综尚所申批改</h2><span class="tiny muted">照抄小程序，不用换算</span></div>';
+ h+='<div class="grid2"><div class="field" style="margin:0"><label>题型</label><select id="dr-sl-type"><option value="">选择题型</option>'+['归纳概括','综合分析','提出对策','应用文','大作文','整卷'].map(function(t){return '<option '+(sl.type===t?'selected':'')+' value="'+t+'">'+t+'</option>'}).join('')+((sl.type&&['归纳概括','综合分析','提出对策','应用文','大作文','整卷'].indexOf(sl.type)<0)?'<option selected value="'+esc(sl.type)+'">'+esc(sl.type)+'</option>':'')+'</select></div><div class="field" style="margin:0"><label>预计得分 / 满分</label><div class="row" style="gap:6px"><input type="number" step="0.1" inputmode="decimal" id="dr-sl-score" value="'+drVal(sl.score)+'" placeholder="得分"><span class="tiny muted">/</span><input type="number" step="0.1" inputmode="decimal" id="dr-sl-full" value="'+drVal(sl.full)+'" placeholder="满分"></div></div></div>';
+ h+='<div class="tiny muted" style="margin:8px 0 6px">各项评分（原样抄，满分见括号）</div><div class="grid3">'+DR_SL_SCORES.map(function(c){return '<div><label>'+c.name+' /'+c.max+'</label><input type="number" step="0.5" inputmode="decimal" data-sl-k="'+c.k+'" value="'+drVal(sls[c.k])+'" placeholder="—"></div>'}).join('')+'</div>';
+ h+='<div class="field" style="margin-top:8px"><label>遗漏要点 / 改进方向（可贴小程序「问题与改进建议」）</label><textarea id="dr-sl-miss" style="min-height:70px" placeholder="例：漏设立基金、红色力量、需求资源对接；分类交叉…">'+drVal(sl.misses)+'</textarea></div></div>';
  /* 背诵 + 备注 */
  var rc=r.recite||{};
  h+='<div class="card"><div class="head" style="margin-bottom:8px"><h2>补充 · 背诵与状态</h2></div><div class="grid2"><div class="field" style="margin:0"><label>今日背诵张数</label><input type="number" inputmode="numeric" id="dr-rec-c" value="'+drVal(rc.cards)+'" placeholder="—"></div><div class="field" style="margin:0"><label>检测达标</label><select id="dr-rec-p"><option value="">未填</option>'+['达标','未达标','未测'].map(function(t){return '<option '+(rc.passed===t?'selected':'')+' value="'+t+'">'+t+'</option>'}).join('')+'</select></div></div><div class="field" style="margin-top:8px"><label>今天卡在哪 / 明天想怎么调（自由写）</label><textarea id="dr-note" style="min-height:66px" placeholder="例：资料分析前两篇超时，明天先限时再对答案；起床有点晚，中午补了 20 分钟">'+drVal(r.note)+'</textarea></div><button class="btn primary wide" data-act="daily-save" style="margin-top:10px">保存今日复盘</button></div>';
@@ -10801,7 +10808,7 @@ renderNav();render();initImgViewer();
 if(UI.rebased>0)setTimeout(function(){toast('断更的 '+UI.rebased+' 项复习已摊到后面几天，慢慢来 ✅')},500);
 if(window.innerWidth>820&&ST.sbCollapsed)document.body.classList.add('sb-collapsed');
 renderSidebar();
-if('serviceWorker' in navigator&&location.protocol!=='file:')window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js?v=264').catch(function(){})});
+if('serviceWorker' in navigator&&location.protocol!=='file:')window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js?v=265').catch(function(){})});
 /* v201：守卫页内嵌高度自适应——iframe 把内容高度报上来，跟着长高 */
 window.addEventListener('message',function(e){if(!e||!e.data||e.data.type!=='guard-h')return;var f=document.getElementById('guardEmbed');if(f&&e.data.h>0)f.style.height=e.data.h+'px'});
 /* v201：把顶层 Capacitor 桥注入内嵌守卫页，否则 iframe 里拿不到原生插件 */
