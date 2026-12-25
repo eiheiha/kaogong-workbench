@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v274';
+var APP_VER='v275';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -7585,7 +7585,37 @@ function renderPrintPDFVector(f,pg){
    });
   });
 }
-async function drawPrintPaperVector(doc,font,ascii,asciiBold,paper,win){
+/* v275：通用矢量 PDF 渲染器（供 MD 真题试卷/答题卡复用同一套 DroidSans 矢量引擎）。
+   文字、框线、圆点全部矢量；内嵌 PNG/JPEG 原图不二次栅格化；无淡格线。 */
+function renderVectorPapers(papers,win,pg,opt){
+ pg=pg||function(){};
+ opt=opt||{};
+ return loadVendor('pdf-lib.min.js',function(){return !!(window.PDFLib&&window.PDFLib.PDFDocument)})
+  .then(function(){return loadVendor('fontkit.umd.min.js',function(){return !!printFontkit()})})
+  .then(function(){return loadPrintFontBytes(true)})
+  .then(function(fontBytes){
+   return (async function(){
+    var PDFLib=window.PDFLib,fk=printFontkit();
+    var doc=await PDFLib.PDFDocument.create();doc.registerFontkit(fk);
+    var fontLite=await doc.embedFont(fontBytes),liteObj=fk.create(fontBytes);
+    var ascii=await doc.embedFont(PDFLib.StandardFonts.Helvetica);
+    var asciiBold=await doc.embedFont(PDFLib.StandardFonts.HelveticaBold);
+    var font=fontLite;
+    if(printFontMissing(win.document,liteObj))font=await doc.embedFont(await loadPrintFontBytes(false));
+    for(var i=0;i<papers.length;i++){
+     pg(Math.round(30+60*i/papers.length),'绘制第 '+(i+1)+'/'+papers.length+' 页');
+     await drawPrintPaperVector(doc,font,ascii,asciiBold,papers[i],win,{grid:false});
+    }
+    pg(96,'正在生成 PDF');
+    var bytes=await doc.save();
+    pg(100,'已生成');
+    return {blob:new Blob([bytes],{type:'application/pdf'}),pages:papers.length};
+   })();
+  });
+}
+window.KG_VECTOR_PDF={renderPapers:renderVectorPapers,deliver:deliverBlob};
+async function drawPrintPaperVector(doc,font,ascii,asciiBold,paper,win,opt){
+ opt=opt||{};
  var PDFLib=window.PDFLib,PW=595.28,PH=841.89,page=doc.addPage([PW,PH]);
  var pr=paper.getBoundingClientRect(),sx=PW/pr.width,sy=PH/pr.height;
  function pc(v){
@@ -7708,23 +7738,40 @@ async function drawPrintPaperVector(doc,font,ascii,asciiBold,paper,win){
    }
   });
  }
- function walk(el){
+ async function walk(el){
   if(el.nodeName==='svg'){drawSvg(el);return}
   if(el.nodeName==='SCRIPT'||el.nodeName==='STYLE')return;
   var cs=win.getComputedStyle(el),q=el.getBoundingClientRect();
+  /* 真题图表：嵌入原始 PNG/JPEG 位图，不做二次截图，保证原图清晰度 */
+  if(el.nodeName==='IMG'){
+   var src=el.getAttribute('src')||'';
+   var m=/^data:image\/(png|jpeg|jpg);base64,([\s\S]+)$/i.exec(src);
+   if(m&&q.width>0&&q.height>0){
+    try{
+     var bin=atob(m[2]),arr=new Uint8Array(bin.length);
+     for(var k=0;k<bin.length;k++)arr[k]=bin.charCodeAt(k);
+     var im=/png/i.test(m[1])?await doc.embedPng(arr):await doc.embedJpg(arr);
+     page.drawImage(im,{x:(q.left-pr.left)*sx,y:PH-(q.top+q.height-pr.top)*sy,width:q.width*sx,height:q.height*sy});
+    }catch(e){}
+   }
+   return;
+  }
   /* 跨零点固定时段可能在 DOM 里算出超高白底，画出来会盖住页眉；这类只保留文字不画底 */
   var hugeFx=String(el.className||'').indexOf('fx')>=0&&q.height>pr.width/210*40;
   if(q.width>0&&q.height>0&&!hugeFx)drawBox(el,cs,q);
-  Array.prototype.forEach.call(el.childNodes,function(n){
+  for(var i=0;i<el.childNodes.length;i++){
+   var n=el.childNodes[i];
    if(n.nodeType===3)drawTextNode(n,el,cs);
-   else if(n.nodeType===1)walk(n);
-  });
+   else if(n.nodeType===1)await walk(n);
+  }
  }
- /* 淡格线：矢量画，不出噪点 */
- var grid=col('#EDF1EA'),step=7/25.4*72;
- for(var gx=0;gx<=PW+.1;gx+=step)page.drawLine({start:{x:gx,y:0},end:{x:gx,y:PH},thickness:.35,color:grid});
- for(var gy=0;gy<=PH+.1;gy+=step)page.drawLine({start:{x:0,y:gy},end:{x:PW,y:gy},thickness:.35,color:grid});
- Array.prototype.forEach.call(paper.childNodes,function(n){if(n.nodeType===1)walk(n)});
+ /* 淡格线：矢量画，不出噪点；试卷/答题卡不画网格 */
+ if(opt.grid!==false){
+  var grid=col('#EDF1EA'),step=7/25.4*72;
+  for(var gx=0;gx<=PW+.1;gx+=step)page.drawLine({start:{x:gx,y:0},end:{x:gx,y:PH},thickness:.35,color:grid});
+  for(var gy=0;gy<=PH+.1;gy+=step)page.drawLine({start:{x:0,y:gy},end:{x:PW,y:gy},thickness:.35,color:grid});
+ }
+ for(var ci=0;ci<paper.childNodes.length;ci++){var cn=paper.childNodes[ci];if(cn.nodeType===1)await walk(cn)}
 }
 /* v220：把生成的文件落到用户能拿到的地方（PDF/JSON/Excel 通用）。
    APK(WebView) 里 <a download>+blob: 不会真正存文件，必须走原生 WatchGuard.saveFile 写盘；

@@ -11,6 +11,13 @@ function boxCenter(n,li){
          CARD.top+row*CARD.rowH+CARD.numH+li*CARD.optH+CARD.optH/2];
 }
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+/* 矢量 PDF 用 DroidSans 字体不含圈号/中文引号等符号，打印前统一替换成可绘制字符，避免方框 */
+function symClean(t){
+ return String(t||'').replace(/[①②③④⑤⑥⑦⑧⑨⑩“”‘’·—–−×÷√℃βπ★△]/g,function(c){
+  return {'①':'(1)','②':'(2)','③':'(3)','④':'(4)','⑤':'(5)','⑥':'(6)','⑦':'(7)','⑧':'(8)','⑨':'(9)','⑩':'(10)',
+   '“':'"','”':'"','‘':"'",'’':"'",'·':'.','—':'-','–':'-','−':'-','×':'x','÷':'/','√':'根号','℃':'度','β':'beta','π':'pi','★':'*','△':'^'}[c]||c;
+ });
+}
 
 /* ---------- 1. Markdown 真题 → A4 试卷（隐藏答案与解析） ---------- */
 function mdToPaper(md,title){
@@ -21,7 +28,7 @@ function mdToPaper(md,title){
  s=s.replace(/^>\s*候选采集稿.*$/gm,'');
  var lines=s.split('\n'),out=[],inQ=false,cur=null,titleLine=title||'',skip=false;
  function fmt(t){
-  var x=esc(t);
+  var x=esc(symClean(t));
   x=x.replace(/&lt;ins&gt;((?:&amp;nbsp;|&nbsp;|\s| )+)&lt;\/ins&gt;/g,'<span class="blank"></span>');
   x=x.replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>');
   return x;
@@ -33,8 +40,8 @@ function mdToPaper(md,title){
   if(/^##\s+题型与作答说明/.test(l)){skip=true;continue}
   if(skip){if(/^##\s+/.test(l)){skip=false}else continue}
   if(/^##\s+题目\s*$/.test(l)){flush();inQ=false;continue}
-  if(/^##\s+材料\s*\d+/.test(l)){flush();inQ=false;out.push('<div class="mat">'+esc(l.replace(/^##\s+/,''))+'</div>');continue}
-  if(/^##\s+/.test(l)){flush();inQ=false;out.push('<div class="sec">'+esc(l.replace(/^##\s+/,''))+'</div>');continue}
+  if(/^##\s+材料\s*\d+/.test(l)){flush();inQ=false;out.push('<div class="mat">'+esc(symClean(l.replace(/^##\s+/,'')))+'</div>');continue}
+  if(/^##\s+/.test(l)){flush();inQ=false;out.push('<div class="sec">'+esc(symClean(l.replace(/^##\s+/,'')))+'</div>');continue}
   var qm=l.match(/^###\s+第\s*(\d+)\s*题/);
   if(qm){flush();inQ=true;cur={n:+qm[1],body:[]};continue}
   var im=l.match(/^!\[[^\]]*\]\(([^)]+)\)$/);
@@ -76,7 +83,7 @@ function paperHTML(md,title){
  +'.blank{display:inline-block;border-bottom:1px solid #333;min-width:24px;height:1em;vertical-align:-.15em}'
  +'.tab{border-collapse:collapse;width:100%;font-size:9pt;margin:5px 0}.tab td{border:1px solid #888;padding:3px 6px}'
  +'.qb p{margin:0 0 3px}.opt{margin:1px 0 1px 10px}.fig{display:block;max-width:100%;margin:5px auto}.figmiss{font-size:8.5pt;color:#888;text-align:center;border:1px dashed #bbb;padding:8px;margin:4px 0}'
- +'</style></head><body><div class="hd"><h1>'+esc(r.title)+'</h1><div class="sub">姓名 ____________　准考证号 ____________________　考场纪律：独立作答，限时训练</div></div>'
+ +'</style></head><body><div class="hd"><h1>'+esc(symClean(r.title))+'</h1><div class="sub">姓名 ____________　准考证号 ____________________　考场纪律：独立作答，限时训练</div></div>'
  +'<div class="notice"><b>注意事项：</b>1. 本试卷仅用于限时刷题训练，答案与解析已隐去；2. 用 2B 铅笔在配套《通用答题卡》上填涂，不要直接在试卷上作答；3. 到点立即停笔，对答案后把错题错因写进错题本。</div>'
  +r.html+'</body></html>';
 }
@@ -167,8 +174,74 @@ function preview(html,name,toast,pad){
  return true;
 }
 function openPrintDoc(html,title){return preview(html,title)}
-/* 直接导出 PDF：隐藏 iframe 按 A4 高度分片截图 → jsPDF 逐页 → 走 APP 的 deliverBlob 落地 */
+/* v275：优先矢量 PDF（复用 app.js 的 pdf-lib + DroidSans 引擎），文字可选中、无截图噪点；
+   清晰度与打印机测试页同级。旧截图版仅作降级备用。 */
 function exportPDF(html,name,pad){
+ var vec=window.KG_VECTOR_PDF;
+ if(vec&&vec.renderPapers)return exportPDFVector(html,name,pad,vec);
+ return exportPDFRaster(html,name,pad);
+}
+function paginateA4(fr,pad){
+ var doc=fr.contentDocument;
+ var mt=pad?Math.round(14/25.4*96):0,mb=pad?Math.round(13/25.4*96):0,mx=pad?Math.round(13/25.4*96):0;
+ var avail=1123-mt-mb;
+ var nodes=Array.prototype.filter.call(doc.body.childNodes,function(n){return n.nodeType===1&&!/^(SCRIPT|STYLE)$/.test(n.nodeName)});
+ /* 固定 A4 单页答题卡：坐标严格不变 */
+ if(!pad&&nodes.length===1&&/sheet/.test(nodes[0].className||'')){
+  var one=doc.createElement('div');one.className='paper';
+  one.style.cssText='position:relative;width:794px;height:1123px;box-sizing:border-box;overflow:hidden;background:#fff';
+  one.appendChild(nodes[0].cloneNode(true));
+  doc.body.innerHTML='';doc.body.style.cssText='margin:0;padding:0;width:794px;background:#fff';
+  doc.body.appendChild(one);
+  return [one];
+ }
+ var groups=[],cur=[],pageTop=mt;
+ nodes.forEach(function(el){
+  var r=el.getBoundingClientRect();if(!r.height)return;
+  if(cur.length&&r.bottom-pageTop>avail+1){groups.push(cur);cur=[];pageTop=r.top}
+  cur.push(el);
+ });
+ if(cur.length)groups.push(cur);
+ if(!groups.length)groups.push([]);
+ var papers=groups.map(function(g){
+  var p=doc.createElement('div');p.className='paper';
+  p.style.cssText='position:relative;width:794px;height:1123px;box-sizing:border-box;overflow:hidden;background:#fff;padding:'+mt+'px '+mx+'px '+mb+'px';
+  g.forEach(function(el){
+   var c=el.cloneNode(true),h=el.getBoundingClientRect().height;
+   if(h>avail){var sc=Math.max(.55,avail/h);c.style.zoom=sc}
+   p.appendChild(c);
+  });
+  return p;
+ });
+ /* 必须挂进 DOM，矢量引擎要用真实 getBoundingClientRect 坐标 */
+ doc.body.innerHTML='';doc.body.style.cssText='margin:0;padding:0;width:794px;background:#fff';
+ papers.forEach(function(p){doc.body.appendChild(p)});
+ return papers;
+}
+function exportPDFVector(html,name,pad,vec){
+ return new Promise(function(res,rej){
+  var fr=document.createElement('iframe');
+  fr.style.cssText='position:fixed;left:-99999px;top:0;width:794px;height:1123px;border:0';
+  var mt=pad?Math.round(14/25.4*96):0,mb=pad?Math.round(13/25.4*96):0,mx=pad?Math.round(13/25.4*96):0;
+  var ov='<style id="mdp-vec-override">html,body{margin:0!important;width:794px!important;min-height:0!important;background:#fff!important}'
+   +'body{padding:'+mt+'px '+mx+'px '+mb+'px!important;overflow:visible!important}</style>';
+  fr.srcdoc=String(html).replace(/<\/head>/i,ov+'</head>');
+  var tm=setTimeout(function(){try{fr.remove()}catch(e){};rej(new Error('矢量 PDF 渲染超时'))},120000);
+  fr.onload=function(){setTimeout(function(){
+   try{
+    var papers=paginateA4(fr,pad),win=fr.contentWindow;
+    vec.renderPapers(papers,win).then(function(r){
+     return Promise.resolve(vec.deliver(r.blob,name+'.pdf')).then(function(){return r});
+    }).then(function(r){clearTimeout(tm);fr.remove();res(r)})
+      .catch(function(e){clearTimeout(tm);try{fr.remove()}catch(x){};rej(e)});
+   }catch(e){clearTimeout(tm);try{fr.remove()}catch(x){};rej(e)}
+  },220)};
+  fr.onerror=function(){clearTimeout(tm);fr.remove();rej(new Error('打印页加载失败'))};
+  document.body.appendChild(fr);
+ });
+}
+/* 降级：隐藏 iframe 按 A4 高度分片截图 → jsPDF 逐页 → 走 APP 的 deliverBlob 落地 */
+function exportPDFRaster(html,name,pad){
  function load(src,chk){return new Promise(function(res,rej){
   if(chk())return res();
   var s=document.createElement('script');s.src=src;s.onload=res;s.onerror=function(){rej(new Error('加载 '+src+' 失败'))};document.head.appendChild(s);
