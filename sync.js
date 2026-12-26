@@ -74,13 +74,73 @@ function putPlainFile(path,text,msg){
   return req('/repos/'+CFG.owner+'/'+CFG.repo+'/contents/'+encodeURIComponent(path),{method:'PUT',body:body});
  });
 }
-var KINDLE_MISTAKE_KEYS=['id','module','subModule','sourceName','sourceDetail','qNo','content','answer','category','reasonCode','reasonDetail','fixMethod','concrete','baseDate','due','srs','rounds','difficulty','stemLabel','ocrText','ocrAnswer'];
+var KINDLE_MISTAKE_KEYS=['id','examType','sourceType','sourceName','sourceDetail','module','subModule','qNo','content','answer','ocrText','ocrAnswer','category','reasonCode','reasonDetail','fixMethod','concrete','baseDate','due','srs','rounds','difficulty','stemLabel','imgId','answerImgId','stemImgId','understandImgId','noteTerms','createdAt'];
 function kindleMistakesPayload(d){
  var items=(d&&Array.isArray(d.mistakes)?d.mistakes:[]).map(function(m){
   var o={};KINDLE_MISTAKE_KEYS.forEach(function(k){if(m[k]!==undefined)o[k]=m[k]});return o;
  });
  items.sort(function(a,b){return String(a.due||a.baseDate||'9999').localeCompare(String(b.due||b.baseDate||'9999'))});
- return JSON.stringify({schema:'kindle.mistakes/1',generatedAt:new Date().toISOString(),count:items.length,items:items});
+ return JSON.stringify({schema:'kindle.mistakes/2',generatedAt:new Date().toISOString(),count:items.length,items:items});
+}
+var KINDLE_NOTE_KEYS=['id','fcId','cardType','module','term','meaning','source','page','pitfall','orange','mistakeId','due','srs','rounds','links','createdAt'];
+function kindleNotesPayload(d){
+ var items=(d&&Array.isArray(d.notes)?d.notes:[]).map(function(n){
+  var o={};KINDLE_NOTE_KEYS.forEach(function(k){if(n[k]!==undefined)o[k]=n[k]});return o;
+ });
+ return JSON.stringify({schema:'kindle.notes/1',generatedAt:new Date().toISOString(),count:items.length,items:items});
+}
+/* 图片增量同步：只推云端 index.json 里还没有的题图/解析图，每轮限 6 张避免触发限速 */
+var KINDLE_IMG_BATCH=6;
+function idbAllImgs(){
+ return new Promise(function(res,rej){
+  if(typeof idbOpen!=='function'){rej(new Error('idbOpen 不可用'));return}
+  idbOpen().then(function(db){return new Promise(function(resolve,reject){
+   var tx=db.transaction('imgs','readonly'),out={},cur=tx.objectStore('imgs').openCursor();
+   cur.onsuccess=function(){var c=cur.result;if(c){out[c.key]=c.value;c.continue()}else{db.close();resolve(out)}};
+   cur.onerror=function(){try{db.close()}catch(e){}reject(cur.error)};
+  })}).catch(rej);
+ });
+}
+function putRawImg(path,b64,msg){
+ var url='/repos/'+CFG.owner+'/'+CFG.repo+'/contents/'+encodeURIComponent(path);
+ return req(url).then(function(cur){
+  var body={message:msg,content:b64};if(cur&&cur.sha)body.sha=cur.sha;
+  return req(url,{method:'PUT',body:body});
+ }).catch(function(e){
+  if(/404/.test(e.message))return req(url,{method:'PUT',body:{message:msg,content:b64}});
+  throw e;
+ });
+}
+function kindleImgSync(d){
+ var need={};
+ (d&&Array.isArray(d.mistakes)?d.mistakes:[]).forEach(function(m){
+  ['imgId','answerImgId','stemImgId','understandImgId'].forEach(function(k){if(m[k])need[m[k]]=1});
+ });
+ (d&&Array.isArray(d.notes)?d.notes:[]).forEach(function(n){
+  ['imgId','answerImgId'].forEach(function(k){if(n[k])need[n[k]]=1});
+ });
+ var needKeys=Object.keys(need);
+ if(!needKeys.length)return Promise.resolve(0);
+ return getFile('kindle-imgs/index.json').then(function(f){
+  var index={};try{index=f&&f.content?JSON.parse(f.content):{}}catch(e){}
+  return idbAllImgs().then(function(all){
+   var todo=needKeys.filter(function(k){return !index[k]&&typeof all[k]==='string'&&all[k].indexOf('data:image/')===0}).slice(0,KINDLE_IMG_BATCH);
+   if(!todo.length)return 0;
+   var chain=Promise.resolve(),changed=0;
+   todo.forEach(function(k){
+    chain=chain.then(function(){
+     var m=/^data:image\/(png|jpeg|jpg|webp|gif);base64,([\s\S]+)$/i.exec(all[k]);
+     if(!m||m[2].length>950000)return;
+     var ext=m[1].toLowerCase()==='jpeg'?'jpg':m[1].toLowerCase();
+     return putRawImg('kindle-imgs/'+k+'.'+ext,m[2].replace(/\s/g,''),'kindle img '+k)
+      .then(function(){index[k]=k+'.'+ext;changed++});
+    });
+   });
+   return chain.then(function(){
+    return changed?putPlainFile('kindle-imgs/index.json',JSON.stringify(index),'kindle-imgs index +'+changed).then(function(){return changed}):0;
+   });
+  });
+ });
 }
 
 function getData(){try{return JSON.parse(localStorage.getItem('tjfp_v5')||'{}')}catch(e){return {}}}
@@ -141,7 +201,13 @@ function doPush(reason){
   var payload={_ts:ts,_device:DEVICE,_app:window.APP_VER||'',data:data};
   return putFile('data.json',JSON.stringify(payload),'sync push '+DEVICE+' '+new Date(ts).toISOString())
    .then(function(){
-    return putPlainFile('kindle-mistakes.json',kindleMistakesPayload(data),'kindle mistakes '+DEVICE).catch(function(){});
+    return Promise.all([
+     putPlainFile('kindle-mistakes.json',kindleMistakesPayload(data),'kindle mistakes '+DEVICE),
+     putPlainFile('kindle-notes.json',kindleNotesPayload(data),'kindle notes '+DEVICE)
+    ]).catch(function(){});
+   })
+   .then(function(){
+    return kindleImgSync(data).catch(function(){});
    })
    .then(function(){
     clearTimeout(STATE.pushTimer);STATE.pushTimer=null;
@@ -242,5 +308,5 @@ function autoOn(){
 }
 function autoOff(){STATE.enabled=false;clearInterval(STATE.timer);clearTimeout(STATE.pushTimer);emit({type:'disabled'})}
 
-window.SYNC={available:STATE.available,status:status,on:on,push:push,pull:pull,schedulePush:schedulePush,autoOn:autoOn,autoOff:autoOff,get enabled(){return STATE.enabled},get cfg(){return CFG}};
+window.SYNC={available:STATE.available,status:status,on:on,push:push,pull:pull,schedulePush:schedulePush,autoOn:autoOn,autoOff:autoOff,kindleImgSync:function(){return kindleImgSync(getData())},get enabled(){return STATE.enabled},get cfg(){return CFG}};
 })();
