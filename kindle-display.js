@@ -50,49 +50,87 @@ function markLocal(t,k){
   var snap=safe(buildSnapshot,null);
   if(!snap)return;
   var row=(snap.rows||[]).find(function(r){return r.id===k});
-  if(row)checkTsMap(snap.date)[rowKey(row)]=stampNow();
+  if(row&&row.kind!=='hub')checkTsMap(snap.date)[rowKey(row)]=stampNow();
  }catch(e){}
 }
 
+function fmtMin(m){
+ m=Math.max(0,Math.min(1439,Math.round(Number(m)||0)));
+ return ('0'+Math.floor(m/60)).slice(-2)+':'+('0'+(m%60)).slice(-2);
+}
+function fmtSpan(m){
+ m=Math.max(1,Math.round(Number(m)||0));
+ return m>=60?(Math.floor(m/60)+' 小时'+(m%60?' '+('0'+(m%60)).slice(-2)+' 分钟':'')):(m+' 分钟');
+}
+function minOf(s){var p=String(s||'0:0').split(':');return (parseInt(p[0],10)||0)*60+(parseInt(p[1],10)||0);}
+
+/* 与工作台「今日安排」严格同源：buildPlan + wakeShiftFixed(currentFixed) + 跨午夜合并
+   + 闪卡/知识点聚合，不筛选非学习固定时段、不截断条目。 */
 function buildSnapshot(){
  var t=(typeof today==='function')?today():new Date().toISOString().slice(0,10);
  var d=new Date(t+'T00:00:00');
  var wk=['日','一','二','三','四','五','六'][d.getDay()];
- var plan=safe(function(){return (typeof buildPlan==='function')?buildPlan(t):{assigned:[]}},{assigned:[]});
- var fixed=safe(function(){
+ var plan=safe(function(){return (typeof buildPlan==='function')?buildPlan(t):{assigned:[],overflow:[]}},{assigned:[],overflow:[]});
+ var fixed2=safe(function(){
   return (typeof wakeShiftFixed==='function'&&typeof currentFixed==='function')?wakeShiftFixed(currentFixed(t),t):[];
  },[]);
  var fdone=safe(function(){return (typeof fixedDoneMap==='function')?fixedDoneMap(t):{}},{});
- var rows=[],seen={};
+ var rows=[];
 
- function add(r){
-  if(!r||!r.label)return;
-  var k=r.start+'|'+r.label;
-  if(seen[k])return;
-  seen[k]=1;
-  r.key=k;
-  rows.push(r);
- }
+ function add(r){if(r&&r.label)rows.push(r)}
  (plan.assigned||[]).forEach(function(a){
   var task=a.task||{},rc=task.custom||{};
   var showReal=rc.type==='recite'&&rc.start!=null&&rc.end!=null;
   var st=showReal?rc.start:a.start,en=showReal?rc.end:a.end;
   if(st==null)return;
   var key=task.key||'';
-  var done=(typeof doneScore==='function')?safe(function(){return doneScore(t,key)>=1},false):false;
-  var sub=task.source||'AI 备考计划';
-  if(task.dispEst||task.est)sub+=' · '+Math.round(Number(task.dispEst||task.est))+' 分钟';
-  add({start:hhmm(st),end:hhmm(en==null?st+30:en),label:String(task.label||a.label||''),sub:sub,done:!!done,kind:'task',id:key});
+  var dn=(typeof isDone==='function')?safe(function(){return isDone(t,key)},false):false;
+  var est=task.dispEst!=null?task.dispEst:task.est;
+  add({start:hhmm(st),end:hhmm(en==null?st+30:en),label:String(task.label||a.label||''),
+   sub:fmtMin(st)+' – '+fmtMin(en==null?st+30:en)+' · '+fmtSpan(est),
+   done:!!dn,kind:'task',id:key,source:task.source||'',_m:st});
  });
- (fixed||[]).forEach(function(f){
-  if(!f||!f.label||f.start==null||!f.study)return;
-  var st=(typeof minOf==='function')?minOf(f.start):0;
-  var en=(typeof minOf==='function')?minOf(f.end||f.start):st+30;
-  if(en>=1440)en=1440;
-  add({start:hhmm(st),end:hhmm(en),label:String(f.label),sub:f.study?'固定时段 · 计入学习':'固定时段',done:!!fdone[f.id],kind:'fixed',id:String(f.id)});
+ var fixedRows=[],skipMate={},mateEnd={};
+ fixed2.forEach(function(f){
+  var en=minOf(f.end),late=en>=1440||(en>0&&en<minOf(f.start));
+  if(!late)return;
+  var mate=fixed2.find(function(x){return x.id!==f.id&&x.label===f.label&&minOf(x.start)===0&&minOf(x.end)>0&&minOf(x.end)<1440});
+  if(mate){skipMate[mate.id]=1;mateEnd[f.id]=minOf(mate.end)}
  });
- rows.sort(function(a,b){return a.start<b.start?-1:a.start>b.start?1:0});
- if(rows.length>12)rows=rows.slice(0,12);
+ fixed2.forEach(function(f){
+  if(skipMate[f.id])return;
+  var st=minOf(f.start),en=minOf(f.end),late=en>=1440||(en>0&&en<st);
+  if(late){
+   var endMin=mateEnd[f.id]!=null?mateEnd[f.id]:en;
+   fixedRows.push({startMin:st,label:f.label,endHint:fmtMin(endMin),est:Math.max(1,1440-st+endMin),study:!!f.study,id:f.id});
+   return;
+  }
+  fixedRows.push({startMin:st,label:f.label,endHint:'',est:Math.max(1,en-st),study:!!f.study,id:f.id});
+ });
+ fixedRows.forEach(function(f){
+  var st=f.startMin,en=st+f.est;
+  add({start:hhmm(st),end:hhmm(en),label:String(f.label),
+   sub:fmtMin(st)+' – '+(f.endHint?'次日 '+f.endHint:fmtMin(en))+' · '+fmtSpan(f.est),
+   done:!!fdone[f.id],kind:'fixed',id:String(f.id),study:!!f.study,source:'固定时段',_m:st});
+ });
+ rows.sort(function(a,b){return a._m-b._m});
+ function hubRow(title,kind,list){
+  var dn=list.filter(function(r){return !!r.done}).length;
+  var st=Math.min.apply(null,list.map(function(r){return minOf(r.start)}));
+  return {start:hhmm(st),end:hhmm(st),label:title,
+   sub:fmtMin(st)+' · '+list.length+(kind==='flash'?'道':'条')+' · '+dn+'✓',
+   done:dn===list.length,kind:'hub',id:'hub-'+kind,source:'背诵',_m:st};
+ }
+ var flashRows=rows.filter(function(r){return r.source==='闪卡'||r.source==='到期闪卡'}),
+     noteRows=rows.filter(function(r){return r.source==='知识点'||r.source==='到期知识点'});
+ var out=[],flashDone=false,noteDone=false;
+ rows.forEach(function(r){
+  if(r.source==='闪卡'||r.source==='到期闪卡'){if(!flashDone){flashDone=true;out.push(hubRow('今日闪卡','flash',flashRows))}return}
+  if(r.source==='知识点'||r.source==='到期知识点'){if(!noteDone){noteDone=true;out.push(hubRow('今日知识点','note',noteRows))}return}
+  out.push(r);
+ });
+ rows=out.slice(0,60);
+ rows.forEach(function(r){delete r._m});
  var doneN=0;rows.forEach(function(r){if(r.done)doneN++});
 
  var nc=null;
@@ -170,7 +208,7 @@ function pullChecks(){
     var v=payload.checks[key],at=v&&v.at;
     if(!at||(ts[key]&&ts[key]>=at))return;
     var row=(snap.rows||[]).find(function(r){return rowKey(r)===key});
-    if(!row)return;
+    if(!row||row.kind==='hub')return;
     ts[key]=at;
     var curDone=false;
     if(row.kind==='task'&&typeof isDone==='function')curDone=isDone(snap.date,row.id);
