@@ -65,6 +65,23 @@ function putFile(path,text,msg){
   });
  });
 }
+/* 明文镜像：给 Kindle 端直接读取错题（无需在 Lua 侧解 gzip），仍由工作台同源生成 */
+function utf8ToB64(s){var bytes=new TextEncoder().encode(s),bin='';for(var i=0;i<bytes.length;i++)bin+=String.fromCharCode(bytes[i]);return btoa(bin)}
+function putPlainFile(path,text,msg){
+ return getFile(path).then(function(cur){
+  var body={message:msg||'sync '+Date.now(),content:utf8ToB64(text)};
+  if(cur&&cur.sha)body.sha=cur.sha;
+  return req('/repos/'+CFG.owner+'/'+CFG.repo+'/contents/'+encodeURIComponent(path),{method:'PUT',body:body});
+ });
+}
+var KINDLE_MISTAKE_KEYS=['id','module','subModule','sourceName','sourceDetail','qNo','content','answer','category','reasonCode','reasonDetail','fixMethod','concrete','baseDate','due','srs','rounds','difficulty','stemLabel','ocrText','ocrAnswer'];
+function kindleMistakesPayload(d){
+ var items=(d&&Array.isArray(d.mistakes)?d.mistakes:[]).map(function(m){
+  var o={};KINDLE_MISTAKE_KEYS.forEach(function(k){if(m[k]!==undefined)o[k]=m[k]});return o;
+ });
+ items.sort(function(a,b){return String(a.due||a.baseDate||'9999').localeCompare(String(b.due||b.baseDate||'9999'))});
+ return JSON.stringify({schema:'kindle.mistakes/1',generatedAt:new Date().toISOString(),count:items.length,items:items});
+}
 
 function getData(){try{return JSON.parse(localStorage.getItem('tjfp_v5')||'{}')}catch(e){return {}}}
 function setData(o){localStorage.setItem('tjfp_v5',JSON.stringify(o))}
@@ -123,6 +140,9 @@ function doPush(reason){
  var commit=function(data,ts){
   var payload={_ts:ts,_device:DEVICE,_app:window.APP_VER||'',data:data};
   return putFile('data.json',JSON.stringify(payload),'sync push '+DEVICE+' '+new Date(ts).toISOString())
+   .then(function(){
+    return putPlainFile('kindle-mistakes.json',kindleMistakesPayload(data),'kindle mistakes '+DEVICE).catch(function(){});
+   })
    .then(function(){
     clearTimeout(STATE.pushTimer);STATE.pushTimer=null;
     localStorage.setItem('kg-sync-local-ts',String(ts));
