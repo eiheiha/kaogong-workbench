@@ -44,13 +44,18 @@ function checkTsMap(d){
  return ST.kindleCheckTs[d];
 }
 function rowKey(r){return String(r.start||'')+'|'+String(r.label||'')}
+/* 与工作台「今日安排」一致：任务行、以及 study=true 的固定学习段可打卡；
+   起床/吃饭/休息/睡觉等固定时段只作时间锚点，没有打卡方框。 */
+function isCheckable(r){
+ return !!(r && r.kind!=='hub' && (r.kind==='task' || (r.kind==='fixed' && r.study===true)));
+}
 function markLocal(t,k){
  if(applyingRemote)return;
  try{
   var snap=safe(buildSnapshot,null);
   if(!snap)return;
   var row=(snap.rows||[]).find(function(r){return r.id===k});
-  if(row&&row.kind!=='hub')checkTsMap(snap.date)[rowKey(row)]=stampNow();
+  if(isCheckable(row))checkTsMap(snap.date)[rowKey(row)]=stampNow();
  }catch(e){}
 }
 
@@ -77,7 +82,7 @@ function buildSnapshot(){
  var fdone=safe(function(){return (typeof fixedDoneMap==='function')?fixedDoneMap(t):{}},{});
  var rows=[];
 
- function add(r){if(r&&r.label)rows.push(r)}
+ function add(r){if(r&&r.label){r.checkable=isCheckable(r);rows.push(r)}}
  (plan.assigned||[]).forEach(function(a){
   var task=a.task||{},rc=task.custom||{};
   var showReal=rc.type==='recite'&&rc.start!=null&&rc.end!=null;
@@ -131,7 +136,8 @@ function buildSnapshot(){
  });
  rows=out.slice(0,60);
  rows.forEach(function(r){delete r._m});
- var doneN=0;rows.forEach(function(r){if(r.done)doneN++});
+ /* 进度只统计可打卡项，与工作台「今日安排」的完成率口径一致 */
+ var doneN=0,totalN=0;rows.forEach(function(r){if(r.checkable){totalN++;if(r.done)doneN++}});
 
  var nc=null;
  var list=safe(function(){return (ST.countdowns||[]).slice().sort(function(a,b){return a.date<b.date?-1:1})},[]);
@@ -149,7 +155,7 @@ function buildSnapshot(){
   streak:safe(function(){return streak()},0),
   countdown:nc,
   done:doneN,
-  total:rows.length,
+  total:totalN,
   rows:rows,
   generatedAt:new Date().toISOString()
  };
@@ -208,7 +214,7 @@ function pullChecks(){
     var v=payload.checks[key],at=v&&v.at;
     if(!at||(ts[key]&&ts[key]>=at))return;
     var row=(snap.rows||[]).find(function(r){return rowKey(r)===key});
-    if(!row||row.kind==='hub')return;
+    if(!isCheckable(row))return;
     ts[key]=at;
     var curDone=false;
     if(row.kind==='task'&&typeof isDone==='function')curDone=isDone(snap.date,row.id);
