@@ -1,15 +1,17 @@
 /* kindle-display.js
- * 把工作台「今日安排」导出成轻量明文快照，供 Kindle 常亮显示屏读取。
- * 复用现有私有仓库（SYNC.cfg 指向 kaogong-sync），只读单向：Kindle 永不写回，
- * 不会与手机/电脑的 mergeReplay 冲突。token 仍由各端单独配置，不写死在源码里。
+ * 工作台「今日安排」↔ Kindle 常亮显示屏双向同步。
+ * - 工作台改动 → kindle-display.json 快照 → Kindle 定时拉取（离线看缓存）
+ * - Kindle 点方框打卡 → kindle-display-checks.json → 工作台按「最后改动时间」合并
+ * 冲突规则：同一条目以最后改动时间为准（ISO8601 UTC 时间戳比较）。
  */
 (function(){
 'use strict';
 var PATH='kindle-display.json';
+var CHECKS_PATH='kindle-display-checks.json';
 var HASH_KEY='kg-kindle-display-hash';
 var PREVIEW_KEY='kg-kindle-display-preview';
 var SCHEMA='kaogong.kindle.display/1';
-var lastHash='',timer=null,debounce=null,busy=false;
+var lastHash='',timer=null,debounce=null,busy=false,pulling=false,applyingRemote=false;
 
 function safe(fn,fallback){try{return fn()}catch(e){return fallback}}
 function hhmm(m){
@@ -26,9 +28,30 @@ function b64(s){
  for(var i=0;i<bytes.length;i++)bin+=String.fromCharCode(bytes[i]);
  return btoa(bin);
 }
+function unb64(s){
+ var bin=atob(s),bytes=new Uint8Array(bin.length);
+ for(var i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
+ return new TextDecoder().decode(bytes);
+}
 function cfg(){
  var c=(window.SYNC&&window.SYNC.cfg)||null;
  return (c&&c.token)?c:null;
+}
+function stampNow(){return new Date().toISOString()}
+function checkTsMap(d){
+ ST.kindleCheckTs=ST.kindleCheckTs||{};
+ ST.kindleCheckTs[d]=ST.kindleCheckTs[d]||{};
+ return ST.kindleCheckTs[d];
+}
+function rowKey(r){return String(r.start||'')+'|'+String(r.label||'')}
+function markLocal(t,k){
+ if(applyingRemote)return;
+ try{
+  var snap=safe(buildSnapshot,null);
+  if(!snap)return;
+  var row=(snap.rows||[]).find(function(r){return r.id===k});
+  if(row)checkTsMap(snap.date)[rowKey(row)]=stampNow();
+ }catch(e){}
 }
 
 function buildSnapshot(){
@@ -47,6 +70,7 @@ function buildSnapshot(){
   var k=r.start+'|'+r.label;
   if(seen[k])return;
   seen[k]=1;
+  r.key=k;
   rows.push(r);
  }
  (plan.assigned||[]).forEach(function(a){
@@ -58,17 +82,17 @@ function buildSnapshot(){
   var done=(typeof doneScore==='function')?safe(function(){return doneScore(t,key)>=1},false):false;
   var sub=task.source||'AI 备考计划';
   if(task.dispEst||task.est)sub+=' · '+Math.round(Number(task.dispEst||task.est))+' 分钟';
-  add({start:hhmm(st),end:hhmm(en==null?st+30:en),label:String(task.label||a.label||''),sub:sub,done:!!done});
+  add({start:hhmm(st),end:hhmm(en==null?st+30:en),label:String(task.label||a.label||''),sub:sub,done:!!done,kind:'task',id:key});
  });
  (fixed||[]).forEach(function(f){
   if(!f||!f.label||f.start==null||!f.study)return;
   var st=(typeof minOf==='function')?minOf(f.start):0;
   var en=(typeof minOf==='function')?minOf(f.end||f.start):st+30;
   if(en>=1440)en=1440;
-  add({start:hhmm(st),end:hhmm(en),label:String(f.label),sub:f.study?'固定时段 · 计入学习':'固定时段',done:!!fdone[f.id]});
+  add({start:hhmm(st),end:hhmm(en),label:String(f.label),sub:f.study?'固定时段 · 计入学习':'固定时段',done:!!fdone[f.id],kind:'fixed',id:String(f.id)});
  });
  rows.sort(function(a,b){return a.start<b.start?-1:a.start>b.start?1:0});
- if(rows.length>9)rows=rows.slice(0,9);
+ if(rows.length>12)rows=rows.slice(0,12);
  var doneN=0;rows.forEach(function(r){if(r.done)doneN++});
 
  var nc=null;
@@ -125,6 +149,49 @@ function push(force){
   .then(function(v){busy=false;return v});
 }
 
+/* 拉取 Kindle 勾选回传，按「最后改动时间」合并；只在云端时间晚于本地时应用 */
+function pullChecks(){
+ if(pulling)return Promise.resolve(false);
+ var c=cfg();
+ if(!c)return Promise.resolve(false);
+ pulling=true;
+ var repo='/repos/'+c.owner+'/'+c.repo+'/contents/'+CHECKS_PATH;
+ return api(repo,c.token,'GET').then(function(obj){
+  if(!obj||!obj.content)return false;
+  var payload;
+  try{payload=JSON.parse(unb64(obj.content.replace(/\s+/g,'')))}catch(e){return false}
+  if(!payload||typeof payload.checks!=='object')return false;
+  var snap=safe(buildSnapshot,null);
+  if(!snap)return false;
+  var ts=checkTsMap(snap.date),changed=false;
+  applyingRemote=true;
+  try{
+   Object.keys(payload.checks||{}).forEach(function(key){
+    var v=payload.checks[key],at=v&&v.at;
+    if(!at||(ts[key]&&ts[key]>=at))return;
+    var row=(snap.rows||[]).find(function(r){return rowKey(r)===key});
+    if(!row)return;
+    ts[key]=at;
+    var curDone=false;
+    if(row.kind==='task'&&typeof isDone==='function')curDone=isDone(snap.date,row.id);
+    else if(row.kind==='fixed')curDone=!!fixedDoneMap(snap.date)[row.id];
+    if(!!curDone!==!!v.done){
+     if(row.kind==='task'&&typeof toggleDone==='function')toggleDone(snap.date,row.id);
+     else if(row.kind==='fixed'&&typeof toggleFixedDone==='function')toggleFixedDone(row.id);
+     changed=true;
+    }
+   });
+  }finally{applyingRemote=false}
+  if(changed){
+   try{save()}catch(e){}
+   if(typeof renderWork==='function')safe(renderWork);
+   schedule();
+  }
+  return changed;
+ }).catch(function(e){console.warn('[kindle-display] 拉取勾选失败',e.message||e);return false})
+  .then(function(v){pulling=false;return v});
+}
+
 function schedule(){
  clearTimeout(debounce);
  debounce=setTimeout(function(){push(false)},1200);
@@ -132,15 +199,27 @@ function schedule(){
 
 function init(){
  try{lastHash=localStorage.getItem(HASH_KEY)||''}catch(e){}
+ /* 记录工作台本地打勾时间，保证不被 Kindle 的旧勾选覆盖 */
+ if(typeof window.toggleDone==='function'){
+  var _td=window.toggleDone;
+  window.toggleDone=function(t,k){var r=_td.apply(this,arguments);markLocal(t,k);return r};
+ }
+ if(typeof window.toggleFixedDone==='function'){
+  var _tfd=window.toggleFixedDone;
+  window.toggleFixedDone=function(id){var r=_tfd.apply(this,arguments);var t=(typeof viewDay==='function')?viewDay():today();markLocal(t,String(id));return r};
+ }
  setTimeout(function(){push(false)},2500);
  timer=setInterval(function(){push(false)},60000);
+ pullTimer=setInterval(pullChecks,30000);
+ setTimeout(pullChecks,3000);
  if(window.SYNC&&typeof window.SYNC.on==='function'){
   window.SYNC.on(function(ev){if(ev&&(ev.type==='push-ok'||ev.type==='pull-changed'))schedule()});
  }
  /* 兜底：工作台任意本地改动（打勾、重排、导入）60 秒内也会反映到快照 */
- document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible')schedule()});
+ document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible'){schedule();pullChecks()}});
 }
+var pullTimer=null;
 
-window.KINDLE_DISPLAY={build:buildSnapshot,push:push,schema:SCHEMA};
+window.KINDLE_DISPLAY={build:buildSnapshot,push:push,pullChecks:pullChecks,schema:SCHEMA};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
 })();
