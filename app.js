@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v287';
+var APP_VER='v288';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -1478,6 +1478,12 @@ function classDrillSheet(d,id){
  var h='<h2>'+esc(x.title)+'</h2><div class="note">规定时段 <b>'+esc(w.label||'不限')+'</b> · 限时 <b>'+num(x.mins)+'</b> 分钟 · 达标线 '+esc(x.target||'—')+'<br>按时交卷：达标 +30 / 未达标 +10 两；超时交卷：达标 +15 / 未达标 0 两。到点自动收卷，交卷同步在今日安排打勾。</div>';
  h+='<div id="class-drill-clock" style="font-size:30px;font-weight:700;text-align:center;padding:10px 0;color:var(--amber);font-variant-numeric:tabular-nums;">--:--</div>';
  h+='<div class="grid2" style="margin-top:6px;"><div><label class="tiny muted">得分（对题数 / 采点数）</label><input id="cd-score" type="text" value="'+(rec&&rec.score!=null?esc(rec.score):'')+'" placeholder="如 17/20"></div><div><label class="tiny muted">是否达标</label><select id="cd-pass"><option value="1"'+(rec&&rec.pass?' selected':'')+'>达标</option><option value="0"'+(rec&&!rec.pass?' selected':'')+'>未达标</option></select></div></div>';
+ var rs2=reciteSessionStats();
+ if(/背诵|闪卡/.test(x.title||'')&&rs2.total){
+  h+='<div class="note teal" style="margin-top:8px;line-height:1.7;">📊 本段背诵实测：<b>'+rs2.total+'</b> 项'+(rs2.fc?'（闪卡 '+rs2.fc+' 张）':'')+' · 会了 '+rs2.good+' / 模糊 '+rs2.hard+' / 不会 '+rs2.again+' · 约 '+rs2.minutes+' 分<br>'
+   +'<button class="toggle" data-act="class-drill-fill-recite" data-v="'+rs2.good+'/'+rs2.total+'">填入「会了 '+rs2.good+'/'+rs2.total+'」</button> '
+   +'<button class="toggle" data-act="class-drill-fill-recite" data-v="'+(rs2.good+rs2.hard)+'/'+rs2.total+'">填入「过关 '+(rs2.good+rs2.hard)+'/'+rs2.total+'」</button></div>';
+ }
  h+='<div class="row" style="margin-top:12px;"><button class="btn primary grow" data-act="class-drill-submit" data-id="'+esc(id)+'" data-d="'+esc(d)+'">✓ 交卷记分</button><button class="btn" data-act="sheet-close">稍后</button></div>';
  var startAt=pre||Date.now(),endTs=null;
  if(w.end!=null&&d===today()){var dt=new Date();dt.setHours(0,0,0,0);endTs=dt.getTime()+w.end*60000}
@@ -4997,9 +5003,30 @@ function reciteRestoreToday(){
  UI.reciteIdx=0;UI.reciteShow=false;save();renderRecite();toast('已恢复今天跳过的');
 }
 var RECITE_RATING=RATE_META;
+/* v288：背诵分段实测流水（每次评分自动记账，供交卷时直接看「这一段背了多少」） */
+function reciteLogAdd(type,id,rating,info){
+ var obj=type==='mistake'?getMistake(id):ST.notes.find(function(x){return x.id===id});
+ if(!ST.reciteLog||typeof ST.reciteLog!=='object'||Array.isArray(ST.reciteLog))ST.reciteLog={};
+ var d=today(),arr=ST.reciteLog[d]||[];
+ arr.push({ts:Date.now(),type:type,id:id,rating:normRating(rating),fc:!!(type==='note'&&obj&&obj.fcId),relearning:!!(info&&info.relearning)});
+ if(arr.length>500)arr=arr.slice(-500);
+ ST.reciteLog[d]=arr;
+ var days=Object.keys(ST.reciteLog);if(days.length>7)days.sort().slice(0,days.length-7).forEach(function(k){delete ST.reciteLog[k]});
+}
+function reciteSessionStats(){
+ var arr=(ST.reciteLog&&ST.reciteLog[today()])||[];
+ if(!arr.length)return {total:0,fc:0,good:0,hard:0,again:0,minutes:0};
+ var gap=15*60000,seg=[arr[arr.length-1]];
+ for(var i=arr.length-2;i>=0;i--){if(seg[0].ts-arr[i].ts>gap)break;seg.unshift(arr[i])}
+ var seen={};seg.forEach(function(x){seen[x.type+x.id]=x});
+ var out={total:0,fc:0,good:0,hard:0,again:0,minutes:Math.max(1,Math.round((seg[seg.length-1].ts-seg[0].ts)/60000))};
+ Object.keys(seen).forEach(function(k){var x=seen[k];out.total++;if(x.fc)out.fc++;if(x.rating in out)out[x.rating]++});
+ return out;
+}
 function reciteRate(type,id,msId,rating){
  var obj=type==='mistake'?getMistake(id):ST.notes.find(function(x){return x.id===id});if(!obj)return;
  var info=applyRating(type,obj,rating);
+ reciteLogAdd(type,id,rating,info);
  /* 「上一个」历史栈：记下刚背的这一项，供点快了回看（只读，不重复计数） */
  UI.reciteHist=UI.reciteHist||[];UI.reciteHist.push({type:type,id:id,msId:msId});
  var ms=ST.milestones.find(function(x){return x.id===msId});
@@ -5188,6 +5215,8 @@ function renderRecite(){
  var dist={again:0,hard:0,good:0};
  q.list.forEach(function(x){var o=x.type==='mistake'?getMistake(x.id):ST.notes.find(function(y){return y.id===x.id});dist[lastRating(o)||'good']++});
  h+='<div class="card"><div class="head"><h2>'+esc(msTitle)+'</h2><span class="pill teal">今天 '+done+' / '+target+'</span></div><div class="bar"><i style="width:'+Math.min(100,Math.round(done/(target||1)*100))+'%;background:#1D9E75"></i></div><div class="tiny muted">'+(bfList?'已选 '+target+' 项 · 剩余 '+bfList.length+' 项':'总进度 '+(ms.done||0)+'/'+ms.total)+' · 新 '+q.newCnt+' / 旧 '+q.oldCnt+'（约 1:2）· 未过关优先 → 半掌握 → 过关 · '+kindTxt+'</div><div class="tiny muted" style="margin-top:3px;">'+esc(targetNote)+'</div>';
+ var rs=reciteSessionStats();
+ h+='<div class="tiny" style="margin-top:6px;padding:6px 9px;background:#F1FAF6;border-radius:9px;color:#2B6E58;">📊 本段实测：已背 <b>'+rs.total+'</b> 项'+(rs.fc?'（闪卡 '+rs.fc+' 张）':'')+' · 会了 '+rs.good+' / 模糊 '+rs.hard+' / 不会 '+rs.again+' · 用时约 '+rs.minutes+' 分</div>';
  h+='<div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap"><span class="pill" style="background:#FCEBEB;color:#A32D2D">未过关 '+dist.again+'</span><span class="pill" style="background:#FAEEDA;color:#854F0B">半掌握 '+dist.hard+'</span><span class="pill" style="background:#E1F5EE;color:#0F6E56">过关 '+dist.good+'</span></div>';
  h+=bfList?'<button class="toggle" data-act="batch-focus-exit" style="margin-top:6px">退出本次复盘，回到常规队列</button>'
   :'<button class="toggle" data-act="ms-edit" data-id="'+ms.id+'" style="margin-top:6px">调整目标 / 每日用量（无时段时生效）</button></div>';
@@ -5475,7 +5504,8 @@ function renderWorkInner(){
   var pvBtn=r.preview?'<button class="toggle" data-act="preview-topics" data-key="'+esc(r.key)+'">看 '+r.preview.total+' 篇</button>':'';
   var tprepBtn=ro?'':'<button class="toggle" data-act="task-prep" data-k="'+esc(r.key)+'" data-label="'+esc(r.label||r.hi||'')+'" title="看这条要带什么资料、打印什么">📋 准备</button>';
   var pvBar=r.preview?('<div class="bar" style="margin-top:6px;height:5px;"><i style="width:'+Math.round(r.preview.done/r.preview.total*100)+'%;background:#1D9E75;"></i></div><div class="tiny muted" style="margin-top:2px;">资料已搞定 '+r.preview.done+' / '+r.preview.total+'</div>'):'';
-  parts.arrange+='<div style="display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-top:.5px solid #EFEFE9;"><span class="tiny muted" style="width:44px;flex:none;">'+fmtMin(r.start)+'</span><div style="flex:1;border-left:3px solid '+color+';padding-left:9px;min-width:0;"><div style="display:flex;justify-content:space-between;gap:6px;align-items:center;"><span class="check '+(dn?'on':'')+'" data-act="plan-done" data-key="'+esc(r.key)+'">'+(dn?'✓':'')+'</span>'+taskTitleHTML(r,dn)+logBtn+rbtn+'</div><div class="tiny muted">'+fmtMin(r.start)+' – '+fmtMin(r.end)+' · '+fmtSpan(r.dispEst!=null?r.dispEst:r.est)+' · '+(r.recite?'背诵':typeName(r.type))+(r.source?' · 来自'+esc(r.source):'')+(act!=null?' · 实际 '+fmtSpan(act):' · 未记耗时')+(pvBtn?' · '+pvBtn:'')+(focusBtn?' · '+focusBtn:'')+(tcourseBtn?' · '+tcourseBtn:'')+(tprepBtn?' · '+tprepBtn:'')+'</div>'+pvBar+'</div></div>';
+  var rsRow=(t2===today()&&/背诵|闪卡/.test(String(r.label||'')))?reciteSessionStats():null;
+  parts.arrange+='<div style="display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-top:.5px solid #EFEFE9;"><span class="tiny muted" style="width:44px;flex:none;">'+fmtMin(r.start)+'</span><div style="flex:1;border-left:3px solid '+color+';padding-left:9px;min-width:0;"><div style="display:flex;justify-content:space-between;gap:6px;align-items:center;"><span class="check '+(dn?'on':'')+'" data-act="plan-done" data-key="'+esc(r.key)+'">'+(dn?'✓':'')+'</span>'+taskTitleHTML(r,dn)+logBtn+rbtn+'</div><div class="tiny muted">'+fmtMin(r.start)+' – '+fmtMin(r.end)+' · '+fmtSpan(r.dispEst!=null?r.dispEst:r.est)+' · '+(r.recite?'背诵':typeName(r.type))+(r.source?' · 来自'+esc(r.source):'')+(act!=null?' · 实际 '+fmtSpan(act):' · 未记耗时')+(pvBtn?' · '+pvBtn:'')+(focusBtn?' · '+focusBtn:'')+(tcourseBtn?' · '+tcourseBtn:'')+(tprepBtn?' · '+tprepBtn:'')+(rsRow&&rsRow.total?' · <b style="color:#2E8B6B">📊 本段已背 '+rsRow.total+' 项</b>':'')+'</div>'+pvBar+'</div></div>';
  });
  if(!rows.length){
   parts.arrange+='<div class="empty" style="padding:14px;">'+(ro?cnDate(t)+' 还没有安排':'今天没有可排的任务')+'</div>';
@@ -10363,6 +10393,7 @@ document.addEventListener('click',function(e){
  var a=el.getAttribute('data-act'),id=el.getAttribute('data-id'),v=el.getAttribute('data-v');
  /* v285 阶段制刷题班 · 今日题单 */
  if(a==='class-drill-start'||a==='class-drill-edit'){classDrillSheet(el.getAttribute('data-d')||today(),el.getAttribute('data-id'));return}
+ if(a==='class-drill-fill-recite'){var se0=document.getElementById('cd-score');if(se0)se0.value=el.getAttribute('data-v')||'';toast('已填入本段实测数量');return}
  if(a==='class-drill-submit'){classDrillSubmit(el.getAttribute('data-d')||today(),el.getAttribute('data-id'));return}
  if(a==='class-settle'){classSettleDay(el.getAttribute('data-d')||today(),true);render();return}
  if(a==='class-phase-sheet'){classPhaseSheet();return}
