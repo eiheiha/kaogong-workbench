@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v288';
+var APP_VER='v289';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -1416,7 +1416,9 @@ function classDrillWindow(d,x){
  var em=cs&&cs.end!=null?num(cs.end):(x.end!=null&&String(x.end).indexOf(':')>=0?minOf(x.end):(sm!=null?sm+(num(x.mins)||15):null));
  return {start:sm,end:em,label:(sm!=null&&em!=null)?fmtMin(sm)+'–'+fmtMin(em):(x.start?String(x.start)+' 起':'')};
 }
+function classGraceDay(d){var from=classState().onTimeFrom;return !!(from&&dayDiff(from,d)<0)}
 function classDrillOnTime(d,x,now){
+ if(classGraceDay(d))return true;   /* 规则上线当天不追溯判超时 */
  var w=classDrillWindow(d,x);if(w.end==null)return true;
  var dt=new Date(now||Date.now());
  return d===fmtDate(dt)&&(dt.getHours()*60+dt.getMinutes())<=w.end;
@@ -1457,7 +1459,7 @@ function classDrillHTML(d){
  h+='<div class="tiny muted" style="margin-bottom:8px;">不要求满勤：本期交满 <b>'+p.pass+'</b> 次（共 '+p.assign+' 次）即退 50% 班费＋奖学金 <b>'+p.bonus+'</b> 两；当前已交 '+cnt+' 次。</div>';
  ds.forEach(function(x,i){
   var rec=l[x.id],run=UI.drillRun&&UI.drillRun.date===d&&UI.drillRun.id===x.id,w=classDrillWindow(d,x);
-  var st=rec?('<span class="pill '+(rec.onTime===false?'amber':'teal')+'">'+(rec.onTime===false?'超时已交':'按时已交')+(rec.score!=null?' '+esc(rec.score):'')+'</span>'):(run?'<span class="pill amber">⏱ 计时中</span>':((d===today()&&w.end!=null&&classNowMin()>w.end)?'<span class="pill amber">⏰ 已过时段</span>':'<span class="pill">待开始</span>'));
+  var st=rec?('<span class="pill '+(rec.onTime===false?'amber':'teal')+'">'+(rec.onTime===false?'超时已交':'按时已交')+(rec.score!=null?' '+esc(rec.score):'')+'</span>'):(run?'<span class="pill amber">⏱ 计时中</span>':((d===today()&&!classGraceDay(d)&&w.end!=null&&classNowMin()>w.end)?'<span class="pill amber">⏰ 已过时段</span>':'<span class="pill">待开始</span>'));
   h+='<div style="display:flex;gap:8px;align-items:center;padding:8px 0;border-top:.5px solid #EFEFE9;">';
   h+='<span class="tiny muted" style="width:16px;flex:none;">'+(i+1)+'.</span>';
   var lk=links[x.id],lkTxt=lk?(isDone(d,lk)?' · 今日安排 <b style="color:#2E8B6B">✓已打勾</b>':' · 交卷自动勾今日安排'):'';
@@ -1466,7 +1468,7 @@ function classDrillHTML(d){
   h+=rec?'<button class="toggle" data-act="class-drill-edit" data-id="'+esc(x.id)+'" data-d="'+esc(d)+'" style="flex:none;">改分</button>':'<button class="btn sm '+(run?'':'primary')+'" data-act="class-drill-start" data-id="'+esc(x.id)+'" data-d="'+esc(d)+'" style="flex:none;">'+(run?'继续':'开考')+'</button>';
   h+='</div>';
  });
- h+='<div class="tiny muted" style="margin-top:7px;padding:7px 9px;background:#FAEEDA;border-radius:9px;color:#7A4E0D;line-height:1.65;">按时交卷：达标 +30 / 未达标 +10 两；超时交卷：达标 +15 / 未达标 0 两；'+esc(c.cutoff)+' 前任一卡未交 → 娱乐券暂停售票 ＋ 暂扣 '+num(c.penalty)+' 两（本期达标全额退）· <button class="toggle" data-act="class-settle" data-d="'+esc(d)+'">立即结算</button></div>';
+ h+='<div class="tiny muted" style="margin-top:7px;padding:7px 9px;background:#FAEEDA;border-radius:9px;color:#7A4E0D;line-height:1.65;">'+(classGraceDay(d)?'<b>今晚不判超时（规则上线较晚）</b>，按按时档计分，'+esc(classState().onTimeFrom)+' 起正式执行；':'按时达标 +30 / 未达标 +10 两，超时达标 +15 / 未达标 0 两；')+esc(c.cutoff)+' 前任一卡未交 → 娱乐券暂停售票 ＋ 暂扣 '+num(c.penalty)+' 两（本期达标全额退）· <button class="toggle" data-act="class-settle" data-d="'+esc(d)+'">立即结算</button></div>';
  h+='<button class="btn wide sm" data-act="class-phase-sheet" style="margin-top:8px;">🏆 本期奖学金进度</button>';
  h+='</div>';
  return h;
@@ -1475,7 +1477,7 @@ function classDrillSheet(d,id){
  var x=classFindDrill(d,id);if(!x)return;
  var rec=(classLogOf(d)||{})[id],pre=UI.drillRun&&UI.drillRun.date===d&&UI.drillRun.id===id?UI.drillRun.startAt:0;
  var w=classDrillWindow(d,x);
- var h='<h2>'+esc(x.title)+'</h2><div class="note">规定时段 <b>'+esc(w.label||'不限')+'</b> · 限时 <b>'+num(x.mins)+'</b> 分钟 · 达标线 '+esc(x.target||'—')+'<br>按时交卷：达标 +30 / 未达标 +10 两；超时交卷：达标 +15 / 未达标 0 两。到点自动收卷，交卷同步在今日安排打勾。</div>';
+ var h='<h2>'+esc(x.title)+'</h2><div class="note">规定时段 <b>'+esc(w.label||'不限')+'</b> · 限时 <b>'+num(x.mins)+'</b> 分钟 · 达标线 '+esc(x.target||'—')+'<br>'+(classGraceDay(d)?'今晚不判超时（规则上线较晚），按时档计分；'+esc(classState().onTimeFrom)+' 起按时/超时分档生效。':'按时交卷：达标 +30 / 未达标 +10 两；超时交卷：达标 +15 / 未达标 0 两。')+'交卷同步在今日安排打勾。</div>';
  h+='<div id="class-drill-clock" style="font-size:30px;font-weight:700;text-align:center;padding:10px 0;color:var(--amber);font-variant-numeric:tabular-nums;">--:--</div>';
  h+='<div class="grid2" style="margin-top:6px;"><div><label class="tiny muted">得分（对题数 / 采点数）</label><input id="cd-score" type="text" value="'+(rec&&rec.score!=null?esc(rec.score):'')+'" placeholder="如 17/20"></div><div><label class="tiny muted">是否达标</label><select id="cd-pass"><option value="1"'+(rec&&rec.pass?' selected':'')+'>达标</option><option value="0"'+(rec&&!rec.pass?' selected':'')+'>未达标</option></select></div></div>';
  var rs2=reciteSessionStats();
