@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v283';
+var APP_VER='v284';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -3966,8 +3966,13 @@ var WAKE_ANCHORS=[
  {d:28,wake:390, bed:1380, grace:0}     /* 06:30 起 · 23:00 睡 */
 ];
 function wakePlanOf(d){
- var w=rampWeek(d),on=ST.wakeRamp!==false;
- var pl=ST.studyPlan,diff=(pl&&pl.start)?dayDiff(pl.start,d||today()):28;
+ var day=d||today(),w=rampWeek(day),on=ST.wakeRamp!==false;
+ var ov=(ST.wakeOnDate||{})[day];
+ if(ov&&/^\d{1,2}:\d{2}$/.test(ov)){
+  var om=minOf(ov),bm=(om-420+1440)%1440;
+  return {week:w,on:on,active:true,wake:ov,bed:fmtMin(bm),early:fmtMin(om+10),grace:20,deadline:fmtMin(om+30),override:true};
+ }
+ var pl=ST.studyPlan,diff=(pl&&pl.start)?dayDiff(pl.start,day):28;
  if(!on||diff<0||diff>=28){
   return {week:w,on:on,active:false,wake:'06:30',bed:'23:00',early:'06:40',grace:0,deadline:'06:40'};
  }
