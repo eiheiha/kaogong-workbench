@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v285';
+var APP_VER='v286';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -1333,6 +1333,8 @@ function entState(){
  if(!Array.isArray(e.ledger))e.ledger=[];
  /* v272：旧账平账默认次日生效，避免当天一次性把账房银两扣空 */
  if(!e.startDay){var nd=new Date();nd.setDate(nd.getDate()+1);e.startDay=nd.getFullYear()+'-'+String(nd.getMonth()+1).padStart(2,'0')+'-'+String(nd.getDate()).padStart(2,'0')}
+ /* v286：旧账清零基线——早于该日的记录不再计入旧账/平账，从该日起干净重记 */
+ if(!e.debtBaseline)e.debtBaseline='';
  return e;
 }
 function entReconcileReady(){return today()>=(entState().startDay||'')}
@@ -1340,6 +1342,13 @@ function entLog(cat,act,mins,silver,note){
  var e=entState(),d=today();
  e.ledger.push({ts:Date.now(),day:d,cat:cat,act:act,mins:mins,silver:silver,note:note||''});
  if(e.ledger.length>80)e.ledger=e.ledger.slice(-80);
+}
+/* v286：银两统一明细账（记录每笔收支与变动后余额） */
+function silverLog(delta,cat,note){
+ delta=Math.round(Number(delta)||0);if(!delta)return;
+ if(!Array.isArray(ST.silverLedger))ST.silverLedger=[];
+ ST.silverLedger.push({ts:Date.now(),day:today(),delta:delta,bal:Number((ST.game&&ST.game.silver))||0,cat:cat||'其它',note:note||''});
+ if(ST.silverLedger.length>300)ST.silverLedger=ST.silverLedger.slice(-300);
 }
 function entPrice(cat,mins){var t=entDef(cat);return t?Math.max(1,Math.round(mins*t.price/t.mins)):0}
 function entBanned(cat,day){var e=entState(),b=e.banned[day||today()]||[];return b.indexOf(cat)>=0}
@@ -1392,6 +1401,7 @@ function classSettleDay(d,manual){
  if(!c.fines[d]){
   c.fines[d]=c.penalty;
   if(ST.game)ST.game.silver=Math.max(0,(Number(ST.game.silver)||0)-c.penalty);
+  silverLog(-c.penalty,'题单暂扣','当日题单未清（达标全额退）');
   entLog('class','fine',0,-c.penalty,'题单未清暂扣（达标全额退）');
   save();if(manual)toast('今日题单未清 · 娱乐券暂停售票，暂扣 '+c.penalty+' 两');
  }else if(manual){toast('今日已暂扣 '+c.fines[d]+' 两，补齐交卷后自动恢复售票')}
@@ -1448,12 +1458,13 @@ function classDrillSubmit(d,id){
  var c=classState();c.log[d]=c.log[d]||{};
  var had=!!c.log[d][id];
  c.log[d][id]={submitted:true,score:score,pass:pass,ts:Date.now()};
- if(!had){var gain=pass?30:10;if(ST.game)ST.game.silver=(Number(ST.game.silver)||0)+gain;entLog('class','submit',0,gain,'交卷 '+x.title+' '+(score||''))}
+ if(!had){var gain=pass?30:10;if(ST.game)ST.game.silver=(Number(ST.game.silver)||0)+gain;silverLog(gain,'题单交卷',x.title+(pass?' 达标':' 未达标'));entLog('class','submit',0,gain,'交卷 '+x.title+' '+(score||''))}
  UI.drillClock=null;UI.drillRun=null;
  save();hideSheet();render();
  toast(!had?(pass?'已交卷 · +30 两':'已交卷 · +10 两'):'已更新得分');
  if(classDrillCleared(d)&&c.fines[d]){
   var back=c.fines[d];c.fines[d]=0;if(ST.game)ST.game.silver=(Number(ST.game.silver)||0)+back;
+  silverLog(back,'题单退还','补齐交卷退还暂扣');
   entLog('class','refund',0,back,'题单补齐退还暂扣');save();render();toast('题单已清 · 退还暂扣 '+back+' 两，娱乐券恢复');
  }
 }
@@ -1467,6 +1478,29 @@ function classPhaseSheet(){
  h+='<button class="btn wide" data-act="sheet-close" style="margin-top:10px">知道了</button>';
  showSheet(h,true);
 }
+function silverLedgerSheet(){
+ var lg=Array.isArray(ST.silverLedger)?ST.silverLedger.slice():[],inc=0,out=0;
+ lg.forEach(function(x){if(x.delta>0)inc+=x.delta;else out+=-x.delta});
+ var h='<h2>💰 银两明细</h2><div class="note">账房余额 <b>'+((ST.game&&ST.game.silver)||0)+' 两</b> · 共 '+lg.length+' 笔（从 v286 起逐笔记录，更早的变动无明细）</div>';
+ h+='<div class="grid3" style="margin:10px 0"><div class="metric"><div class="l">累计收入</div><div class="v">+'+inc+'</div></div><div class="metric"><div class="l">累计支出</div><div class="v">-'+out+'</div></div><div class="metric"><div class="l">净变动</div><div class="v">'+(inc-out>=0?'+':'')+(inc-out)+'</div></div></div>';
+ if(!lg.length){h+='<div class="empty" style="padding:14px">还没有明细记录，从今天起每笔银两收支都会记在这里。</div>'}
+ else{
+  var byDay={},order=[];
+  lg.reverse().forEach(function(x){var d=x.day||'未知';if(!byDay[d]){byDay[d]=[];order.push(d)}byDay[d].push(x)});
+  order.forEach(function(d){
+   h+='<div style="font-size:11px;color:var(--muted);font-weight:600;margin:10px 0 4px;">'+esc(d)+'</div>';
+   byDay[d].forEach(function(x){
+    var pos=x.delta>0;
+    h+='<div style="display:flex;gap:8px;align-items:center;padding:6px 0;border-top:.5px solid var(--line);font-size:12px;">'
+     +'<span style="font-weight:700;color:'+(pos?'var(--teal)':'var(--red)')+';min-width:44px;">'+(pos?'+':'')+x.delta+'</span>'
+     +'<span class="grow">'+esc(x.cat)+(x.note?' · '+esc(x.note):'')+'</span>'
+     +'<span class="tiny muted" style="flex:none;">余 '+x.bal+'</span></div>';
+   });
+  });
+ }
+ h+='<button class="btn wide" data-act="sheet-close" style="margin-top:12px">关闭</button>';
+ showSheet(h,true);
+}
 function entBuy(cat,mins){
  var t=entDef(cat);if(!t)return;
  var cs=classState(),d=today();
@@ -1476,6 +1510,7 @@ function entBuy(cat,mins){
  var cost=entPrice(cat,m),g=ST.game;
  if(g.silver<cost){toast('银两不够（需 '+cost+' 两）');return}
  g.silver-=cost;var w=e.wallets[cat];w.bal+=m;w.bought+=m;
+ silverLog(-cost,'娱乐券','买'+(t.name||cat)+' '+m+' 分');
  entLog(cat,'buy',m,-cost,'买券 '+m+' 分');
  save();renderGame();toast('🎟 '+t.name+' +'+m+' 分 · -'+cost+' 两');
 }
@@ -1486,6 +1521,7 @@ function entRefund(cat){
  var rate=Math.max(0,Math.min(1,Number(e.refundRate)||ENT_REFUND_RATE));
  var back=Math.round(entPrice(cat,m)*rate);
  w.bal=0;ST.game.silver+=back;
+ silverLog(back,'娱乐券','提前收工退 '+m+' 分');
  entLog(cat,'refund',m,back,'提前收工退 '+Math.round(rate*100)+'%');
  save();renderGame();toast('提前收工 · 退 '+back+' 两（'+m+' 分 × '+Math.round(rate*100)+'%）');
 }
@@ -1524,6 +1560,7 @@ function entSettle(day,dev,apps){
      var fine=times*ENT_FINE_SILVER;
      g.silver=Math.max(0,g.silver-fine);g.totalFine=(g.totalFine||0)+fine;
      o.fined=should;
+     silverLog(-fine,'娱乐券超时',t.name+'超额 '+o.mins+' 分');
      entLog(t.id,'over',over,-fine,'超时累计 '+o.mins+' 分');
      toast('⚠️ '+t.name+' 超额，扣 '+fine+' 两');changed=true;
     }else{entLog(t.id,'over',over,0,'宽限内');changed=true}
@@ -1550,10 +1587,12 @@ function entDebtOf(range){
   var dt=new Date(td+'T00:00:00');dt.setDate(dt.getDate()-6);
   lim=dt.getFullYear()+'-'+String(dt.getMonth()+1).padStart(2,'0')+'-'+String(dt.getDate()).padStart(2,'0');
  }
- var mins={phone:0,drama:0,game:0},cap=e.startDay||'';
+ var mins={phone:0,drama:0,game:0},cap=e.startDay||'',base=e.debtBaseline||'';
  ds.forEach(function(d){
   /* v273：旧账锁定在平账生效日前，生效日起的新时长由 entSettle 自动扣，避免重复平账/无限增长 */
   if(cap&&d>=cap)return;
+  /* v286：早于清零基线的历史旧账作废，从基线日起干净重记 */
+  if(base&&d<base)return;
   if(lim&&d<lim)return;
   var src={},cd=cloud[d]||{},ld=loc[d]||{};
   Object.keys(cd).forEach(function(dev){src[dev]=cd[dev].mins||{}});
@@ -1574,7 +1613,7 @@ function entDebtOf(range){
   var tickets=Math.ceil(debt/t.mins);
   return {id:t.id,name:t.name,icon:t.icon,hist:hist,done:done,debt:debt,tickets:tickets,cost:entPrice(t.id,debt),fullCost:tickets*t.price};
  });
- return {rows:rows,range:range||'all',days:ds.filter(function(d){return !(cap&&d>=cap)&&(!lim||d>=lim)}).length,
+ return {rows:rows,range:range||'all',days:ds.filter(function(d){return !(cap&&d>=cap)&&(!base||d>=base)&&(!lim||d>=lim)}).length,
   cost:rows.reduce(function(a,r){return a+r.cost},0),fullCost:rows.reduce(function(a,r){return a+r.fullCost},0)};
 }
 function entReconcile(range,only){
@@ -1588,6 +1627,7 @@ function entReconcile(range,only){
  rows.forEach(function(r){
   var t=entDef(r.id),m=r.tickets*t.mins,c=r.tickets*t.price,w=e.wallets[r.id];
   g.silver-=c;w.bal+=m;w.bought+=m;
+  silverLog(-c,'平旧账',t.name+' '+r.tickets+' 张');
   var used=Math.min(m,r.debt);w.bal=Math.max(0,w.bal-used);w.spent+=used;
   e.reconciled[r.id]=(e.reconciled[r.id]||0)+used;
   entLog(r.id,'reconcile',used,-c,'平旧账 '+r.tickets+' 张'+(m-used?(' · 余 '+(m-used)+' 分'):''));
@@ -2827,29 +2867,33 @@ function gmSettle(k,task,undo){
   var got=Math.round(p.silver*gmLvBonus());   // v197：等级加成后的实际银两
   g.claimedTasks[ck]={xp:p.xp,silver:got,attr:p.subj};
   gmAddXp(p.xp);g.silver+=got;gmAddAttr(p.subj,2);
+  silverLog(got,'任务打卡',(task&&(task.text||task.title)||k).slice(0,32));
   day.doneCount++;
   /* 签到奖：当天首次打卡，记进 day 供撤销时回退 */
-  if(!day.signed){day.signed=true;day.signXP=10;day.signSilver=5;gmAddXp(10);g.silver+=5}
+  if(!day.signed){day.signed=true;day.signXP=10;day.signSilver=5;gmAddXp(10);g.silver+=5;silverLog(5,'每日签到','当天首次打卡')}
   var total=(ST.tasks||[]).filter(function(t){return String(t.date||'')===today()}).length;
   if(!day.fullBonus&&total>0&&day.doneCount>=total){
-   day.fullBonus=true;day.fullXP=30;day.fullSilver=20;gmAddXp(30);g.silver+=20;g.hp=Math.min(100,g.hp+15);toast('🏅 今日全勤 +30XP +20两')
+   day.fullBonus=true;day.fullXP=30;day.fullSilver=20;gmAddXp(30);g.silver+=20;g.hp=Math.min(100,g.hp+15);silverLog(20,'全勤奖','当日任务全部完成');toast('🏅 今日全勤 +30XP +20两')
   }
   var chain=gmStreakDays();g.bestStreak=Math.max(g.bestStreak,chain);
-  GM_CHAIN.forEach(function(d){if(chain>=d&&g.chainClaimed.indexOf(d)<0){g.chainClaimed.push(d);g.silver+=d*5;toast('🔥 连签 '+d+' 天 +'+(d*5)+'两')}});
+  GM_CHAIN.forEach(function(d){if(chain>=d&&g.chainClaimed.indexOf(d)<0){g.chainClaimed.push(d);g.silver+=d*5;silverLog(d*5,'连签奖','连签 '+d+' 天');toast('🔥 连签 '+d+' 天 +'+(d*5)+'两')}});
  }else{
   var rec=g.claimedTasks[ck];if(!rec)return;
   // 回退本次任务收益（XP 直接减，不跨级回退等级；避免反复勾选刷分）
   g.xp=Math.max(0,g.xp-rec.xp);g.silver=Math.max(0,g.silver-rec.silver);
+  silverLog(-rec.silver,'撤销打卡',(task&&(task.text||task.title)||k).slice(0,32));
   if(rec.attr in g.attrs)g.attrs[rec.attr]=Math.max(0,g.attrs[rec.attr]-2);
   day.doneCount=Math.max(0,day.doneCount-1);
   // 回退全勤奖（如果是这次触发的）
   if(day.fullBonus&&day.doneCount<((ST.tasks||[]).filter(function(t){return String(t.date||'')===today()}).length)){
    g.xp=Math.max(0,g.xp-(day.fullXP||0));g.silver=Math.max(0,g.silver-(day.fullSilver||0));
+   silverLog(-(day.fullSilver||0),'撤销全勤','');
    day.fullBonus=false;day.fullXP=0;day.fullSilver=0;
   }
   // 回退签到奖（如果是这次触发的、且当天再无已完成打卡）
   if(day.signed&&day.doneCount===0){
    g.xp=Math.max(0,g.xp-(day.signXP||0));g.silver=Math.max(0,g.silver-(day.signSilver||0));
+   silverLog(-(day.signSilver||0),'撤销签到','');
    day.signed=false;day.signXP=0;day.signSilver=0;
   }
   delete g.claimedTasks[ck];
@@ -6666,7 +6710,7 @@ function gameBodyHTML(){
   var road=gmLevelRoadmap(),lv=g.lv,nx=null;
   for(var i=0;i<road.length;i++){if(road[i].lv>lv){nx=road[i];break}}
   h+='<div class="card" style="margin-bottom:10px"><div class="head" style="margin-bottom:6px"><h2>🗺 等级路线 · 21 级</h2><button class="btn sm" data-act="gm-road-toggle">'+(UI.gmRoadOpen?'收起 ▲':'展开 ▼')+'</button></div>';
-  h+='<div class="tiny muted" style="line-height:1.7">当前 Lv.'+lv+' 银两 ×'+gmLvBonus().toFixed(2)+(nx?('　→　Lv.'+nx.lv+'「'+esc(nx.name)+'」×'+nx.bonus.toFixed(2)+'（累计 '+nx.xp+' XP）'):'　·　已到满级')+'。等级只影响任务银两收益和称号，不锁任何功能——升级就涨收益、回满精力。</div>';
+  h+='<div class="tiny muted" style="line-height:1.7">当前 Lv.'+lv+' 银两 ×'+gmLvBonus().toFixed(2)+(nx?('　→　Lv.'+nx.lv+'「'+esc(nx.name)+'」×'+nx.bonus.toFixed(2)+'（累计 '+nx.xp+' XP）'):'　·　已到满级')+'。等级只影响任务银两收益和称号，不锁任何功能——升级就涨收益、回满精力（精力目前仅作展示，暂不消耗）。</div>';
   if(UI.gmRoadOpen){
    h+='<div style="margin-top:10px">';
    road.forEach(function(r){
@@ -6681,9 +6725,9 @@ function gameBodyHTML(){
   }
   h+='</div>';
  })();
- h+='<div class="gm-stats"><div class="gm-stat silver"><div class="v">'+g.silver+'</div><div class="l">银两</div></div>'
+ h+='<div class="gm-stats"><div class="gm-stat silver" data-act="silver-ledger" title="查看每一笔银两收支" style="cursor:pointer"><div class="v">'+g.silver+'</div><div class="l">银两 · 明细 📜</div></div>'
    +'<div class="gm-stat streak"><div class="v">'+gmStreakDays()+'</div><div class="l">连签天</div></div>'
-   +'<div class="gm-stat hp"><div class="v">'+g.hp+'</div><div class="l">精力</div></div>'
+   +'<div class="gm-stat hp" title="展示项，暂不消耗，也不锁功能"><div class="v">'+g.hp+'</div><div class="l">精力</div></div>'
    +'<div class="gm-stat"><div class="v">'+g.bestStreak+'</div><div class="l">最佳连签</div></div></div>';
  // 每日打卡
  var totalToday=(ST.tasks||[]).filter(function(x){return String(x.date||'')===today()}).length;
@@ -6762,7 +6806,7 @@ function gameBodyHTML(){
  var gap=Math.max(0,debt.fullCost-g.silver);
  h+='<div class="row" style="margin-top:8px"><div class="tiny muted">共 '+debt.days+' 天记录 · 全平需 <b>'+debt.fullCost+'</b> 两 · 当前 '+g.silver+' 两'+(gap?'（差 '+gap+' 两）':'（够）')+'</div>'
   +'<button class="btn sm primary" data-act="ent-reconcile"'+(debt.fullCost<=0||gap>0||!rdReady?' disabled':'')+'>'+(debt.fullCost<=0?'已平 ✅':rdReady?'一键平账':'明天起可平')+'</button></div>'
-  +'<div class="tiny muted" style="margin-top:5px;line-height:1.6">'+(rdReady?'平账已生效':'平账从 '+rdStart+' 起生效，今天账房先不动')+'；按各端分类分钟汇总（同设备同日去重）折算整张券，可单类平、不必一次全平；旧账锁定在 '+rdStart+' 之前，之后的新时长由券自动扣，不会重复扣。</div></div>';
+  +'<div class="tiny muted" style="margin-top:5px;line-height:1.6">'+(e.debtBaseline?('旧账自 '+e.debtBaseline+' 起重新记，之前历史已清零；'):'')+(rdReady?'平账已生效':'平账从 '+rdStart+' 起生效，今天账房先不动')+'；按各端分类分钟汇总（同设备同日去重）折算整张券，可单类平、不必一次全平；旧账锁定在 '+rdStart+' 之前，之后的新时长由券自动扣，不会重复扣。</div></div>';
  if(!autoOn)h+='<div class="note blue" style="margin:8px 0 0;line-height:1.7">本机时长采集未开启（或自动扣已关），暂不会按时长扣费。去「我的 → 📱 使用时长与隐私」开启采集；安卓还需系统「使用访问权限」。</div>';
  var lg=e.ledger.slice(-3).reverse();
  if(lg.length)h+='<div class="tiny muted" style="margin-top:8px;line-height:1.8"><b>最近流水</b><br>'+lg.map(function(x){return (entDef(x.cat)||{}).name+' '+x.mins+'分 '+(x.act==='buy'?'买券':x.act==='spend'?'扣费':x.act==='refund'?'提前收工退':x.act==='unpaid'?'未购票记账':x.act==='reconcile'?'平旧账':'超时')+(x.silver?(' '+(x.silver>0?'+':'')+x.silver+'两'):'')}).join('<br>')+'</div>';
@@ -6823,6 +6867,7 @@ function settlePcGuard(){
     }else{
      g.silver=Math.max(0,g.silver-amount);
      g.totalFine=(g.totalFine||0)+amount;
+     silverLog(-amount,'值守罚单',reason);
      g.guardFines.push({date:when,time:hm,ts:ts,type:type,reason:reason,amount:amount,balance:g.silver});
      // 当天累计满 100 → 停售游戏票
      var todayFine=g.guardFines.filter(function(x){return x.date===day&&x.amount>0}).reduce(function(a,b){return a+b.amount},0);
@@ -6857,7 +6902,7 @@ function apkGuardSyncSilver(s,arr){
   var key=apkGuardKey(x);
   if(g.apkDeductKeys[key])return;
   var amt=Number(x.amount)||0;
-  if(amt>0){g.silver=Math.max(0,g.silver-amt);g.ledgerDeduct=(g.ledgerDeduct||0)+amt}
+  if(amt>0){g.silver=Math.max(0,g.silver-amt);g.ledgerDeduct=(g.ledgerDeduct||0)+amt;silverLog(-amt,'APK值守罚单',x.reason||'离席罚单')}
   g.apkDeductKeys[key]=true;changed=true;
  });
  return changed;
@@ -10276,6 +10321,7 @@ document.addEventListener('click',function(e){
  if(a==='class-drill-submit'){classDrillSubmit(el.getAttribute('data-d')||today(),el.getAttribute('data-id'));return}
  if(a==='class-settle'){classSettleDay(el.getAttribute('data-d')||today(),true);render();return}
  if(a==='class-phase-sheet'){classPhaseSheet();return}
+ if(a==='silver-ledger'){silverLedgerSheet();return}
  /* v260 使用时长与隐私 */
  if(a==='usage-sheet'){usageOpenSheet();return}
  if(a==='usage-toggle'){ST.usage.enabled=!ST.usage.enabled;ST.usage.overrides=ST.usage.overrides||{};ST.usage.dayOverride=ST.usage.dayOverride||{};save();usagePushPcConfig();if(ST.usage.enabled)setTimeout(collectDeviceUsage,300);usageOpenSheet();toast(ST.usage.enabled?'已开启本机时长采集（默认不进云）':'已关闭时长采集');return}
