@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v289';
+var APP_VER='v290';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -1366,7 +1366,32 @@ function classState(){
  if(c.penalty==null)c.penalty=20;
  if(c.lockEnt==null)c.lockEnt=true;
  ['drills','log','fines','settled'].forEach(function(k){if(!c[k]||typeof c[k]!=='object'||Array.isArray(c[k]))c[k]={}});
+ classGraceBackfill();
  return c;
+}
+/* v290：按时判档生效日之前已交的卷，回填 onTime=true 并补发超时档少领的银两差额（幂等，只补一次） */
+function classGraceBackfill(){
+ if(classGraceBackfill.busy)return;
+ var c=ST.classMode;if(!c||!c.onTimeFrom||!c.log)return;
+ classGraceBackfill.busy=true;
+ try{
+  Object.keys(c.log).forEach(function(day){
+   if(dayDiff(c.onTimeFrom,day)>=0)return;
+   var l=c.log[day];if(!l)return;
+   Object.keys(l).forEach(function(id){
+    var r=l[id];if(!r||!r.submitted||r.onTime!==false)return;
+    r.onTime=true;r.graceFixed=true;
+    var x=classFindDrill(day,id);
+    var old=classDrillReward(false,!!r.pass),now=classDrillReward(true,!!r.pass);
+    if(now>old&&ST.game){
+     var diff=now-old;
+     ST.game.silver=(Number(ST.game.silver)||0)+diff;
+     if(typeof silverLog==='function')silverLog(diff,'题单豁免补差',(x&&x.title||id)+' 规则上线较晚补发差额');
+     if(typeof entLog==='function')entLog('class','grace',0,diff,'豁免补差 '+(x&&x.title||id));
+    }
+   });
+  });
+ }finally{classGraceBackfill.busy=false}
 }
 function classPhaseOf(d){
  d=d||today();
@@ -1529,6 +1554,16 @@ function classPhaseSheet(){
  h+='<div style="font-size:12px;">提交率 '+rate+'% · 达标线 '+passRate+'% · 冻结班费 '+p.fee+' 两</div>';
  h+='<div class="note teal" style="margin-top:10px;">≥70% 退 30% 班费；<b>≥'+passRate+'% 退 50% 班费＋'+p.bonus+' 两</b>，且当日未交暂扣的 20 两全额退回；≥95% 且正确率 ≥85% 全退班费＋1.5 倍奖学金＋娱乐券 3 天免单。</div>';
  h+='<button class="btn wide" data-act="sheet-close" style="margin-top:10px">知道了</button>';
+ showSheet(h,true);
+}
+function energySheet(){
+ var g=ST.game;
+ var h='<h2>⚡ 精力 · 构成</h2><div class="note">原来六条分散的属性已合并成这一项：<b>精力 = 六维属性均值</b>（当前 '+g.hp+' / 100）。任务打卡涨对应科目 +2，撤销自动回退；升级六维各 +5，全勤恒心 +6。不消耗，也不锁任何功能。</div>';
+ h+='<div class="gm-attrs" style="margin-top:10px;">';
+ GM_ATTRS.forEach(function(a){
+  h+='<div class="gm-attr"><div class="t">'+a+' <b>'+g.attrs[a]+'</b></div><div class="b"><i style="width:'+g.attrs[a]+'%"></i></div></div>';
+ });
+ h+='</div><button class="btn wide" data-act="sheet-close" style="margin-top:10px">知道了</button>';
  showSheet(h,true);
 }
 function silverLedgerSheet(){
@@ -1792,7 +1827,8 @@ function normalize(){
  if(ST.wakeRamp==null)ST.wakeRamp=true;
  if(g.bestStreak==null)g.bestStreak=0;if(g.totalFocus==null)g.totalFocus=0;if(g.totalQ==null)g.totalQ=0;if(g.totalFine==null)g.totalFine=0;
  if(!g.attrs||typeof g.attrs!=='object'||Array.isArray(g.attrs))g.attrs={言语:30,判断:30,资料:30,常识:30,申论:30,恒心:50};
- ['言语','判断','资料','常识','申论','恒心'].forEach(function(a){if(g.attrs[a]==null)g.attrs[a]=30});
+ GM_ATTRS.forEach(function(a){if(g.attrs[a]==null)g.attrs[a]=30});
+ gmSyncHp();
  if(!g.day||typeof g.day!=='object'||Array.isArray(g.day))g.day={date:'',signed:false,fullBonus:false,doneCount:0};
  if(!g.chainClaimed||!Array.isArray(g.chainClaimed))g.chainClaimed=[];
  if(!g.claimedTasks||typeof g.claimedTasks!=='object'||Array.isArray(g.claimedTasks))g.claimedTasks={};
@@ -2865,6 +2901,7 @@ var GM_TITLES=[
  {lv:21,name:'上岸状元',sub:'金榜题名',avatar:'👑'}
 ];
 var GM_CHAIN=[3,7,14,21];
+var GM_ATTRS=['言语','判断','资料','常识','申论','恒心'];
 /* v197：等级加成——升级让任务银两收益变高（经验→升级→真金白银，正循环） */
 var GM_LV_BONUS=[0,1.0,1.0,1.1,1.1,1.2,1.2,1.3,1.3,1.4,1.5,1.6,1.7,1.8,1.9,2.0,2.1,2.2,2.3,2.4,2.5,2.6];
 function gmLvBonus(){return GM_LV_BONUS[Math.min(ST.game.lv,GM_LV_BONUS.length-1)]||1.0}
@@ -2902,10 +2939,17 @@ function gmPrice(task){
 }
 function gmAddXp(n){
  var g=ST.game;g.xp+=n;
- while(g.xp>=g.xpMax){g.xp-=g.xpMax;g.lv++;g.xpMax=Math.round(g.xpMax*1.25);g.hp=100;toast('🎉 升级！Lv.'+g.lv+' '+gmTitleOf(g.lv).name+' · 精力回满')}
+ while(g.xp>=g.xpMax){g.xp-=g.xpMax;g.lv++;g.xpMax=Math.round(g.xpMax*1.25);GM_ATTRS.forEach(function(a){g.attrs[a]=Math.min(100,g.attrs[a]+5)});gmSyncHp();toast('🎉 升级！Lv.'+g.lv+' '+gmTitleOf(g.lv).name+' · 六维 +5')}
  return g.lv;
 }
-function gmAddAttr(name,n){var g=ST.game;if(!(name in g.attrs))return;g.attrs[name]=Math.min(100,g.attrs[name]+n)}
+function gmAddAttr(name,n){var g=ST.game;if(!(name in g.attrs))return;g.attrs[name]=Math.max(0,Math.min(100,g.attrs[name]+n));gmSyncHp()}
+/* v290：六维属性合并成单一「精力」= 六维均值，所有属性变动后同步，不再有独立空摆设 */
+function gmSyncHp(){
+ var g=ST.game,s=0;
+ GM_ATTRS.forEach(function(a){s+=Math.max(0,Math.min(100,Number(g.attrs[a])||0))});
+ g.hp=Math.round(s/GM_ATTRS.length);
+ return g.hp;
+}
 function gmEnsureDay(){
  var g=ST.game,d=today();
  if(g.day.date!==d){g.day={date:d,signed:false,fullBonus:false,doneCount:0}}
@@ -2919,14 +2963,14 @@ function gmSettle(k,task,undo){
   var p=gmPrice(task);
   var got=Math.round(p.silver*gmLvBonus());   // v197：等级加成后的实际银两
   g.claimedTasks[ck]={xp:p.xp,silver:got,attr:p.subj};
-  gmAddXp(p.xp);g.silver+=got;gmAddAttr(p.subj,2);
+  gmAddXp(p.xp);g.silver+=got;gmAddAttr(p.subj,2);gmSyncHp();
   silverLog(got,'任务打卡',(task&&(task.text||task.title)||k).slice(0,32));
   day.doneCount++;
   /* 签到奖：当天首次打卡，记进 day 供撤销时回退 */
   if(!day.signed){day.signed=true;day.signXP=10;day.signSilver=5;gmAddXp(10);g.silver+=5;silverLog(5,'每日签到','当天首次打卡')}
   var total=(ST.tasks||[]).filter(function(t){return String(t.date||'')===today()}).length;
   if(!day.fullBonus&&total>0&&day.doneCount>=total){
-   day.fullBonus=true;day.fullXP=30;day.fullSilver=20;gmAddXp(30);g.silver+=20;g.hp=Math.min(100,g.hp+15);silverLog(20,'全勤奖','当日任务全部完成');toast('🏅 今日全勤 +30XP +20两')
+   day.fullBonus=true;day.fullXP=30;day.fullSilver=20;gmAddXp(30);g.silver+=20;gmAddAttr('恒心',6);silverLog(20,'全勤奖','当日任务全部完成');toast('🏅 今日全勤 +30XP +20两')
   }
   var chain=gmStreakDays();g.bestStreak=Math.max(g.bestStreak,chain);
   GM_CHAIN.forEach(function(d){if(chain>=d&&g.chainClaimed.indexOf(d)<0){g.chainClaimed.push(d);g.silver+=d*5;silverLog(d*5,'连签奖','连签 '+d+' 天');toast('🔥 连签 '+d+' 天 +'+(d*5)+'两')}});
@@ -2935,7 +2979,7 @@ function gmSettle(k,task,undo){
   // 回退本次任务收益（XP 直接减，不跨级回退等级；避免反复勾选刷分）
   g.xp=Math.max(0,g.xp-rec.xp);g.silver=Math.max(0,g.silver-rec.silver);
   silverLog(-rec.silver,'撤销打卡',(task&&(task.text||task.title)||k).slice(0,32));
-  if(rec.attr in g.attrs)g.attrs[rec.attr]=Math.max(0,g.attrs[rec.attr]-2);
+  if(rec.attr in g.attrs){g.attrs[rec.attr]=Math.max(0,g.attrs[rec.attr]-2);gmSyncHp()}
   day.doneCount=Math.max(0,day.doneCount-1);
   // 回退全勤奖（如果是这次触发的）
   if(day.fullBonus&&day.doneCount<((ST.tasks||[]).filter(function(t){return String(t.date||'')===today()}).length)){
@@ -6804,7 +6848,7 @@ function gameBodyHTML(){
  })();
  h+='<div class="gm-stats"><div class="gm-stat silver" data-act="silver-ledger" title="查看每一笔银两收支" style="cursor:pointer"><div class="v">'+g.silver+'</div><div class="l">银两 · 明细 📜</div></div>'
    +'<div class="gm-stat streak"><div class="v">'+gmStreakDays()+'</div><div class="l">连签天</div></div>'
-   +'<div class="gm-stat hp" title="展示项，暂不消耗，也不锁功能"><div class="v">'+g.hp+'</div><div class="l">精力</div></div>'
+   +'<div class="gm-stat hp" data-act="energy-sheet" title="精力 = 六维属性均值，点开看构成" style="cursor:pointer"><div class="v">'+g.hp+'</div><div class="l">精力 · 构成 📊</div></div>'
    +'<div class="gm-stat"><div class="v">'+g.bestStreak+'</div><div class="l">最佳连签</div></div></div>';
  // 每日打卡
  var totalToday=(ST.tasks||[]).filter(function(x){return String(x.date||'')===today()}).length;
@@ -6814,12 +6858,7 @@ function gameBodyHTML(){
    +'<div class="cell'+(day.fullBonus?' on':'')+'"><div class="v">+30</div><div class="l">全勤奖 XP</div></div>'
    +'<div class="cell"><div class="v">'+gmStreakDays()+'</div><div class="l">连签天</div></div></div>'
    +'<div class="gm-ladder">'+GM_CHAIN.map(function(d){return '<div class="ld'+(gmStreakDays()>=d?' reached':'')+'">连'+d+'天 +'+(d*5)+'两</div>'}).join('')+'</div></div>';
- // 属性
- h+='<div class="gm-sect">六维属性 <span>按任务科目提升</span></div><div class="gm-attrs">';
- ['言语','判断','资料','常识','申论','恒心'].forEach(function(a){
-  h+='<div class="gm-attr"><div class="t">'+a+' <b>'+g.attrs[a]+'</b></div><div class="b"><i style="width:'+g.attrs[a]+'%"></i></div></div>';
- });
- h+='</div>';
+ // v290：六维属性已合并进「精力」，明细在精力卡弹窗查看
  // 今日任务定价一览
  var tl=(ST.tasks||[]).filter(function(x){return String(x.date||'')===today()});
  h+='<div class="gm-sect">今日任务定价 <span>按 est 自动算</span></div>';
@@ -10400,6 +10439,7 @@ document.addEventListener('click',function(e){
  if(a==='class-settle'){classSettleDay(el.getAttribute('data-d')||today(),true);render();return}
  if(a==='class-phase-sheet'){classPhaseSheet();return}
  if(a==='silver-ledger'){silverLedgerSheet();return}
+ if(a==='energy-sheet'){energySheet();return}
  /* v260 使用时长与隐私 */
  if(a==='usage-sheet'){usageOpenSheet();return}
  if(a==='usage-toggle'){ST.usage.enabled=!ST.usage.enabled;ST.usage.overrides=ST.usage.overrides||{};ST.usage.dayOverride=ST.usage.dayOverride||{};save();usagePushPcConfig();if(ST.usage.enabled)setTimeout(collectDeviceUsage,300);usageOpenSheet();toast(ST.usage.enabled?'已开启本机时长采集（默认不进云）':'已关闭时长采集');return}
