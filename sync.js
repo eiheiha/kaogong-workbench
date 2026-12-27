@@ -310,3 +310,14 @@ function autoOff(){STATE.enabled=false;clearInterval(STATE.timer);clearTimeout(S
 
 window.SYNC={available:STATE.available,status:status,on:on,push:push,pull:pull,schedulePush:schedulePush,autoOn:autoOn,autoOff:autoOff,kindleImgSync:function(){return kindleImgSync(getData())},get enabled(){return STATE.enabled},get cfg(){return CFG}};
 })();
+
+/* kindle-display-autoload: 发版重写 index.html 也不会漏掉今日安排推送 */
+(function(){
+ if(window.KINDLE_DISPLAY)return;
+ if(document.querySelector('script[data-kg="display"]'))return;
+ var s=document.createElement('script');
+ s.src='kindle-display.js?v=289';
+ s.async=false;
+ s.setAttribute('data-kg','display');
+ (document.head||document.body).appendChild(s);
+})();
