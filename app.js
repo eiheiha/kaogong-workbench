@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v284';
+var APP_VER='v285';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -1343,9 +1343,135 @@ function entLog(cat,act,mins,silver,note){
 }
 function entPrice(cat,mins){var t=entDef(cat);return t?Math.max(1,Math.round(mins*t.price/t.mins)):0}
 function entBanned(cat,day){var e=entState(),b=e.banned[day||today()]||[];return b.indexOf(cat)>=0}
+/* v285 阶段制刷题班 · Day1 今日题单化（不改动 905 条任务） */
+var CLASS_PHASES=[
+ {id:'p1',name:'重启班',start:'2026-12-22',end:'2026-01-04',days:14,assign:14,pass:12,fee:100,bonus:120},
+ {id:'p2',name:'提分班',start:'2026-01-05',end:'2026-02-01',days:28,assign:56,pass:50,fee:200,bonus:240},
+ {id:'p3',name:'冲刺班',start:'2026-02-02',end:'2026-03-13',days:40,assign:68,pass:61,fee:300,bonus:360}
+];
+function classState(){
+ if(!ST.classMode||typeof ST.classMode!=='object'||Array.isArray(ST.classMode))ST.classMode={};
+ var c=ST.classMode;
+ if(c.enabled==null)c.enabled=true;
+ if(!c.cutoff)c.cutoff='22:55';
+ if(c.penalty==null)c.penalty=20;
+ if(c.lockEnt==null)c.lockEnt=true;
+ ['drills','log','fines','settled'].forEach(function(k){if(!c[k]||typeof c[k]!=='object'||Array.isArray(c[k]))c[k]={}});
+ return c;
+}
+function classPhaseOf(d){
+ d=d||today();
+ for(var i=0;i<CLASS_PHASES.length;i++){var q=CLASS_PHASES[i],n=dayDiff(q.start,d);if(n>=0&&n<q.days)return q}
+ return dayDiff(CLASS_PHASES[0].start,d)<0?CLASS_PHASES[0]:CLASS_PHASES[CLASS_PHASES.length-1];
+}
+function classDrillsOf(d){return (classState().drills[d||today()]||[]).filter(function(x){return x&&x.id})}
+function classLogOf(d){return classState().log[d||today()]||{}}
+function classFindDrill(d,id){var ds=classDrillsOf(d);for(var i=0;i<ds.length;i++)if(ds[i].id===id)return ds[i];return null}
+function classDrillCleared(d){
+ var c=classDrillsOf(d),l=classLogOf(d);
+ if(!c.length)return true;
+ for(var i=0;i<c.length;i++)if(!l[c[i].id])return false;
+ return true;
+}
+function classPhaseProgress(p){
+ var c=classState(),cnt=0;
+ Object.keys(c.log||{}).forEach(function(day){
+  var n=p?dayDiff(p.start,day):1;
+  if(!p||(n>=0&&n<p.days)){
+   var l=c.log[day]||{};Object.keys(l).forEach(function(id){if(l[id]&&l[id].submitted)cnt++})
+  }
+ });
+ return cnt;
+}
+function classCutoffMin(){var s=String(classState().cutoff||'22:55').split(':');return (num(s[0])||0)*60+(num(s[1])||0)}
+function classNowMin(){var d=new Date();return d.getHours()*60+d.getMinutes()}
+function classSettleDay(d,manual){
+ var c=classState();if(!c.enabled)return;
+ d=d||today();if(!classDrillsOf(d).length)return;
+ if(classDrillCleared(d)){if(manual)toast('今日题单已全部交卷，娱乐券正常');return}
+ if(!c.fines[d]){
+  c.fines[d]=c.penalty;
+  if(ST.game)ST.game.silver=Math.max(0,(Number(ST.game.silver)||0)-c.penalty);
+  entLog('class','fine',0,-c.penalty,'题单未清暂扣（达标全额退）');
+  save();if(manual)toast('今日题单未清 · 娱乐券暂停售票，暂扣 '+c.penalty+' 两');
+ }else if(manual){toast('今日已暂扣 '+c.fines[d]+' 两，补齐交卷后自动恢复售票')}
+}
+function classDrillHTML(d){
+ var c=classState();if(!c.enabled)return '';
+ var ds=classDrillsOf(d);if(!ds.length)return '';
+ var p=classPhaseOf(d),l=classLogOf(d),dayNo=dayDiff(p.start,d)+1,done=0;
+ ds.forEach(function(x){if(l[x.id])done++});
+ var left=Math.max(0,p.days-dayNo+1),cnt=classPhaseProgress(p);
+ var h='<div class="card" style="margin-bottom:10px;border-color:#CFE8DD;background:linear-gradient(180deg,#FAFDFB,#FFFFFF)">';
+ h+='<div class="head" style="margin-bottom:6px;"><div><h2>今日题单 · '+esc(p.name)+'</h2><div class="small muted">第 '+dayNo+' / '+p.days+' 天 · 距本期结课 '+left+' 天 · 截止 '+esc(c.cutoff)+'</div></div><span class="pill teal">已交 '+done+' / '+ds.length+'</span></div>';
+ h+='<div class="tiny muted" style="margin-bottom:8px;">不要求满勤：本期交满 <b>'+p.pass+'</b> 次（共 '+p.assign+' 次）即退 50% 班费＋奖学金 <b>'+p.bonus+'</b> 两；当前已交 '+cnt+' 次。</div>';
+ ds.forEach(function(x,i){
+  var rec=l[x.id],run=UI.drillRun&&UI.drillRun.date===d&&UI.drillRun.id===x.id;
+  var st=rec?'<span class="pill teal">已交'+(rec.score!=null?' '+esc(rec.score):'')+'</span>':(run?'<span class="pill amber">⏱ 计时中</span>':'<span class="pill">待开始</span>');
+  h+='<div style="display:flex;gap:8px;align-items:center;padding:8px 0;border-top:.5px solid #EFEFE9;">';
+  h+='<span class="tiny muted" style="width:16px;flex:none;">'+(i+1)+'.</span>';
+  h+='<div style="flex:1;min-width:0;"><div style="font-size:12.5px;font-weight:600;">'+esc(x.title)+'</div><div class="tiny muted">限时 '+num(x.mins)+' 分钟 · 达标 '+esc(x.target||'—')+(x.start?' · '+esc(x.start)+' 起':'')+'</div></div>';
+  h+='<span style="flex:none;">'+st+'</span>';
+  h+=rec?'<button class="toggle" data-act="class-drill-edit" data-id="'+esc(x.id)+'" data-d="'+esc(d)+'" style="flex:none;">改分</button>':'<button class="btn sm '+(run?'':'primary')+'" data-act="class-drill-start" data-id="'+esc(x.id)+'" data-d="'+esc(d)+'" style="flex:none;">'+(run?'继续':'开考')+'</button>';
+  h+='</div>';
+ });
+ h+='<div class="tiny muted" style="margin-top:7px;padding:7px 9px;background:#FAEEDA;border-radius:9px;color:#7A4E0D;">班规：'+esc(c.cutoff)+' 前任一卡未交卷 → 娱乐券暂停售票 ＋ 暂扣 '+num(c.penalty)+' 两（本期达标全额退）· <button class="toggle" data-act="class-settle" data-d="'+esc(d)+'">立即结算</button></div>';
+ h+='<button class="btn wide sm" data-act="class-phase-sheet" style="margin-top:8px;">🏆 本期奖学金进度</button>';
+ h+='</div>';
+ return h;
+}
+function classDrillSheet(d,id){
+ var x=classFindDrill(d,id);if(!x)return;
+ var rec=(classLogOf(d)||{})[id],pre=UI.drillRun&&UI.drillRun.date===d&&UI.drillRun.id===id?UI.drillRun.startAt:0;
+ var h='<h2>'+esc(x.title)+'</h2><div class="note">限时 <b>'+num(x.mins)+'</b> 分钟 · 达标线 '+esc(x.target||'—')+'<br>到点自动收卷；交卷后按达标给银两。</div>';
+ h+='<div id="class-drill-clock" style="font-size:30px;font-weight:700;text-align:center;padding:10px 0;color:var(--amber);font-variant-numeric:tabular-nums;">--:--</div>';
+ h+='<div class="grid2" style="margin-top:6px;"><div><label class="tiny muted">得分（对题数 / 采点数）</label><input id="cd-score" type="text" value="'+(rec&&rec.score!=null?esc(rec.score):'')+'" placeholder="如 17/20"></div><div><label class="tiny muted">是否达标</label><select id="cd-pass"><option value="1"'+(rec&&rec.pass?' selected':'')+'>达标</option><option value="0"'+(rec&&!rec.pass?' selected':'')+'>未达标</option></select></div></div>';
+ h+='<div class="row" style="margin-top:12px;"><button class="btn primary grow" data-act="class-drill-submit" data-id="'+esc(id)+'" data-d="'+esc(d)+'">✓ 交卷记分</button><button class="btn" data-act="sheet-close">稍后</button></div>';
+ showSheet(h,true);
+ UI.drillClock={d:d,id:id,mins:num(x.mins)||15,startAt:pre||Date.now(),endAt:(pre||Date.now())+(num(x.mins)||15)*60000};
+ UI.drillRun={date:d,id:id,startAt:UI.drillClock.startAt};
+ classDrillTick();
+}
+function classDrillTick(){
+ var c=UI.drillClock,el=document.getElementById('class-drill-clock');if(!c||!el)return;
+ var left=Math.max(0,Math.round((c.endAt-Date.now())/1000));
+ el.textContent=String(Math.floor(left/60)).padStart(2,'0')+':'+String(left%60).padStart(2,'0');
+ if(left<=0&&!c.autoDone){
+  c.autoDone=true;el.textContent='00:00 · 到点收卷';
+  toast('⏱ 到点自动收卷 · 请补记得分');
+ }
+}
+function classDrillSubmit(d,id){
+ var x=classFindDrill(d,id);if(!x)return;
+ var sEl=document.getElementById('cd-score'),pEl=document.getElementById('cd-pass');
+ var score=sEl?String(sEl.value||'').trim():'',pass=pEl?pEl.value==='1':false;
+ var c=classState();c.log[d]=c.log[d]||{};
+ var had=!!c.log[d][id];
+ c.log[d][id]={submitted:true,score:score,pass:pass,ts:Date.now()};
+ if(!had){var gain=pass?30:10;if(ST.game)ST.game.silver=(Number(ST.game.silver)||0)+gain;entLog('class','submit',0,gain,'交卷 '+x.title+' '+(score||''))}
+ UI.drillClock=null;UI.drillRun=null;
+ save();hideSheet();render();
+ toast(!had?(pass?'已交卷 · +30 两':'已交卷 · +10 两'):'已更新得分');
+ if(classDrillCleared(d)&&c.fines[d]){
+  var back=c.fines[d];c.fines[d]=0;if(ST.game)ST.game.silver=(Number(ST.game.silver)||0)+back;
+  entLog('class','refund',0,back,'题单补齐退还暂扣');save();render();toast('题单已清 · 退还暂扣 '+back+' 两，娱乐券恢复');
+ }
+}
+function classPhaseSheet(){
+ var p=classPhaseOf(),c=classState(),cnt=classPhaseProgress(p),rate=Math.round(cnt/Math.max(1,p.assign)*100);
+ var passRate=Math.round(p.pass/Math.max(1,p.assign)*100);
+ var h='<h2>'+esc(p.name)+' · 奖学金</h2><div class="note">'+p.start+' → '+p.end+'（'+p.days+' 天）· 不要求满勤</div>';
+ h+='<div class="grid3" style="margin:10px 0;"><div class="metric"><div class="l">已交作业</div><div class="v">'+cnt+' / '+p.assign+'</div></div><div class="metric"><div class="l">达标线</div><div class="v">'+p.pass+' 次</div></div><div class="metric"><div class="l">达标奖学金</div><div class="v">'+p.bonus+' 两</div></div></div>';
+ h+='<div style="font-size:12px;">提交率 '+rate+'% · 达标线 '+passRate+'% · 冻结班费 '+p.fee+' 两</div>';
+ h+='<div class="note teal" style="margin-top:10px;">≥70% 退 30% 班费；<b>≥'+passRate+'% 退 50% 班费＋'+p.bonus+' 两</b>，且当日未交暂扣的 20 两全额退回；≥95% 且正确率 ≥85% 全退班费＋1.5 倍奖学金＋娱乐券 3 天免单。</div>';
+ h+='<button class="btn wide" data-act="sheet-close" style="margin-top:10px">知道了</button>';
+ showSheet(h,true);
+}
 function entBuy(cat,mins){
  var t=entDef(cat);if(!t)return;
- var e=entState(),d=today(),m=Math.max(1,Math.round(Number(mins)||t.mins));
+ var cs=classState(),d=today();
+ if(cs.enabled&&cs.lockEnt&&!classDrillCleared(d)){toast('⛔ 今日题单未清，暂停售票（交齐即恢复）');return}
+ var e=entState(),m=Math.max(1,Math.round(Number(mins)||t.mins));
  if(entBanned(cat,d)){toast('⛔ '+t.name+'今天已停售（超额），明天再来');return}
  var cost=entPrice(cat,m),g=ST.game;
  if(g.silver<cost){toast('银两不够（需 '+cost+' 两）');return}
@@ -5157,6 +5283,7 @@ function renderWorkInner(){
  var h='<div class="head"><div><h1>工作台</h1><div class="small muted">'+(d.getMonth()+1)+'月'+d.getDate()+'日 周'+wk+(ro?' · 日期回看':'')+'</div></div><span class="pill teal">连续 '+streak()+' 天</span></div>';
  if(pendingN&&!ro)h+='<div class="note" style="margin-bottom:10px">今天还有 <b>'+pendingN+'</b> 项背诵没完成 · <button class="toggle" data-act="go-recite">去背错题和知识点</button></div>';
  if(!ro)h+=rampBannerHTML(t);
+ if(!ro)h+=classDrillHTML(t);
  if(!ro)h+=backupReminderHTML();
  parts.arrange='<div class="card"><div class="head" style="margin-bottom:8px;"><h2>'+(ro?'那天安排':'今日安排')+'</h2><div>'+(ro?'<span class="pill amber">只可打卡</span>':'<button class="toggle" data-act="print-plan-sheet">打印</button> · <button class="toggle" data-act="scan-check-sheet">认勾</button> · <button class="toggle" data-act="ai-import-sheet">导入 AI</button> · <button class="toggle" data-act="schedule-sheet">固定时间</button> · <button class="toggle" data-act="reroll-plan">重排</button>')+'</div></div>';
  parts.arrange+=viewDateNavHTML();
@@ -10144,6 +10271,11 @@ document.addEventListener('click',function(e){
  var zim=e.target.closest('img.zoomimg');if(zim&&zim.src){openImgViewer(zim.src);return}
  var el=e.target.closest('[data-act]');if(!el)return;
  var a=el.getAttribute('data-act'),id=el.getAttribute('data-id'),v=el.getAttribute('data-v');
+ /* v285 阶段制刷题班 · 今日题单 */
+ if(a==='class-drill-start'||a==='class-drill-edit'){classDrillSheet(el.getAttribute('data-d')||today(),el.getAttribute('data-id'));return}
+ if(a==='class-drill-submit'){classDrillSubmit(el.getAttribute('data-d')||today(),el.getAttribute('data-id'));return}
+ if(a==='class-settle'){classSettleDay(el.getAttribute('data-d')||today(),true);render();return}
+ if(a==='class-phase-sheet'){classPhaseSheet();return}
  /* v260 使用时长与隐私 */
  if(a==='usage-sheet'){usageOpenSheet();return}
  if(a==='usage-toggle'){ST.usage.enabled=!ST.usage.enabled;ST.usage.overrides=ST.usage.overrides||{};ST.usage.dayOverride=ST.usage.dayOverride||{};save();usagePushPcConfig();if(ST.usage.enabled)setTimeout(collectDeviceUsage,300);usageOpenSheet();toast(ST.usage.enabled?'已开启本机时长采集（默认不进云）':'已关闭时长采集');return}
@@ -11145,6 +11277,12 @@ if(UI.rebased>0)setTimeout(function(){toast('断更的 '+UI.rebased+' 项复习�
 if(window.innerWidth>820&&ST.sbCollapsed)document.body.classList.add('sb-collapsed');
 renderSidebar();
 if('serviceWorker' in navigator&&location.protocol!=='file:')window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js?v='+APP_VER.slice(1)).catch(function(){})});
+/* v285：题单倒计时与当日截止自动结算 */
+setInterval(function(){
+ if(UI.drillClock)classDrillTick();
+ var c=classState(),d=today();
+ if(c.enabled&&UI.classSettleDay!==d&&classNowMin()>=classCutoffMin()){UI.classSettleDay=d;classSettleDay(d,false)}
+},1000);
 /* v201：守卫页内嵌高度自适应——iframe 把内容高度报上来，跟着长高 */
 window.addEventListener('message',function(e){if(!e||!e.data||e.data.type!=='guard-h')return;var f=document.getElementById('guardEmbed');if(f&&e.data.h>0)f.style.height=e.data.h+'px'});
 /* v201：把顶层 Capacitor 桥注入内嵌守卫页，否则 iframe 里拿不到原生插件 */
