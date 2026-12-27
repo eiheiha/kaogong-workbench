@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v291';
+var APP_VER='v294';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -1512,8 +1512,17 @@ function classSettleDay(d,manual){
 }
 function classDrillHTML(d){
  var c=classState();if(!c.enabled)return '';
- var ds=classDrillsOf(d);if(!ds.length)return '';
- var ro=!viewIsToday(),p=classPhaseOf(d),l=classLogOf(d),links=classDrillLinks(d),dayNo=dayDiff(p.start,d)+1,done=0;
+ var ro=!viewIsToday(),p=classPhaseOf(d);
+ if(!classDrillsOf(d).length){
+  var dayNo0=dayDiff(p.start,d)+1;
+  var h0='<div class="card" style="margin-bottom:10px;border-color:#CFE8DD;background:linear-gradient(180deg,#FAFDFB,#FFFFFF)">';
+  h0+=viewDateNavHTML();
+  h0+='<div class="head" style="margin-bottom:6px;"><div><h2>'+(ro?'那天题单':'今日题单')+' · '+esc(p.name)+'</h2><div class="small muted">第 '+dayNo0+' / '+p.days+' 天 · 这天还没有布置题单</div></div><span class="pill">0 / 0</span></div>';
+  h0+='<div class="tiny muted">点「前一天 / 今天 / 后一天 / 📅 选日期」可回看任意日期的题单；没有题单的日期保持空态，不会消失。</div>';
+  h0+='<button class="btn wide sm" data-act="class-phase-sheet" style="margin-top:8px;">🏆 本期奖学金进度</button></div>';
+  return h0;
+ }
+ var ds=classDrillsOf(d),l=classLogOf(d),links=classDrillLinks(d),dayNo=dayNo0,done=0;
  ds.forEach(function(x){if(l[x.id])done++});
  var left=Math.max(0,p.days-dayNo+1),cnt=classPhaseProgress(p);
  var h='<div class="card" style="margin-bottom:10px;border-color:#CFE8DD;background:linear-gradient(180deg,#FAFDFB,#FFFFFF)">';
@@ -1521,14 +1530,14 @@ function classDrillHTML(d){
  h+='<div class="head" style="margin-bottom:6px;"><div><h2>'+(ro?'那天题单':'今日题单')+' · '+esc(p.name)+'</h2><div class="small muted">第 '+dayNo+' / '+p.days+' 天 · 距本期结课 '+left+' 天 · 截止 '+esc(c.cutoff)+'</div></div><span class="pill teal">已交 '+done+' / '+ds.length+'</span></div>';
  h+='<div class="tiny muted" style="margin-bottom:8px;">不要求满勤：本期交满 <b>'+p.pass+'</b> 次（共 '+p.assign+' 次）即退 50% 班费＋奖学金 <b>'+p.bonus+'</b> 两；当前已交 '+cnt+' 次。</div>';
  ds.forEach(function(x,i){
-  var rec=l[x.id],run=UI.drillRun&&UI.drillRun.date===d&&UI.drillRun.id===x.id,w=classDrillWindow(d,x);
-  var st=rec?('<span class="pill '+(rec.onTime===false?'amber':'teal')+'">'+(rec.onTime===false?'超时已交':'按时已交')+(rec.score!=null?' '+esc(rec.score):'')+'</span>'):(run?'<span class="pill amber">⏱ 计时中</span>':((d===today()&&!classGraceDay(d)&&w.end!=null&&classNowMin()>w.end)?'<span class="pill amber">⏰ 已过时段</span>':'<span class="pill">待开始</span>'));
+  var rec=l[x.id],run=UI.focus&&UI.focus.drill&&UI.focus.drill.d===d&&UI.focus.drill.id===x.id,w=classDrillWindow(d,x);
+  var st=rec?('<span class="pill '+(rec.onTime===false?'amber':'teal')+'">'+(rec.onTime===false?'超时已交':'按时已交')+(rec.score!=null?' '+esc(rec.score):'')+'</span>'):(run?'<span class="pill amber">⏱ 专注中</span>':((d===today()&&!classGraceDay(d)&&w.end!=null&&classNowMin()>w.end)?'<span class="pill amber">⏰ 已过时段</span>':'<span class="pill">待开始</span>'));
   h+='<div style="display:flex;gap:8px;align-items:center;padding:8px 0;border-top:.5px solid #EFEFE9;">';
   h+='<span class="tiny muted" style="width:16px;flex:none;">'+(i+1)+'.</span>';
   var lk=links[x.id],lkTxt=lk?(isDone(d,lk)?' · 今日安排 <b style="color:#2E8B6B">✓已打勾</b>':' · 交卷自动勾今日安排'):'';
   h+='<div style="flex:1;min-width:0;"><div style="font-size:12.5px;font-weight:600;">'+esc(x.title)+'</div><div class="tiny muted">'+(w.label?esc(w.label)+' · ':'')+'限时 '+num(x.mins)+' 分钟 · 达标 '+esc(x.target||'—')+lkTxt+matRefTagHTML(x.title)+'</div></div>';
   h+='<span style="flex:none;">'+st+'</span>';
-  h+=ro?'<span class="pill">回看只读</span>':(rec?'<button class="toggle" data-act="class-drill-edit" data-id="'+esc(x.id)+'" data-d="'+esc(d)+'" style="flex:none;">改分</button>':'<button class="btn sm '+(run?'':'primary')+'" data-act="class-drill-start" data-id="'+esc(x.id)+'" data-d="'+esc(d)+'" style="flex:none;">'+(run?'继续':'开考')+'</button>');
+  h+=ro?'<span class="pill">回看只读</span>':(rec?'<button class="toggle" data-act="class-drill-edit" data-id="'+esc(x.id)+'" data-d="'+esc(d)+'" style="flex:none;">改分</button>':'<button class="btn sm '+(run?'':'primary')+'" data-act="class-drill-start" data-id="'+esc(x.id)+'" data-d="'+esc(d)+'" style="flex:none;">⏱ 开始专注</button>');
   h+='</div>';
  });
  h+='<div class="tiny muted" style="margin-top:7px;padding:7px 9px;background:#FAEEDA;border-radius:9px;color:#7A4E0D;line-height:1.65;">'+(classGraceDay(d)?'<b>今晚不判超时（规则上线较晚）</b>，按按时档计分，'+esc(classState().onTimeFrom)+' 起正式执行；':'按时达标 +30 / 未达标 +10 两，超时达标 +15 / 未达标 0 两；')+esc(c.cutoff)+' 前任一卡未交 → 娱乐券暂停售票 ＋ 暂扣 '+num(c.penalty)+' 两（本期达标全额退）'+(ro?' · 回看只读':' · <button class="toggle" data-act="class-settle" data-d="'+esc(d)+'">立即结算</button>')+'</div>';
@@ -1536,12 +1545,31 @@ function classDrillHTML(d){
  h+='</div>';
  return h;
 }
+/* v293：题单不再另造「开考」粗糙计时，统一走细致「开始专注」；这里只留交卷记分 */
+function classDrillFocusSheet(d,id){
+ var x=classFindDrill(d,id);if(!x)return;
+ var key=classDrillLinks(d)[id],w=classDrillWindow(d,x),mn=num(x.mins)||25;
+ UI.focusDraft={mode:'down',min:mn,taskKey:key,taskLabel:x.title,customMin:'',drill:{d:d,id:id}};
+ var h='<h2>开始专注 · 题单</h2><div class="note blue" style="margin-bottom:10px;"><b>'+esc(x.title)+'</b><br>'
+  +(w.label?'规定时段 <b>'+esc(w.label)+'</b> · ':'')+'限时 <b>'+mn+' 分钟</b> · 达标 '+esc(x.target||'—')+'<br>'
+  +(classGraceDay(d)?'今晚不判超时，按按时档计分；':'按时交卷达标 +30 / 未达标 +10 两，超时达标 +15 / 未达标 0 两；')
+  +'结束专注后直接进入交卷记分，自动给今日安排打勾。</div>';
+ h+='<div class="field"><label>专注时长（分钟）</label><div class="chips">'+[15,25,45,60,90].map(function(n){return '<button class="chip'+(!UI.focusDraft.customMin&&n===mn?' on':'')+'" data-act="focus-min" data-v="'+n+'">'+n+'</button>'}).join('')+'</div>'
+  +'<div class="row" style="margin-top:8px;align-items:center;gap:8px;"><span class="tiny muted" style="white-space:nowrap;">自定义</span><input id="f-custom-min" type="number" min="1" max="600" inputmode="numeric" placeholder="输入分钟数" value="'+mn+'" style="flex:1;"><span class="tiny muted">1–600 分钟</span></div>'
+  +'<div class="tiny muted" style="margin-top:4px;">预填的是本卡限时，改了按你改的来；走神可暂停，暂停不计入，可点 ⚑ 记分段。</div></div>';
+ h+='<button class="btn primary wide" data-act="focus-go">确认并开始 '+mn+' 分钟倒计时</button><button class="btn wide" data-act="sheet-close" style="margin-top:8px">取消</button>';
+ showSheet(h);
+ var ci=document.getElementById('f-custom-min');
+ if(ci)ci.oninput=function(){
+  UI.focusDraft.customMin=ci.value;
+  Array.prototype.forEach.call(document.querySelectorAll('#sheet [data-act="focus-min"]'),function(b){b.classList.remove('on')});
+  var gb=document.querySelector('#sheet [data-act="focus-go"]');if(gb)gb.textContent='确认并开始 '+(num(ci.value)||mn)+' 分钟倒计时';
+ };
+}
 function classDrillSheet(d,id){
  var x=classFindDrill(d,id);if(!x)return;
- var rec=(classLogOf(d)||{})[id],pre=UI.drillRun&&UI.drillRun.date===d&&UI.drillRun.id===id?UI.drillRun.startAt:0;
- var w=classDrillWindow(d,x);
- var h='<h2>'+esc(x.title)+'</h2><div class="note">规定时段 <b>'+esc(w.label||'不限')+'</b> · 限时 <b>'+num(x.mins)+'</b> 分钟 · 达标线 '+esc(x.target||'—')+'<br>'+(classGraceDay(d)?'今晚不判超时（规则上线较晚），按时档计分；'+esc(classState().onTimeFrom)+' 起按时/超时分档生效。':'按时交卷：达标 +30 / 未达标 +10 两；超时交卷：达标 +15 / 未达标 0 两。')+'交卷同步在今日安排打勾。</div>';
- h+='<div id="class-drill-clock" style="font-size:30px;font-weight:700;text-align:center;padding:10px 0;color:var(--amber);font-variant-numeric:tabular-nums;">--:--</div>';
+ var rec=(classLogOf(d)||{})[id],w=classDrillWindow(d,x);
+ var h='<h2>'+esc(x.title)+' · 交卷记分</h2><div class="note">规定时段 <b>'+esc(w.label||'不限')+'</b> · 限时 <b>'+num(x.mins)+'</b> 分钟 · 达标线 '+esc(x.target||'—')+'<br>'+(classGraceDay(d)?'今晚不判超时（规则上线较晚），按时档计分；'+esc(classState().onTimeFrom)+' 起按时/超时分档生效。':'按时交卷：达标 +30 / 未达标 +10 两；超时交卷：达标 +15 / 未达标 0 两。')+'交卷同步在今日安排打勾。</div>';
  h+='<div class="grid2" style="margin-top:6px;"><div><label class="tiny muted">得分（对题数 / 采点数）</label><input id="cd-score" type="text" value="'+(rec&&rec.score!=null?esc(rec.score):'')+'" placeholder="如 17/20"></div><div><label class="tiny muted">是否达标</label><select id="cd-pass"><option value="1"'+(rec&&rec.pass?' selected':'')+'>达标</option><option value="0"'+(rec&&!rec.pass?' selected':'')+'>未达标</option></select></div></div>';
  var rs2=reciteSessionStats();
  if(/背诵|闪卡/.test(x.title||'')&&rs2.total){
@@ -1550,21 +1578,7 @@ function classDrillSheet(d,id){
    +'<button class="toggle" data-act="class-drill-fill-recite" data-v="'+(rs2.good+rs2.hard)+'/'+rs2.total+'">填入「过关 '+(rs2.good+rs2.hard)+'/'+rs2.total+'」</button></div>';
  }
  h+='<div class="row" style="margin-top:12px;"><button class="btn primary grow" data-act="class-drill-submit" data-id="'+esc(id)+'" data-d="'+esc(d)+'">✓ 交卷记分</button><button class="btn" data-act="sheet-close">稍后</button></div>';
- var startAt=pre||Date.now(),endTs=null;
- if(w.end!=null&&d===today()){var dt=new Date();dt.setHours(0,0,0,0);endTs=dt.getTime()+w.end*60000}
  showSheet(h,true);
- UI.drillClock={d:d,id:id,mins:num(x.mins)||15,startAt:startAt,endAt:endTs||(startAt+(num(x.mins)||15)*60000),windowEnd:endTs};
- UI.drillRun={date:d,id:id,startAt:UI.drillClock.startAt};
- classDrillTick();
-}
-function classDrillTick(){
- var c=UI.drillClock,el=document.getElementById('class-drill-clock');if(!c||!el)return;
- var left=Math.max(0,Math.round((c.endAt-Date.now())/1000));
- el.textContent=String(Math.floor(left/60)).padStart(2,'0')+':'+String(left%60).padStart(2,'0');
- if(left<=0&&!c.autoDone){
-  c.autoDone=true;el.textContent='00:00 · 已过时段';
-  toast('⏰ 已过本卡规定时段 · 交卷按超时档计分');
- }
 }
 function classDrillSubmit(d,id){
  var x=classFindDrill(d,id);if(!x)return;
@@ -1575,7 +1589,6 @@ function classDrillSubmit(d,id){
  c.log[d][id]={submitted:true,score:score,pass:pass,onTime:onTime,ts:ts};
  if(!had&&gain){if(ST.game)ST.game.silver=(Number(ST.game.silver)||0)+gain;silverLog(gain,'题单交卷',x.title+' '+(onTime?'按时':'超时')+(pass?' 达标':' 未达标'));entLog('class','submit',0,gain,'交卷 '+x.title+' '+(score||''))}
  var syncedKey=classSyncDrillTask(d,x);
- UI.drillClock=null;UI.drillRun=null;
  save();hideSheet();render();
  toast((!had?(gain?((onTime?'按时':'超时')+'交卷 · +'+gain+' 两'):'超时未达标 · 本卡无银两'):'已更新得分')+(syncedKey?' · 今日安排已打勾':''));
  if(classDrillCleared(d)&&c.fines[d]){
@@ -6970,8 +6983,14 @@ function gameBodyHTML(){
   +'<button class="btn sm primary" data-act="ent-reconcile"'+(debt.fullCost<=0||gap>0||!rdReady?' disabled':'')+'>'+(debt.fullCost<=0?'已平 ✅':rdReady?'一键平账':'明天起可平')+'</button></div>'
   +'<div class="tiny muted" style="margin-top:5px;line-height:1.6">'+(e.debtBaseline?('旧账自 '+e.debtBaseline+' 起重新记，之前历史已清零；'):'')+(rdReady?'平账已生效':'平账从 '+rdStart+' 起生效，今天账房先不动')+'；按各端分类分钟汇总（同设备同日去重）折算整张券，可单类平、不必一次全平；旧账锁定在 '+rdStart+' 之前，之后的新时长由券自动扣，不会重复扣。</div></div>';
  if(!autoOn)h+='<div class="note blue" style="margin:8px 0 0;line-height:1.7">本机时长采集未开启（或自动扣已关），暂不会按时长扣费。去「我的 → 📱 使用时长与隐私」开启采集；安卓还需系统「使用访问权限」。</div>';
- var lg=e.ledger.slice(-3).reverse();
- if(lg.length)h+='<div class="tiny muted" style="margin-top:8px;line-height:1.8"><b>最近流水</b><br>'+lg.map(function(x){return (entDef(x.cat)||{}).name+' '+x.mins+'分 '+(x.act==='buy'?'买券':x.act==='spend'?'扣费':x.act==='refund'?'提前收工退':x.act==='unpaid'?'未购票记账':x.act==='reconcile'?'平旧账':'超时')+(x.silver?(' '+(x.silver>0?'+':'')+x.silver+'两'):'')}).join('<br>')+'</div>';
+ var lg=e.ledger.slice(-5).reverse();
+ if(lg.length)h+='<div class="tiny muted" style="margin-top:8px;line-height:1.8"><b>最近流水</b><br>'+lg.map(function(x){
+  var tn=(entDef(x.cat)||{}).name||(x.cat==='class'?'今日题单':(x.cat||'其他'));
+  var mm=Math.max(0,Math.round(Number(x.mins)||0));
+  var act=x.act==='buy'?'买券':x.act==='spend'?'按时长扣':x.act==='refund'?'退还':x.act==='unpaid'?'未购票记账':x.act==='reconcile'?'平旧账':x.act==='submit'?'交卷':x.act==='fine'?'暂扣':x.act==='grace'?'豁免补差':'超时';
+  var tm=x.ts?new Date(x.ts):null,hm=tm?String(tm.getHours()).padStart(2,'0')+':'+String(tm.getMinutes()).padStart(2,'0'):'';
+  return (hm?'<span style="color:#B0A594">'+hm+'</span> ':'')+esc(tn)+' '+(mm?(mm+'分 '):'')+act+(x.silver?(' '+(x.silver>0?'+':'')+x.silver+'两'):'')+(x.note?' · '+esc(x.note):'');
+ }).join('<br>')+'</div>';
  h+='<details style="margin-top:9px"><summary class="tiny muted" style="cursor:pointer">旧版放风票（不支持自动扣时兜底，需拍照归位）</summary>'
   +'<div class="gm-xchg" style="margin-top:7px">'
   +'<div class="gm-xrow"><div class="ei">📱</div><div class="en">刷手机 30 分<small>到点归位，超时记罚单</small></div><span class="own">20 两</span><button class="btn sm" data-act="gm-buy" data-id="phone">赎票</button></div>'
@@ -10198,7 +10217,7 @@ function focusGo(){
   }
   if(!(num(d.min)>=1&&num(d.min)<=600))d.min=25; // 兜底：预设被清空且没填自定义时用 25
  }
- UI.focus={mode:d.mode,target:d.mode==='down'?d.min*60:0,minutes:d.min,key:key,label:label||'自由专注',module:module,acc:0,pausedAt:Date.now(),paused:false,tick:null,warned:false,restStart:0,restSec:0,laps:[]};
+ UI.focus={mode:d.mode,target:d.mode==='down'?d.min*60:0,minutes:d.min,key:key,label:label||'自由专注',module:module,acc:0,pausedAt:Date.now(),paused:false,tick:null,warned:false,restStart:0,restSec:0,laps:[],drill:d.drill||null};
  UI.focusDraft=null;   /* 下一次从专注板块进来不继承这条任务的预置 */
  hideSheet();
  focusHUDCreate();
@@ -10319,12 +10338,12 @@ function focusFinish(){
   var lastCum=f.laps[f.laps.length-1].cum;
   if(s-lastCum>=60){f.laps.push({no:f.laps.length+1,cum:s,sec:s-lastCum});autoLap=true}
  }
- UI.focusPending={sec:s,key:f.key,label:f.label,module:f.module,mode:f.mode,minutes:f.minutes,target:f.target,over:over,restSec:f.restSec+(f.paused?Math.floor((Date.now()-f.restStart)/1000):0),laps:(f.laps||[]).slice(),autoLap:autoLap};
+ UI.focusPending={sec:s,key:f.key,label:f.label,module:f.module,mode:f.mode,minutes:f.minutes,target:f.target,over:over,restSec:f.restSec+(f.paused?Math.floor((Date.now()-f.restStart)/1000):0),laps:(f.laps||[]).slice(),autoLap:autoLap,drill:f.drill||null};
  var hud=document.getElementById('focushud');if(hud)hud.remove();UI.focus=null;
  var fb=over?'<div class="note" style="background:var(--amberbg);color:var(--amber);margin-bottom:10px;">⏰ 目标 '+fmtClock(f.target)+' 已到，实际专注 '+fmtClock(s)+'（超出 '+(f.warned?'已响铃提醒':'')+'）。</div>'
   :(hit?'<div class="note teal" style="margin-bottom:10px;">提前完成目标 '+fmtClock(f.target)+'，实际专注 '+fmtClock(s)+'。</div>':'');
  var lapNote=(UI.focusPending.laps&&UI.focusPending.laps.length)?'<div class="note blue" style="margin-bottom:10px">已记 <b>'+UI.focusPending.laps.length+'</b> 段：'+UI.focusPending.laps.map(function(l){return l.no+'.'+fmtClock(l.sec)}).join('　')+(autoLap?'（末段自动补记）':'')+'</div>':'';
- showSheet('<h2>专注结束</h2>'+fb+'<div class="note" style="margin-bottom:12px;">本次专注 <b>'+fmtClock(s)+'</b>'+(f.mode==='down'?' · ⏳ 倒计时 '+f.minutes+' 分钟':' · ⏱ 正计时')+(f.key?' · '+esc(f.label):'')+'。'+((UI.focusPending.restSec||0)>0?'其中休息 '+fmtClock(UI.focusPending.restSec)+'（不计入）。':'')+'这件事做完了吗？只有选「完成了」才会给关联任务打勾。</div>'+lapNote+'<button class="btn primary wide" data-act="focus-commit" data-v="1" style="margin-bottom:8px">完成了，记耗时并打勾</button><button class="btn wide" data-act="focus-commit" data-v="0">没完成，只记耗时</button><button class="btn wide" data-act="sheet-close" style="margin-top:8px">先不记</button>');
+ showSheet('<h2>专注结束</h2>'+fb+'<div class="note" style="margin-bottom:12px;">本次专注 <b>'+fmtClock(s)+'</b>'+(f.mode==='down'?' · ⏳ 倒计时 '+f.minutes+' 分钟':' · ⏱ 正计时')+(f.key?' · '+esc(f.label):'')+'。'+((UI.focusPending.restSec||0)>0?'其中休息 '+fmtClock(UI.focusPending.restSec)+'（不计入）。':'')+'这件事做完了吗？'+(f.drill?'选完直接进入题单交卷记分；':'只有选「完成了」才会给关联任务打勾。')+'</div>'+lapNote+'<button class="btn primary wide" data-act="focus-commit" data-v="1" style="margin-bottom:8px">完成了，记耗时'+(f.drill?'并交卷记分':'并打勾')+'</button><button class="btn wide" data-act="focus-commit" data-v="0">'+(f.drill?'没完成，进入交卷记分':'没完成，只记耗时')+'</button><button class="btn wide" data-act="sheet-close" style="margin-top:8px">先不记</button>');
 }
 function focusCommit(v){
  var p=UI.focusPending;if(!p)return;
@@ -10333,7 +10352,8 @@ function focusCommit(v){
  actual[k]=(num(actual[k])||0)+Math.round(p.sec/60);
  ST.focusLog.push({id:uid(),date:d,sec:p.sec,key:p.key,label:p.label,module:p.module,mode:p.mode,minutes:p.minutes,target:p.target,over:!!p.over,restSec:p.restSec||0,laps:(p.laps||[]).slice(),done:done,createdAt:Date.now()});
  if(done&&p.key&&/^t/.test(p.key))toggleDone(d,p.key);
- UI.focusPending=null;hideSheet();renderWork();toast('已记 '+fmtClock(p.sec)+(done&&p.key?'，任务已打勾':''));
+ UI.focusPending=null;hideSheet();renderWork();toast('已记 '+fmtClock(p.sec)+(done&&p.key&&/^t/.test(p.key)?'，任务已打勾':''));
+ if(p.drill)classDrillSheet(p.drill.d,p.drill.id);
 }
 /* v162-14 分段复盘：列出所有带分段的专注，每次各段用时 + 按任务汇总平均 */
 function focusLapReviewSheet(){
@@ -10479,7 +10499,8 @@ document.addEventListener('click',function(e){
  var el=e.target.closest('[data-act]');if(!el)return;
  var a=el.getAttribute('data-act'),id=el.getAttribute('data-id'),v=el.getAttribute('data-v');
  /* v285 阶段制刷题班 · 今日题单 */
- if(a==='class-drill-start'||a==='class-drill-edit'){classDrillSheet(el.getAttribute('data-d')||today(),el.getAttribute('data-id'));return}
+ if(a==='class-drill-start'){classDrillFocusSheet(el.getAttribute('data-d')||today(),el.getAttribute('data-id'));return}
+ if(a==='class-drill-edit'){classDrillSheet(el.getAttribute('data-d')||today(),el.getAttribute('data-id'));return}
  if(a==='class-drill-fill-recite'){var se0=document.getElementById('cd-score');if(se0)se0.value=el.getAttribute('data-v')||'';toast('已填入本段实测数量');return}
  if(a==='class-drill-submit'){classDrillSubmit(el.getAttribute('data-d')||today(),el.getAttribute('data-id'));return}
  if(a==='class-settle'){classSettleDay(el.getAttribute('data-d')||today(),true);render();return}
@@ -11494,9 +11515,8 @@ if(UI.rebased>0)setTimeout(function(){toast('断更的 '+UI.rebased+' 项复习�
 if(window.innerWidth>820&&ST.sbCollapsed)document.body.classList.add('sb-collapsed');
 renderSidebar();
 if('serviceWorker' in navigator&&location.protocol!=='file:')window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js?v='+APP_VER.slice(1)).catch(function(){})});
-/* v285：题单倒计时与当日截止自动结算 */
+/* v285：当日截止自动结算 */
 setInterval(function(){
- if(UI.drillClock)classDrillTick();
  var c=classState(),d=today();
  if(c.enabled&&UI.classSettleDay!==d&&classNowMin()>=classCutoffMin()){UI.classSettleDay=d;classSettleDay(d,false)}
 },1000);
