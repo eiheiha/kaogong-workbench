@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v290';
+var APP_VER='v291';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -870,7 +870,8 @@ function viewCalSheet(){
 var VIEW_EDIT_ACTS={ 'plan-edit':1,'plan-save':1,'plan-move':1,'plan-remove':1,'part-sheet':1,'part-save':1,'log-time':1,'confirm-actual':1,'log-time-clear':1,
  'restore-plan-items':1,'ai-import-sheet':1,'ai-import-apply':1,'ai-plan-sheet':1,'ai-plan-apply':1,'reroll-plan':1,
  'auto-clear-sheet':1,'auto-clear-pick':1,'auto-clear-all':1,'auto-clear-none':1,'auto-clear-apply':1,
- 'task-schedule':1,'del-task':1,'manual-task-sheet':1,'import-sheet':1,'schedule-sheet':1,'scheme-edit':1,'fixed-edit':1 };
+ 'task-schedule':1,'del-task':1,'manual-task-sheet':1,'import-sheet':1,'schedule-sheet':1,'scheme-edit':1,'fixed-edit':1,
+ 'class-drill-start':1,'class-drill-edit':1,'class-settle':1 };
 function guardViewEdit(a){if(VIEW_EDIT_ACTS[a]&&!viewIsToday()){toast('回今天才能改计划，这里只回看和打卡');return false}return true}
 function addDays(s,n){var d=new Date(s+'T00:00:00');d.setDate(d.getDate()+n);return fmt(d)}
 function dayDiff(a,b){return Math.round((new Date(b+'T00:00:00')-new Date(a+'T00:00:00'))/86400000)}
@@ -1407,6 +1408,42 @@ function classDrillCleared(d){
  for(var i=0;i<c.length;i++)if(!l[c[i].id])return false;
  return true;
 }
+/* v291：任务 ↔ 资料自动关联。按科目/关键词挂到资料库实际条目，并从进度推出「下一篇」，
+   让「资料分析一组20题」直接落到「[资20] 超大杯·下 第82篇」，点开即可打勾。 */
+var MAT_REF_RULES=[
+ {kws:['政治','背诵','闪卡'],id:'mxerokkhbu4gg',no:'资33',short:'政治背诵手册'},
+ {kws:['规范词','归纳概括','申论'],id:'mxvkktoy1pf88',no:'资51',short:'申论规范词'},
+ {kws:['资料分析','超大杯资料'],id:'mxernkl64ttek',no:'资20',short:'资料超大杯·下'},
+ {kws:['数量'],id:'mxernkl6vuee0',no:'资21',short:'数量超大杯'},
+ {kws:['言语','成语'],id:'mxernkl6ufjwr',no:'资22',short:'言语超大杯'},
+ {kws:['判断','图推','逻辑'],id:'mxernkl6uyd5c',no:'资23',short:'判断超大杯'},
+ {kws:['常识'],id:'mxerlq8zm1rb7',no:'资07',short:'常识精讲'}
+];
+function taskMaterialRef(label){
+ var s=String(label||'');
+ if(!s)return null;
+ var rule=null;
+ for(var i=0;i<MAT_REF_RULES.length;i++){
+  var r=MAT_REF_RULES[i];for(var j=0;j<r.kws.length;j++)if(s.indexOf(r.kws[j])>=0){rule=r;break}
+  if(rule)break;
+ }
+ if(!rule)return null;
+ /* 资料分析超大杯上册（1–35篇）或明确写资19/第1–35篇时切到资19 */
+ if(rule.id==='mxernkl64ttek'&&(/第\s*[1-9]\s*[–\-~]\s*35\s*篇|资19|上册/.test(s)))rule={id:'mxernkl5cs1si',no:'资19',short:'资料超大杯·上',kws:rule.kws};
+ var m=(ST.materials||[]).find(function(x){return x.id===rule.id});if(!m)return null;
+ var pair=(rule.id==='mxernkl64ttek')?(ST.materials||[]).find(function(x){return x.id==='mxernkl5cs1si'}):null;
+ var tps=m.topics||[],done=tps.filter(function(x){return x.status==='已搞定'}).length;
+ var ptps=pair?(pair.topics||[]):[],pdone=ptps.filter(function(x){return x.status==='已搞定'}).length;
+ var next=tps.find(function(x){return x.status!=='已搞定'})||ptps.find(function(x){return x.status!=='已搞定'});
+ var nextTxt=next?((String(next.name).match(/第\s*\d+\s*篇/)||[''])[0]||'待做'):'已全部搞定';
+ var want=String(s).match(/第\s*(\d+)\s*(?:[–\-~]\s*(\d+))?\s*篇/);
+ if(want)nextTxt='第 '+want[1]+(want[2]?'–'+want[2]:'')+' 篇';
+ return {id:m.id,no:rule.no,short:rule.short,done:done+pdone,total:tps.length+ptps.length,nextTxt:nextTxt};
+}
+function matRefTagHTML(label){
+ var r=taskMaterialRef(label);if(!r)return '';
+ return ' <button class="toggle" data-act="manage-material" data-id="'+esc(r.id)+'" title="打开资料库对应篇目打勾" style="padding:1px 6px;font-size:10px;white-space:nowrap;background:#F0EAF8;color:#6A5C89;border-radius:7px;">📚 ['+esc(r.no)+'] '+esc(r.short)+' · '+esc(r.nextTxt)+' ('+r.done+'/'+r.total+')</button>';
+}
 /* v287：题单 ↔ 今日安排联动映射。显式 taskKey 优先，其次按关键词自动匹配当日安排条目，不重复占用。 */
 function classDrillLinks(d){
  var ts=collectTasks(d)||[],keys={},map={},taken={};
@@ -1476,11 +1513,12 @@ function classSettleDay(d,manual){
 function classDrillHTML(d){
  var c=classState();if(!c.enabled)return '';
  var ds=classDrillsOf(d);if(!ds.length)return '';
- var p=classPhaseOf(d),l=classLogOf(d),links=classDrillLinks(d),dayNo=dayDiff(p.start,d)+1,done=0;
+ var ro=!viewIsToday(),p=classPhaseOf(d),l=classLogOf(d),links=classDrillLinks(d),dayNo=dayDiff(p.start,d)+1,done=0;
  ds.forEach(function(x){if(l[x.id])done++});
  var left=Math.max(0,p.days-dayNo+1),cnt=classPhaseProgress(p);
  var h='<div class="card" style="margin-bottom:10px;border-color:#CFE8DD;background:linear-gradient(180deg,#FAFDFB,#FFFFFF)">';
- h+='<div class="head" style="margin-bottom:6px;"><div><h2>今日题单 · '+esc(p.name)+'</h2><div class="small muted">第 '+dayNo+' / '+p.days+' 天 · 距本期结课 '+left+' 天 · 截止 '+esc(c.cutoff)+'</div></div><span class="pill teal">已交 '+done+' / '+ds.length+'</span></div>';
+ h+=viewDateNavHTML();
+ h+='<div class="head" style="margin-bottom:6px;"><div><h2>'+(ro?'那天题单':'今日题单')+' · '+esc(p.name)+'</h2><div class="small muted">第 '+dayNo+' / '+p.days+' 天 · 距本期结课 '+left+' 天 · 截止 '+esc(c.cutoff)+'</div></div><span class="pill teal">已交 '+done+' / '+ds.length+'</span></div>';
  h+='<div class="tiny muted" style="margin-bottom:8px;">不要求满勤：本期交满 <b>'+p.pass+'</b> 次（共 '+p.assign+' 次）即退 50% 班费＋奖学金 <b>'+p.bonus+'</b> 两；当前已交 '+cnt+' 次。</div>';
  ds.forEach(function(x,i){
   var rec=l[x.id],run=UI.drillRun&&UI.drillRun.date===d&&UI.drillRun.id===x.id,w=classDrillWindow(d,x);
@@ -1488,12 +1526,12 @@ function classDrillHTML(d){
   h+='<div style="display:flex;gap:8px;align-items:center;padding:8px 0;border-top:.5px solid #EFEFE9;">';
   h+='<span class="tiny muted" style="width:16px;flex:none;">'+(i+1)+'.</span>';
   var lk=links[x.id],lkTxt=lk?(isDone(d,lk)?' · 今日安排 <b style="color:#2E8B6B">✓已打勾</b>':' · 交卷自动勾今日安排'):'';
-  h+='<div style="flex:1;min-width:0;"><div style="font-size:12.5px;font-weight:600;">'+esc(x.title)+'</div><div class="tiny muted">'+(w.label?esc(w.label)+' · ':'')+'限时 '+num(x.mins)+' 分钟 · 达标 '+esc(x.target||'—')+lkTxt+'</div></div>';
+  h+='<div style="flex:1;min-width:0;"><div style="font-size:12.5px;font-weight:600;">'+esc(x.title)+'</div><div class="tiny muted">'+(w.label?esc(w.label)+' · ':'')+'限时 '+num(x.mins)+' 分钟 · 达标 '+esc(x.target||'—')+lkTxt+matRefTagHTML(x.title)+'</div></div>';
   h+='<span style="flex:none;">'+st+'</span>';
-  h+=rec?'<button class="toggle" data-act="class-drill-edit" data-id="'+esc(x.id)+'" data-d="'+esc(d)+'" style="flex:none;">改分</button>':'<button class="btn sm '+(run?'':'primary')+'" data-act="class-drill-start" data-id="'+esc(x.id)+'" data-d="'+esc(d)+'" style="flex:none;">'+(run?'继续':'开考')+'</button>';
+  h+=ro?'<span class="pill">回看只读</span>':(rec?'<button class="toggle" data-act="class-drill-edit" data-id="'+esc(x.id)+'" data-d="'+esc(d)+'" style="flex:none;">改分</button>':'<button class="btn sm '+(run?'':'primary')+'" data-act="class-drill-start" data-id="'+esc(x.id)+'" data-d="'+esc(d)+'" style="flex:none;">'+(run?'继续':'开考')+'</button>');
   h+='</div>';
  });
- h+='<div class="tiny muted" style="margin-top:7px;padding:7px 9px;background:#FAEEDA;border-radius:9px;color:#7A4E0D;line-height:1.65;">'+(classGraceDay(d)?'<b>今晚不判超时（规则上线较晚）</b>，按按时档计分，'+esc(classState().onTimeFrom)+' 起正式执行；':'按时达标 +30 / 未达标 +10 两，超时达标 +15 / 未达标 0 两；')+esc(c.cutoff)+' 前任一卡未交 → 娱乐券暂停售票 ＋ 暂扣 '+num(c.penalty)+' 两（本期达标全额退）· <button class="toggle" data-act="class-settle" data-d="'+esc(d)+'">立即结算</button></div>';
+ h+='<div class="tiny muted" style="margin-top:7px;padding:7px 9px;background:#FAEEDA;border-radius:9px;color:#7A4E0D;line-height:1.65;">'+(classGraceDay(d)?'<b>今晚不判超时（规则上线较晚）</b>，按按时档计分，'+esc(classState().onTimeFrom)+' 起正式执行；':'按时达标 +30 / 未达标 +10 两，超时达标 +15 / 未达标 0 两；')+esc(c.cutoff)+' 前任一卡未交 → 娱乐券暂停售票 ＋ 暂扣 '+num(c.penalty)+' 两（本期达标全额退）'+(ro?' · 回看只读':' · <button class="toggle" data-act="class-settle" data-d="'+esc(d)+'">立即结算</button>')+'</div>';
  h+='<button class="btn wide sm" data-act="class-phase-sheet" style="margin-top:8px;">🏆 本期奖学金进度</button>';
  h+='</div>';
  return h;
@@ -1588,6 +1626,13 @@ function silverLedgerSheet(){
  }
  h+='<button class="btn wide" data-act="sheet-close" style="margin-top:12px">关闭</button>';
  showSheet(h,true);
+}
+/* v291：把「题单锁券」和「值守游戏票停售」分开显示，避免题单交齐后误以为还不能买券 */
+function entLockHint(){
+ var c=classState();
+ return (c.enabled&&c.lockEnt&&!classDrillCleared(today()))?
+  '<span style="color:var(--red)">题单未清 · 暂停售票</span>':
+  '<span style="color:#2E8B6B">题单已清 · 正常购票 ✅</span>';
 }
 function entBuy(cat,mins){
  var t=entDef(cat);if(!t)return;
@@ -5447,7 +5492,7 @@ function renderWorkInner(){
  var h='<div class="head"><div><h1>工作台</h1><div class="small muted">'+(d.getMonth()+1)+'月'+d.getDate()+'日 周'+wk+(ro?' · 日期回看':'')+'</div></div><span class="pill teal">连续 '+streak()+' 天</span></div>';
  if(pendingN&&!ro)h+='<div class="note" style="margin-bottom:10px">今天还有 <b>'+pendingN+'</b> 项背诵没完成 · <button class="toggle" data-act="go-recite">去背错题和知识点</button></div>';
  if(!ro)h+=rampBannerHTML(t);
- if(!ro)h+=classDrillHTML(t);
+ h+=classDrillHTML(t);
  if(!ro)h+=backupReminderHTML();
  parts.arrange='<div class="card"><div class="head" style="margin-bottom:8px;"><h2>'+(ro?'那天安排':'今日安排')+'</h2><div>'+(ro?'<span class="pill amber">只可打卡</span>':'<button class="toggle" data-act="print-plan-sheet">打印</button> · <button class="toggle" data-act="scan-check-sheet">认勾</button> · <button class="toggle" data-act="ai-import-sheet">导入 AI</button> · <button class="toggle" data-act="schedule-sheet">固定时间</button> · <button class="toggle" data-act="reroll-plan">重排</button>')+'</div></div>';
  parts.arrange+=viewDateNavHTML();
@@ -5551,7 +5596,7 @@ function renderWorkInner(){
   var tprepBtn=ro?'':'<button class="toggle" data-act="task-prep" data-k="'+esc(r.key)+'" data-label="'+esc(r.label||r.hi||'')+'" title="看这条要带什么资料、打印什么">📋 准备</button>';
   var pvBar=r.preview?('<div class="bar" style="margin-top:6px;height:5px;"><i style="width:'+Math.round(r.preview.done/r.preview.total*100)+'%;background:#1D9E75;"></i></div><div class="tiny muted" style="margin-top:2px;">资料已搞定 '+r.preview.done+' / '+r.preview.total+'</div>'):'';
   var rsRow=(t2===today()&&/背诵|闪卡/.test(String(r.label||'')))?reciteSessionStats():null;
-  parts.arrange+='<div style="display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-top:.5px solid #EFEFE9;"><span class="tiny muted" style="width:44px;flex:none;">'+fmtMin(r.start)+'</span><div style="flex:1;border-left:3px solid '+color+';padding-left:9px;min-width:0;"><div style="display:flex;justify-content:space-between;gap:6px;align-items:center;"><span class="check '+(dn?'on':'')+'" data-act="plan-done" data-key="'+esc(r.key)+'">'+(dn?'✓':'')+'</span>'+taskTitleHTML(r,dn)+logBtn+rbtn+'</div><div class="tiny muted">'+fmtMin(r.start)+' – '+fmtMin(r.end)+' · '+fmtSpan(r.dispEst!=null?r.dispEst:r.est)+' · '+(r.recite?'背诵':typeName(r.type))+(r.source?' · 来自'+esc(r.source):'')+(act!=null?' · 实际 '+fmtSpan(act):' · 未记耗时')+(pvBtn?' · '+pvBtn:'')+(focusBtn?' · '+focusBtn:'')+(tcourseBtn?' · '+tcourseBtn:'')+(tprepBtn?' · '+tprepBtn:'')+(rsRow&&rsRow.total?' · <b style="color:#2E8B6B">📊 本段已背 '+rsRow.total+' 项</b>':'')+'</div>'+pvBar+'</div></div>';
+  parts.arrange+='<div style="display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-top:.5px solid #EFEFE9;"><span class="tiny muted" style="width:44px;flex:none;">'+fmtMin(r.start)+'</span><div style="flex:1;border-left:3px solid '+color+';padding-left:9px;min-width:0;"><div style="display:flex;justify-content:space-between;gap:6px;align-items:center;"><span class="check '+(dn?'on':'')+'" data-act="plan-done" data-key="'+esc(r.key)+'">'+(dn?'✓':'')+'</span>'+taskTitleHTML(r,dn)+logBtn+rbtn+'</div><div class="tiny muted">'+fmtMin(r.start)+' – '+fmtMin(r.end)+' · '+fmtSpan(r.dispEst!=null?r.dispEst:r.est)+' · '+(r.recite?'背诵':typeName(r.type))+(r.source?' · 来自'+esc(r.source):'')+(act!=null?' · 实际 '+fmtSpan(act):' · 未记耗时')+(pvBtn?' · '+pvBtn:'')+(focusBtn?' · '+focusBtn:'')+(tcourseBtn?' · '+tcourseBtn:'')+(tprepBtn?' · '+tprepBtn:'')+(rsRow&&rsRow.total?' · <b style="color:#2E8B6B">📊 本段已背 '+rsRow.total+' 项</b>':'')+matRefTagHTML(r.label)+'</div>'+pvBar+'</div></div>';
  });
  if(!rows.length){
   parts.arrange+='<div class="empty" style="padding:14px;">'+(ro?cnDate(t)+' 还没有安排':'今天没有可排的任务')+'</div>';
@@ -6853,7 +6898,7 @@ function gameBodyHTML(){
  // 每日打卡
  var totalToday=(ST.tasks||[]).filter(function(x){return String(x.date||'')===today()}).length;
  h+='<div class="gm-sect">今日打卡 <span>'+day.doneCount+' / '+totalToday+' 任务</span></div>';
- h+='<div class="gm-daily'+(day.fullBonus?' done':'')+'"><div class="top"><div class="t">'+(day.fullBonus?'今日全勤 · 已达标':(day.signed?'今日已签到':'今日签到 · 未打卡'))+'</div><div class="st">完成 '+day.doneCount+' / '+totalToday+'</div></div>'
+ h+='<div class="gm-daily'+(day.fullBonus?' is-done':'')+'"><div class="top"><div class="t">'+(day.fullBonus?'今日全勤 · 已达标':(day.signed?'今日已签到':'今日签到 · 未打卡'))+'</div><div class="st">完成 '+day.doneCount+' / '+totalToday+'</div></div>'
    +'<div class="grid"><div class="cell'+(day.signed?' on':'')+'"><div class="v">+10</div><div class="l">签到奖 XP</div></div>'
    +'<div class="cell'+(day.fullBonus?' on':'')+'"><div class="v">+30</div><div class="l">全勤奖 XP</div></div>'
    +'<div class="cell"><div class="v">'+gmStreakDays()+'</div><div class="l">连签天</div></div></div>'
@@ -6882,6 +6927,7 @@ function gameBodyHTML(){
  var e=entState(),ed=today(),autoOn=!!(ST.usage&&ST.usage.enabled&&e.enabled);
  var rate=Math.round((Number(e.refundRate)||ENT_REFUND_RATE)*100);
  h+='<div class="gm-sect">🎟 娱乐券 · 按时长自动扣 <span>'+(autoOn?'已接通分类时长':'未接通采集')+'</span></div>';
+ h+='<div class="tiny muted" style="margin:-2px 0 7px;padding:6px 9px;background:#F6FAF7;border-radius:9px;"><b>购票闸门：</b>'+entLockHint()+' · 值守游戏票停售只影响 APK 游戏票，不影响这里买券。</div>';
  h+='<div class="gm-ledger">'
   +'<div class="gl-top"><div class="gl-coin">◈</div><div class="gl-bal"><div class="gl-num" id="gm-led-balance">'+g.silver+'</div><div class="gl-cap">当前银两 · 与备考成长同一份</div></div><div class="gl-today" id="gm-led-today">今日罚单 --</div></div>'
   +'<div class="gl-ticket" id="gm-led-ticket">游戏票 --</div>'
@@ -6949,7 +6995,7 @@ function renderPcGuardLedger(){
   var b=document.getElementById('gm-led-balance');if(b)b.textContent=g.silver;
   var st=document.querySelector('.gm-stat.silver .v');if(st)st.textContent=g.silver;
   var t=document.getElementById('gm-led-today');if(t)t.textContent=mine.length?('今日罚单 '+mine.length+' 次 · 扣 '+sum+' 两'):'今日无罚单';
-  var tk=document.getElementById('gm-led-ticket');if(tk)tk.innerHTML=(g.guardBannedDate===day?'<span style="color:var(--red)">游戏票已停售</span>':'游戏票可售');
+  var tk=document.getElementById('gm-led-ticket');if(tk)tk.innerHTML=(g.guardBannedDate===day?'<span style="color:var(--red)">值守游戏票今日停售（娱乐券仍可买）</span>':'值守游戏票可售');
   var fl=document.getElementById('gm-led-fines');
   if(fl){var last=mine.slice(-3).reverse();fl.innerHTML=last.length?last.map(function(x){return '<div class="gl-fine-row"><span>'+(x.time||'')+' '+(x.reason||'')+'</span><b>-'+(x.amount||0)+'</b></div>'}).join(''):'今天还没有罚单';}
  }catch(e){}
@@ -7070,7 +7116,7 @@ function refreshGameLedger(){
    var b=document.getElementById('gm-led-balance');if(b)b.textContent=g.silver;
    var st=document.querySelector('.gm-stat.silver .v');if(st)st.textContent=g.silver;
    var t=document.getElementById('gm-led-today');if(t)t.textContent=(s.todayCount||0)?('今日罚单 '+s.todayCount+' 次 · 扣 '+s.todayFine+' 两'):'今日无罚单';
-   var tk=document.getElementById('gm-led-ticket');if(tk)tk.innerHTML=(s.ticketBanned?'<span style="color:var(--red)">游戏票已停售</span>':'游戏票可售');
+   var tk=document.getElementById('gm-led-ticket');if(tk)tk.innerHTML=(s.ticketBanned?'<span style="color:var(--red)">值守游戏票今日停售（罚单满100两，娱乐券仍可买）</span>':'值守游戏票可售');
    var fl=document.getElementById('gm-led-fines');
    if(fl){var arr=[];try{arr=JSON.parse(s.fines||'[]')}catch(e){};var day=new Date().toISOString().slice(0,10);var mine=arr.filter(function(x){return x.date===day}).slice(-3).reverse();fl.innerHTML=mine.length?mine.map(function(x){return '<div class="gl-fine-row"><span>'+(x.time||'')+' '+(x.reason||'')+'</span><b>-'+(x.amount||0)+'</b></div>'}).join(''):'今天还没有罚单';}
   }).catch(function(){});

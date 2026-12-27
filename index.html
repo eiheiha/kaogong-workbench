@@ -6,7 +6,7 @@
 /* v233 自愈引导：注销旧 Service Worker、清空旧缓存，强制加载当前版本代码。
    根治 localhost / 127.0.0.1 双源旧缓存锁死导致新版打印页/同步代码不生效。 */
 (function(){
- var V='290';
+ var V='291';
  function clean(){
   var a=Promise.resolve(),b=Promise.resolve();
   try{if(navigator.serviceWorker)a=navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))})}catch(e){}
@@ -71,10 +71,10 @@ textarea{resize:vertical;min-height:62px;line-height:1.5}input:focus,select:focu
 .gm-attr .b{height:4px;border-radius:4px;background:#F0ECF5;margin-top:6px;overflow:hidden}
 .gm-attr .b i{display:block;height:100%;border-radius:4px;background:#B4A5D2;transition:width .4s}
 .gm-daily{border-radius:14px;background:linear-gradient(145deg,#F6F1E9,#FBF7F0);border:.5px solid #EEE2CE;padding:13px 14px}
-.gm-daily.done{background:linear-gradient(145deg,#EEF3EA,#F6F9F2);border-color:#DDE8D6}
+.gm-daily.is-done{background:linear-gradient(145deg,#EEF3EA,#F6F9F2);border-color:#DDE8D6}
 .gm-daily .top{display:flex;justify-content:space-between;align-items:center}
 .gm-daily .t{font-size:11px;color:#8A7250;font-weight:600}
-.gm-daily.done .t{color:#6E8A64}
+.gm-daily.is-done .t{color:#6E8A64}
 .gm-daily .st{font-size:9px;color:#B0A594}
 .gm-daily .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin-top:9px}
 .gm-daily .cell{border-radius:9px;background:#fff;border:.5px solid #F0E8DA;padding:7px 5px;text-align:center}
