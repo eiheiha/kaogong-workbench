@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v305';
+var APP_VER='v306';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -1939,7 +1939,7 @@ function classDrillSheet(d,id){
  var rec=(classLogOf(d)||{})[id],w=classDrillWindow(d,x),tg=classDrillTargetOf(x),autoable=(tg.pct!=null||tg.minRight!=null);
  var curScore=rec&&rec.score!=null?String(rec.score):'';
  var auto=classDrillAutoPass(x,curScore);
- var ph=tg.pct!=null?'如 13/15（'+classFmtPct(tg.pct)+' 以上）':(tg.minRight!=null?'如 '+tg.minRight+'/'+(tg.targetTotal||tg.minRight):'如 6/10');
+ var ph=/申论/.test(x.title||'')?'如 7/10（得分率）':(tg.pct!=null?'如 13/15（'+classFmtPct(tg.pct)+' 以上）':(tg.minRight!=null?'如 '+tg.minRight+'/'+(tg.targetTotal||tg.minRight):'如 6/10'));
  var h='<h2>✓ 交卷记分</h2><div class="note" style="line-height:1.7;"><b>'+esc(x.title)+'</b><br>规定时段 <b>'+esc(w.label||'不限')+'</b> · 限时 <b>'+num(x.mins)+'</b> 分钟 · 达标线 '+esc(x.target||'—')
   +(autoable?'（按 <b>'+(tg.pct!=null?classFmtPct(tg.pct):'≥'+tg.minRight+' 个/题')+'</b> 自动判定）':'')
   +'<br>'+(classGraceDay(d)?'今晚不判超时（规则上线较晚），按时档计分；'+esc(classState().onTimeFrom)+' 起按时/超时分档生效。':'按时交卷：达标 +30 / 未达标 +10 两；超时交卷：达标 +15 / 未达标 0 两。')+'交卷同步在今日安排打勾。</div>';
@@ -1951,7 +1951,7 @@ function classDrillSheet(d,id){
    +'</div>';
  }
  h+='<div style="margin-top:10px;padding:12px;border:1px solid var(--line);border-radius:12px;background:#FCFCFA;">'
-  +'<label class="tiny muted" style="display:block;margin-bottom:6px;">对题数 / 采点数（写「对/总」，如 17/20）</label>'
+  +'<label class="tiny muted" style="display:block;margin-bottom:6px;">对题数 / 采点数 / 申论得分（写「得/总」，如 17/20、7/10）</label>'
   +'<input id="cd-score" type="text" inputmode="text" value="'+esc(curScore)+'" placeholder="'+esc(ph)+'" style="width:100%;font-size:20px;font-weight:700;padding:11px;text-align:center;letter-spacing:.5px;">'
   +'<div id="cd-auto" style="margin-top:9px;padding:9px 11px;border-radius:10px;font-size:13.5px;font-weight:600;line-height:1.5;"></div>'
   +'<input type="hidden" id="cd-pass" value="'+(rec?(rec.pass?'1':'0'):'0')+'"></div>';
