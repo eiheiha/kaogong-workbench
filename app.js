@@ -7472,6 +7472,7 @@ function syncCardHTML(){
  var h='<div class="row" style="margin-bottom:8px"><span class="grow tiny">'+badge+' <span class="muted">设备：'+esc(s.device)+'</span></span><button class="btn sm" data-act="sync-toggle">'+(on?'关闭':'开启')+'自动同步</button></div>';
  h+='<div class="tiny muted" style="margin-bottom:8px">'+when+' · '+esc(res)+'</div>';
  h+='<div class="row"><button class="btn sm primary" data-act="sync-push">上传本机→云</button><button class="btn sm" data-act="sync-pull">拉取云→本机</button></div>';
+ h+='<div class="row" style="margin-top:8px"><button class="btn sm primary" style="width:100%" data-act="kindle-sync-now">📲 立即同步至 Kindle</button></div>';
  h+='<div class="tiny muted" style="margin-top:7px">自动同步：改动后约1.5秒上传，每30秒拉取一次、切回前台也拉取。手机记、电脑看，双向自动。覆盖前会留本地备份。</div>';
  return h;
 }
@@ -10926,6 +10927,15 @@ document.addEventListener('click',function(e){
  if(a==='sync-toggle'){if(!window.SYNC||!SYNC.available)return toast('当前环境未配置云同步');if(SYNC.enabled){SYNC.autoOff();toast('已关闭自动同步')}else{SYNC.autoOn();toast('已开启自动同步');SYNC.pull(false).catch(function(){})}renderMe();return}
  if(a==='sync-push'){if(!window.SYNC||!SYNC.available)return toast('当前环境未配置云同步');toast('正在上传…');SYNC.push('手动').then(function(){toast('已上传到云端');renderMe()}).catch(function(e){toast('上传失败：'+(e.message||e))});return}
  if(a==='sync-pull'){if(!window.SYNC||!SYNC.available)return toast('当前环境未配置云同步');toast('正在拉取…');SYNC.pull(true).then(function(r){toast(r&&r.changed?'已拉取最新数据':'云端没有更新');renderMe()}).catch(function(e){toast('拉取失败：'+(e.message||e))});return}
+ if(a==='kindle-sync-now'){
+  if(!window.KINDLE_DISPLAY||typeof KINDLE_DISPLAY.push!=='function')return toast('今日安排同步模块未加载，请稍后重试');
+  toast('正在同步至 Kindle…');
+  KINDLE_DISPLAY.push(true).then(function(ok){
+   toast(ok?'已同步至 Kindle，Kindle 点「同步工作台」即可看到':'同步失败，请检查云同步设置');
+   renderMe();
+  }).catch(function(e){toast('同步失败：'+(e.message||e))});
+  return;
+ }
  if(a==='gm-road-toggle'){UI.gmRoadOpen=!UI.gmRoadOpen;if(UI.tab==='me')renderMe();else renderGame();return}
  if(a==='undo-restore'){undoRestore(id);return}
  if(a==='undo-clear'){confirmBox('清空所有撤销记录？已删的项目不会再留在记录里。',function(){undoClear()});return}
