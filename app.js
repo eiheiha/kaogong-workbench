@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v302';
+var APP_VER='v303';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -11868,6 +11868,8 @@ if(window.SYNC){
   if(ev.type==='pull-changed'){
    try{load();ensureKinds();applyVariantTotals();renderNav();render();toast('已从'+(ev.from==='pc'?'电脑':'手机')+'同步最新数据');}catch(e){}
   }
+  /* v303：题图从云端补齐后重绘当前页，错题题目不再空白 */
+  if(ev.type==='img-pull'){try{render()}catch(e){}}
   if(ev.type==='error'&&UI.tab==='me'&&UI.meSettingsOpen){try{renderMe()}catch(e){}}
  });
  if(SYNC.available)SYNC.autoOn();

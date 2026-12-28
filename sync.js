@@ -89,17 +89,29 @@ function kindleNotesPayload(d){
  });
  return JSON.stringify({schema:'kindle.notes/1',generatedAt:new Date().toISOString(),count:items.length,items:items});
 }
-/* 图片增量同步：只推云端 index.json 里还没有的题图/解析图，每轮限 6 张避免触发限速 */
-var KINDLE_IMG_BATCH=6;
-function idbAllImgs(){
- return new Promise(function(res,rej){
-  if(typeof idbOpen!=='function'){rej(new Error('idbOpen 不可用'));return}
-  idbOpen().then(function(db){return new Promise(function(resolve,reject){
-   var tx=db.transaction('imgs','readonly'),out={},cur=tx.objectStore('imgs').openCursor();
-   cur.onsuccess=function(){var c=cur.result;if(c){out[c.key]=c.value;c.continue()}else{db.close();resolve(out)}};
-   cur.onerror=function(){try{db.close()}catch(e){}reject(cur.error)};
-  })}).catch(rej);
+/* v303 图片双向同步：云端 kindle-imgs/ 既供 Kindle 读，也作手机/电脑/平板题图仓库。
+ * push 上传本机独有图；pull 按 imgId 回补本机缺失图。每轮限量，多轮直到补齐。 */
+var KINDLE_IMG_BATCH=10,IMG_PULL_BATCH=10,IMG_B64_LIMIT=950000;
+var IMG_MISTAKE_FIELDS=['imgId','answerImgId','stemImgId','understandImgId'];
+var IMG_NOTE_FIELDS=['imgId','answerImgId'];
+function imageKeysOf(d){
+ var need={};
+ (d&&Array.isArray(d.mistakes)?d.mistakes:[]).forEach(function(m){
+  IMG_MISTAKE_FIELDS.forEach(function(k){if(m[k])need[m[k]]=1});
  });
+ (d&&Array.isArray(d.notes)?d.notes:[]).forEach(function(n){
+  IMG_NOTE_FIELDS.forEach(function(k){if(n[k])need[n[k]]=1});
+ });
+ return Object.keys(need);
+}
+function idbAllImgs(){
+ /* v303 修复：原外层 new Promise 从不调用 res()，导致图库读取永远挂起、图片从未真正上云 */
+ if(typeof idbOpen!=='function')return Promise.reject(new Error('idbOpen 不可用'));
+ return idbOpen().then(function(db){return new Promise(function(resolve,reject){
+  var tx=db.transaction('imgs','readonly'),out={},cur=tx.objectStore('imgs').openCursor();
+  cur.onsuccess=function(){var c=cur.result;if(c){out[c.key]=c.value;c.continue()}else{db.close();resolve(out)}};
+  cur.onerror=function(){try{db.close()}catch(e){}reject(cur.error)};
+ })});
 }
 function putRawImg(path,b64,msg){
  var url='/repos/'+CFG.owner+'/'+CFG.repo+'/contents/'+encodeURIComponent(path);
@@ -111,34 +123,91 @@ function putRawImg(path,b64,msg){
   throw e;
  });
 }
-function kindleImgSync(d){
- var need={};
- (d&&Array.isArray(d.mistakes)?d.mistakes:[]).forEach(function(m){
-  ['imgId','answerImgId','stemImgId','understandImgId'].forEach(function(k){if(m[k])need[m[k]]=1});
- });
- (d&&Array.isArray(d.notes)?d.notes:[]).forEach(function(n){
-  ['imgId','answerImgId'].forEach(function(k){if(n[k])need[n[k]]=1});
- });
- var needKeys=Object.keys(need);
- if(!needKeys.length)return Promise.resolve(0);
+function getImgIndex(){
  return getFile('kindle-imgs/index.json').then(function(f){
   var index={};try{index=f&&f.content?JSON.parse(f.content):{}}catch(e){}
-  return idbAllImgs().then(function(all){
-   var todo=needKeys.filter(function(k){return !index[k]&&typeof all[k]==='string'&&all[k].indexOf('data:image/')===0}).slice(0,KINDLE_IMG_BATCH);
-   if(!todo.length)return 0;
-   var chain=Promise.resolve(),changed=0;
-   todo.forEach(function(k){
-    chain=chain.then(function(){
-     var m=/^data:image\/(png|jpeg|jpg|webp|gif);base64,([\s\S]+)$/i.exec(all[k]);
-     if(!m||m[2].length>950000)return;
-     var ext=m[1].toLowerCase()==='jpeg'?'jpg':m[1].toLowerCase();
-     return putRawImg('kindle-imgs/'+k+'.'+ext,m[2].replace(/\s/g,''),'kindle img '+k)
-      .then(function(){index[k]=k+'.'+ext;changed++});
+  return index;
+ }).catch(function(){return {}});
+}
+/* 超大图压缩后上传，避免超过 GitHub Contents API 1MB 限制 */
+function shrinkDataUrl(src){
+ return new Promise(function(res){
+  var img=new Image();
+  img.onload=function(){
+   var w=img.width,h=img.height,max=1400;
+   if(w>max||h>max){var s=max/Math.max(w,h);w=Math.round(w*s);h=Math.round(h*s)}
+   var c=document.createElement('canvas');c.width=w;c.height=h;
+   c.getContext('2d').drawImage(img,0,0,w,h);
+   res(c.toDataURL('image/jpeg',.78));
+  };
+  img.onerror=function(){res('')};
+  img.src=src;
+ });
+}
+function imgUploadPayload(src){
+ return Promise.resolve().then(function(){
+  var m=/^data:image\/(png|jpeg|jpg|webp|gif);base64,([\s\S]+)$/i.exec(src||'');
+  if(!m)return null;
+  var ext=m[1].toLowerCase()==='jpeg'?'jpg':m[1].toLowerCase();
+  var b64=m[2].replace(/\s/g,'');
+  if(b64.length>IMG_B64_LIMIT)return shrinkDataUrl(src).then(function(small){
+   var sm=/^data:image\/(\w+);base64,([\s\S]+)$/i.exec(small||'');
+   return sm&&sm[2].length<=IMG_B64_LIMIT?{ext:'jpg',b64:sm[2].replace(/\s/g,'')}:null;
+  });
+  return {ext:ext,b64:b64};
+ });
+}
+function kindleImgSync(d){
+ var keys=imageKeysOf(d);
+ if(!keys.length)return Promise.resolve(0);
+ return Promise.all([getImgIndex(),idbAllImgs()]).then(function(r){
+  var index=r[0],all=r[1];
+  var todo=keys.filter(function(k){return !index[k]&&typeof all[k]==='string'&&all[k].indexOf('data:image/')===0}).slice(0,KINDLE_IMG_BATCH);
+  if(!todo.length)return 0;
+  var chain=Promise.resolve(),changed=0;
+  todo.forEach(function(k){
+   chain=chain.then(function(){
+    return imgUploadPayload(all[k]).then(function(p){
+     if(!p)return;
+     return putRawImg('kindle-imgs/'+k+'.'+p.ext,p.b64,'img sync '+k)
+      .then(function(){index[k]=k+'.'+p.ext;changed++}).catch(function(){});
     });
    });
-   return chain.then(function(){
-    return changed?putPlainFile('kindle-imgs/index.json',JSON.stringify(index),'kindle-imgs index +'+changed).then(function(){return changed}):0;
+  });
+  return chain.then(function(){
+   return changed?putPlainFile('kindle-imgs/index.json',JSON.stringify(index),'kindle-imgs index +'+changed).then(function(){return changed}):0;
+  });
+ });
+}
+/* 拉取远端图片文件：Contents API 对 >1MB 返回 encoding=none，回退 Git Blob API */
+function getPlainRaw(path){
+ return req('/repos/'+CFG.owner+'/'+CFG.repo+'/contents/'+encodeURIComponent(path)).then(function(o){
+  if(o&&o.content)return o.content.replace(/\s/g,'');
+  if(o&&o.sha)return req('/git/blobs/'+o.sha).then(function(b){return (b.content||'').replace(/\s/g,'')});
+  return '';
+ }).catch(function(e){if(/404/.test(e.message))return '';throw e});
+}
+function imgSyncPull(d){
+ var keys=imageKeysOf(d);
+ if(!keys.length||typeof idbPut!=='function')return Promise.resolve(0);
+ return Promise.all([getImgIndex(),idbAllImgs()]).then(function(r){
+  var index=r[0],all=r[1];
+  var todo=keys.filter(function(k){return index[k]&&!all[k]}).slice(0,IMG_PULL_BATCH);
+  if(!todo.length)return 0;
+  var chain=Promise.resolve(),changed=0;
+  todo.forEach(function(k){
+   chain=chain.then(function(){
+    var file=String(index[k]||''),ext=(file.split('.').pop()||'jpg').toLowerCase();
+    if(!/^(png|jpe?g|webp|gif)$/.test(ext))ext='jpg';
+    return getPlainRaw('kindle-imgs/'+file).then(function(b64){
+     if(!b64)return;
+     return idbPut(k,'data:image/'+(ext==='jpg'?'jpeg':ext)+';base64,'+b64).then(function(){changed++});
+    }).catch(function(){});
    });
+  });
+  return chain.then(function(){
+   if(changed)emit({type:'img-pull',count:changed});
+   return changed;
   });
  });
 }
@@ -247,7 +316,12 @@ function doPull(force,opts){
   var rts=+(remote._ts||0),lts=+(localStorage.getItem('kg-sync-remote-ts')||0);
   if(!force&&rts<=lts){
    /* v230：不再在云端无更新时立刻补传，避免启动假 dirty 抢先覆盖云端 */
-   STATE.lastResult={ok:true,at:Date.now(),dir:'pull',changed:false};emit({type:'pull-same'});return {changed:false}
+   STATE.lastResult={ok:true,at:Date.now(),dir:'pull',changed:false};emit({type:'pull-same'});
+   /* v303：数据版本未变时继续双向补齐题图（本机独有上传、本机缺失回补），每轮各限 10 张 */
+   return kindleImgSync(remote.data).catch(function(){return 0})
+    .then(function(){return imgSyncPull(remote.data)})
+    .catch(function(){return 0})
+    .then(function(n){return {changed:false,imgs:n}});
   }
   localStorage.setItem('kg-sync-remote-ts',String(rts));
   /* v256 pull-guard：本机还有未推送改动时，先把本机改动推上云，再用新时间戳决定是否继续拉取 */
@@ -272,7 +346,7 @@ function doPull(force,opts){
   STATE.dirty=false;STATE.dirtyBase=null;STATE.syncedSnapshot=localStorage.getItem('tjfp_v5');
   STATE.lastResult={ok:true,at:Date.now(),dir:'pull',changed:true,rts:rts};
   emit({type:'pull-changed',rts:rts,from:remote._device});
-  return {changed:true,data:remote.data};
+  return imgSyncPull(rd).catch(function(){return 0}).then(function(n){return {changed:true,data:rd,imgs:n}});
  });
 }
 
@@ -303,12 +377,13 @@ function autoOn(){
   if(!STATE.syncedSnapshot)STATE.syncedSnapshot=localStorage.getItem('tjfp_v5');
   /* v258：pull-changed 触发 load()/normalize() 可能在 bootSynced 置真前留下 dirty，统一补推 */
   if(STATE.dirty)return push('boot-dirty');
+  return imgSyncPull(getData()).catch(function(){return 0});
  }).catch(function(){STATE.bootSynced=true});
  return true;
 }
 function autoOff(){STATE.enabled=false;clearInterval(STATE.timer);clearTimeout(STATE.pushTimer);emit({type:'disabled'})}
 
-window.SYNC={available:STATE.available,status:status,on:on,push:push,pull:pull,schedulePush:schedulePush,autoOn:autoOn,autoOff:autoOff,kindleImgSync:function(){return kindleImgSync(getData())},get enabled(){return STATE.enabled},get cfg(){return CFG}};
+window.SYNC={available:STATE.available,status:status,on:on,push:push,pull:pull,schedulePush:schedulePush,autoOn:autoOn,autoOff:autoOff,kindleImgSync:function(){return kindleImgSync(getData())},imgSyncPush:function(){return kindleImgSync(getData())},imgSyncPull:function(){return imgSyncPull(getData())},imageKeysOf:imageKeysOf,get enabled(){return STATE.enabled},get cfg(){return CFG}};
 })();
 
 /* kindle-display-autoload: 发版重写 index.html 也不会漏掉今日安排推送 */
@@ -316,7 +391,7 @@ window.SYNC={available:STATE.available,status:status,on:on,push:push,pull:pull,s
  if(window.KINDLE_DISPLAY)return;
  if(document.querySelector('script[data-kg="display"]'))return;
  var s=document.createElement('script');
- s.src='kindle-display.js?v=289';
+ s.src='kindle-display.js?v=303';
  s.async=false;
  s.setAttribute('data-kg','display');
  (document.head||document.body).appendChild(s);
