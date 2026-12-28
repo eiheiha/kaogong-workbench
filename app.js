@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v297';
+var APP_VER='v298';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -4395,6 +4395,12 @@ function wakePlanOf(d){
   var om=minOf(ov),bm=(om-420+1440)%1440;
   return {week:w,on:on,active:true,wake:ov,bed:fmtMin(bm),early:fmtMin(om+10),grace:20,deadline:fmtMin(om+30),override:true};
  }
+ /* v298：固定起床——从指定日起每天都按同一时间起，不再按渐进锚点一天早一天晚；单日 wakeOnDate 仍优先 */
+ var hd=ST.wakeHold;
+ if(hd&&hd.wake&&/^\d{1,2}:\d{2}$/.test(hd.wake)&&dayDiff(hd.from||day,day)>=0){
+  var hm=minOf(hd.wake),hbm=(hm-420+1440)%1440;
+  return {week:w,on:on,active:true,wake:hd.wake,bed:fmtMin(hbm),early:fmtMin(hm+10),grace:20,deadline:fmtMin(hm+30),override:true,hold:true};
+ }
  var pl=ST.studyPlan,diff=(pl&&pl.start)?dayDiff(pl.start,day):28;
  if(!on||diff<0||diff>=28){
   return {week:w,on:on,active:false,wake:'06:30',bed:'23:00',early:'06:40',grace:0,deadline:'06:40'};
@@ -4489,8 +4495,23 @@ function wakeRampTipHTML(d){
  var w=wp.week,ws=wakePlanOf(addDays(pl.start,(w-1)*7)),we=wakePlanOf(addDays(pl.start,w*7));
  var step=Math.round((minOf(ws.wake)-minOf(we.wake))/6);
  var shiftTip=(weekday(d)<6)?'；<b>任务时段已从 07:30 整体顺延到 '+fmtMin(minOf(wp.wake)+60)+' 开始</b>':'';
- return '<div class="tiny muted" style="margin-top:6px;padding-top:6px;border-top:1px dashed #E6DFF0">🌅 作息逐日渐进：<b>'+wp.wake+' 起</b>、'+wp.bed+' 睡；销卯 '+wp.early+' 起算，<b>'+wp.deadline+' 前拍照都不扣 80 两</b>（宽限 '+wp.grace+' 分）'+shiftTip+'。本周 '+ws.wake+' → '+we.wake+'（每天约提前 '+step+' 分），不突然跳档。'
+ var hd=ST.wakeHold,fixed=!!(hd&&hd.wake&&dayDiff(hd.from||d,d)>=0);
+ var tail=fixed?('📌 已固定 <b>'+esc(hd.wake)+' 起</b>（自 '+esc(hd.from||d)+' 起，不再跳档）')
+             :('本周 '+ws.wake+' → '+we.wake+'（每天约提前 '+step+' 分），不突然跳档。');
+ return '<div class="tiny muted" style="margin-top:6px;padding-top:6px;border-top:1px dashed #E6DFF0">🌅 作息：<b>'+wp.wake+' 起</b>、'+wp.bed+' 睡；销卯 '+wp.early+' 起算，<b>'+wp.deadline+' 前拍照都不扣 80 两</b>（宽限 '+wp.grace+' 分）'+shiftTip+'。'+tail
+  +' <button class="toggle" data-act="wake-hold">📌 '+(fixed?'改固定起床':'固定起床')+'</button>'
+  +(fixed?' <button class="toggle" data-act="wake-hold-clear">取消固定</button>':'')
   +' <button class="toggle" data-act="wake-toggle">改回原作息</button></div>';
+}
+/* v298：固定起床设置弹窗（从指定日起每天同一时间，避免渐进锚点造成隔天跳变） */
+function wakeHoldSheet(){
+ var hd=ST.wakeHold||{},wp=wakePlanOf(today());
+ showSheet('<h2>📌 固定起床时间</h2><div class="note blue" style="margin-bottom:10px">从起始日起每天都按同一时间起、同一时间销卯（睡 7 小时、起床后 10 分起算销卯、30 分截止），不再按渐进锚点一天早一天晚。单日覆盖仍优先。</div>'
+  +'<div class="grid2"><div class="field" style="margin:0"><label>起床时间</label><input id="wh-wake" type="time" value="'+esc(hd.wake||wp.wake||'08:30')+'"></div>'
+  +'<div class="field" style="margin:0"><label>起始日期</label><input id="wh-from" type="date" value="'+esc(hd.from||today())+'"></div></div>'
+  +'<div class="row" style="margin-top:12px;"><button class="btn primary grow" data-act="wake-hold-save">保存固定</button>'
+  +(hd.wake?'<button class="btn" data-act="wake-hold-clear">取消固定</button>':'')
+  +'<button class="btn" data-act="sheet-close">关闭</button></div>');
 }
 /* v225：计划任务匹配——生成计划用 planId===pl.id，AI 导入计划每次导入换新 planId，
    故改为「落在 studyPlan 起止范围内、且是 AI 计划/有 planId 的任务」都算，修好导入计划从不减量的问题。 */
@@ -11389,6 +11410,9 @@ else if(a==='schemes-sheet'){schemesSheet()}
   else if(a==='go-recite'){var rmid=id||(el.getAttribute('data-key')||'').replace(/^b/,'');if(rmid)UI.reciteMs=rmid;UI.reciteIdx=0;UI.reciteShow=false;go('recite')}
  else if(a==='ramp-toggle'){ST.rampMode=!ST.rampMode;save();renderWork();toast(ST.rampMode?'已回到恢复期精简视图':'已显示全部任务（再点可切回恢复期）')}
  else if(a==='wake-toggle'){ST.wakeRamp=ST.wakeRamp===false;save();syncWakeRampEarly();renderWork();toast(ST.wakeRamp?'已启用作息渐进（每天小幅提前+宽限）':'已改回原作息 06:30 起 / 06:40 销卯')}
+ else if(a==='wake-hold'){wakeHoldSheet()}
+ else if(a==='wake-hold-save'){var hw=(document.getElementById('wh-wake')||{}).value,hf=(document.getElementById('wh-from')||{}).value;if(!/^\d{1,2}:\d{2}$/.test(hw||'')){toast('请选择起床时间');return}ST.wakeHold={from:hf||today(),wake:hw};save();hideSheet();syncWakeRampEarly();renderWork();toast('已固定 '+hw+' 起，自 '+(hf||today())+' 起生效')}
+ else if(a==='wake-hold-clear'){ST.wakeHold=null;save();hideSheet();syncWakeRampEarly();renderWork();toast('已取消固定起床，恢复渐进作息')}
  /* 从今日安排「背诵 · 错题/知识点 N 项」按类型直达背诵板块对应里程碑 */
  else if(a==='go-recite-kind'){
   ST.batchFocus=null;
