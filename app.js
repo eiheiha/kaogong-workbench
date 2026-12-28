@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v296';
+var APP_VER='v297';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -4414,12 +4414,14 @@ function wakeShiftFixed(list,d){
  var wp=wakePlanOf(d);
  if(!wp.active||weekday(d)>=6)return list;
  var wm=minOf(wp.wake),wakeEnd=wm+60;
+ /* 跨午夜的睡觉块拆成「23:00–24:00」和「00:00–06:30」两段；去掉凌晨段，由晚段统一延到 wake，避免双重睡觉块 */
+ list=list.filter(function(f){return !(/睡觉/.test(f.label||'')&&minOf(f.start)===0)});
  return list.map(function(f){
   var o=JSON.parse(JSON.stringify(f)),lb=o.label||'';
   if(/起床/.test(lb)){o.start=wp.wake;o.end=fmtMin(wakeEnd)}
   else if(/政治理论一讲/.test(lb)){o.start=wp.wake;o.end=fmtMin(wm+40)}
   else if(/早饭/.test(lb)){o.start=fmtMin(wm+40);o.end=fmtMin(wm+60)}
-  else if(/睡觉/.test(lb)){o.start=wp.bed;o.end=wp.wake}
+  else if(/睡觉/.test(lb)){o.start=f.start;o.end=wp.wake}
   return o;
  }).filter(function(f){
   var lb=f.label||'';if(/起床|睡觉/.test(lb))return true;
@@ -4734,7 +4736,7 @@ function collectTasks(d){
  /* v139：资料库 / 网课不再自动塞进今日任务；除「安排的背诵」外，今日安排只来自 AI 制定的备考计划 */
  (pd.custom||[]).forEach(function(c){if(pd.removed[c.key])return;tasks.push({key:c.key,label:c.label,est:c.est,dispEst:c.dispEst,type:c.type||'focus',source:'今日安排',custom:c})});
  /* 命中当天的背诵时段已作为定时块写进时间轴，就不再重复插一条里程碑背诵任务 */
- var hasRp=(pd.custom||[]).some(function(c){return String(c.key).indexOf('rp-')===0&&!pd.removed[c.key]});
+ var hasRp=(pd.custom||[]).some(function(c){return !pd.removed[c.key]&&(String(c.key).indexOf('rp-')===0||c.type==='recite'||/背诵时段/.test(String(c.label||'')))});
  if(!hasRp&&t===today())ST.milestones.forEach(function(ms){var q=reciteQueue(ms);if(q.need>0)push('b'+ms.id,'背诵 · '+ms.name+' '+q.need+'项',Math.max(5,q.need*2),'背诵计划')});
  return tasks;
 }
@@ -4743,8 +4745,9 @@ function buildPlan(d){
  var fixed=wakeShiftFixed(currentFixed(t),t);
  var rm=(typeof rampTaskSchedule==='function')?rampTaskSchedule(t,fixed):null;
  if(rm)tasks=tasks.map(function(x){var o=rm[x.key];if(!o)return x;var y={};for(var k in x)y[k]=x[k];y.timeStart=o.start;y.timeEnd=o.end;return y});
- var free=[],cur=null;
- for(var m=0;m<1440;m+=10){var busy=fixed.some(function(f){return fixedBusyAt(f,m)});if(!busy){if(!cur)cur={start:m,end:m+10};else cur.end=m+10}else if(cur){free.push(cur);cur=null}}
+ var free=[],cur=null,wpp=wakePlanOf(t),wakeMin=wpp.active?minOf(wpp.wake):0;
+ /* v297：凌晨 0 点～起床前一律不算可排程空档，避免无时段任务被塞到 0:00 开始 */
+ for(var m=0;m<1440;m+=10){var busy=m<wakeMin||fixed.some(function(f){return fixedBusyAt(f,m)});if(!busy){if(!cur)cur={start:m,end:m+10};else cur.end=m+10}else if(cur){free.push(cur);cur=null}}
  if(cur)free.push(cur);
  free.forEach(function(b){b.used=b.start});
  var assigned=[],overflow=[],prefs=ST.prefs||defaultPrefs();
