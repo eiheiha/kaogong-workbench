@@ -190,25 +190,39 @@ function getPlainRaw(path){
 function imgSyncPull(d){
  var keys=imageKeysOf(d);
  if(!keys.length||typeof idbPut!=='function')return Promise.resolve(0);
- return Promise.all([getImgIndex(),idbAllImgs()]).then(function(r){
-  var index=r[0],all=r[1];
-  var todo=keys.filter(function(k){return index[k]&&!all[k]}).slice(0,IMG_PULL_BATCH);
-  if(!todo.length)return 0;
-  var chain=Promise.resolve(),changed=0;
-  todo.forEach(function(k){
-   chain=chain.then(function(){
-    var file=String(index[k]||''),ext=(file.split('.').pop()||'jpg').toLowerCase();
-    if(!/^(png|jpe?g|webp|gif)$/.test(ext))ext='jpg';
-    return getPlainRaw('kindle-imgs/'+file).then(function(b64){
-     if(!b64)return;
-     return idbPut(k,'data:image/'+(ext==='jpg'?'jpeg':ext)+';base64,'+b64).then(function(){changed++});
-    }).catch(function(){});
+ /* v304：一次同步自动多轮回补，直到补齐或达到单次上限，避免只补 10 张就停 */
+ var total=0;
+ return getImgIndex().then(function(index){
+  function round(all){
+   var todo=keys.filter(function(k){return index[k]&&!all[k]}).slice(0,IMG_PULL_BATCH);
+   if(!todo.length)return Promise.resolve(0);
+   var chain=Promise.resolve(),changed=0;
+   todo.forEach(function(k){
+    chain=chain.then(function(){
+     var file=String(index[k]||''),ext=(file.split('.').pop()||'jpg').toLowerCase();
+     if(!/^(png|jpe?g|webp|gif)$/.test(ext))ext='jpg';
+     return getPlainRaw('kindle-imgs/'+file).then(function(b64){
+      if(!b64)return;
+      return idbPut(k,'data:image/'+(ext==='jpg'?'jpeg':ext)+';base64,'+b64).then(function(){changed++});
+     }).catch(function(){});
+    });
    });
-  });
-  return chain.then(function(){
-   if(changed)emit({type:'img-pull',count:changed});
-   return changed;
-  });
+   return chain.then(function(){
+    if(changed)emit({type:'img-pull',count:changed});
+    return changed;
+   });
+  }
+  function loop(){
+   if(total>=100)return Promise.resolve(total);
+   return idbAllImgs().then(function(all){
+    return round(all).then(function(n){
+     if(!n)return total;
+     total+=n;
+     return n<IMG_PULL_BATCH?total:loop();
+    });
+   });
+  }
+  return loop();
  });
 }
 
