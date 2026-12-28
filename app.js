@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v299';
+var APP_VER='v302';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -10931,7 +10931,7 @@ document.addEventListener('click',function(e){
   if(!window.KINDLE_DISPLAY||typeof KINDLE_DISPLAY.push!=='function')return toast('今日安排同步模块未加载，请稍后重试');
   toast('正在同步至 Kindle…');
   KINDLE_DISPLAY.push(true).then(function(ok){
-   toast(ok?'已同步至 Kindle，Kindle 点「同步工作台」即可看到':'同步失败，请检查云同步设置');
+   toast(ok?'已同步至 Kindle，Kindle 点「同步工作台」即可看到':('Kindle 同步未成功：'+(KINDLE_DISPLAY.lastError||'请稍后重试')+'（如提示无云同步配置，请打开手机原生 App）'));
    renderMe();
   }).catch(function(e){toast('同步失败：'+(e.message||e))});
   return;

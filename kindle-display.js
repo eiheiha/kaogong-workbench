@@ -11,7 +11,7 @@ var CHECKS_PATH='kindle-display-checks.json';
 var HASH_KEY='kg-kindle-display-hash';
 var PREVIEW_KEY='kg-kindle-display-preview';
 var SCHEMA='kaogong.kindle.display/1';
-var lastHash='',timer=null,debounce=null,busy=false,pulling=false,applyingRemote=false;
+var lastHash='',timer=null,debounce=null,busy=false,pendingForce=false,lastErr='',pulling=false,applyingRemote=false;
 
 function safe(fn,fallback){try{return fn()}catch(e){return fallback}}
 function hhmm(m){
@@ -173,7 +173,7 @@ function api(path,token,method,body){
 }
 
 function push(force){
- if(busy)return Promise.resolve(false);
+ if(busy){if(force)pendingForce=true;return Promise.resolve(false)}
  var snap=buildSnapshot(),txt=JSON.stringify(snap,null,2),h=hash(txt);
  try{localStorage.setItem(PREVIEW_KEY,txt)}catch(e){}
  if(!force&&h===lastHash)return Promise.resolve(false);
@@ -189,8 +189,8 @@ function push(force){
   lastHash=h;
   try{localStorage.setItem(HASH_KEY,h)}catch(e){}
   return true;
- }).catch(function(e){console.warn('[kindle-display] 推送失败',e.message||e);return false})
-  .then(function(v){busy=false;return v});
+ }).catch(function(e){lastErr=String(e.message||e||'网络异常');console.warn('[kindle-display] 推送失败',lastErr);return false})
+  .then(function(v){busy=false;if(pendingForce){pendingForce=false;return push(true)}return v});
 }
 
 /* 拉取 Kindle 勾选回传，按「最后改动时间」合并；只在云端时间晚于本地时应用 */
@@ -264,6 +264,6 @@ function init(){
 }
 var pullTimer=null;
 
-window.KINDLE_DISPLAY={build:buildSnapshot,push:push,pullChecks:pullChecks,schema:SCHEMA};
+window.KINDLE_DISPLAY={build:buildSnapshot,push:push,pullChecks:pullChecks,schema:SCHEMA,get lastError(){return lastErr}};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
 })();
