@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v298';
+var APP_VER='v299';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -1608,12 +1608,186 @@ function classSettleDay(d,manual){
   save();if(manual)toast('今日题单未清 · 娱乐券暂停售票，暂扣 '+c.penalty+' 两');
  }else if(manual){toast('今日已暂扣 '+c.fines[d]+' 两，补齐交卷后自动恢复售票')}
 }
+/* ===== v299：操作指引与流程图（默认展开 3 天后自动收成一行，不弹窗、不占排程） ===== */
+function gdEnsureStyle(){
+ if(document.getElementById('gd-style'))return;
+ var st=document.createElement('style');st.id='gd-style';
+ st.textContent='.gd-card{margin-bottom:10px;border:1px solid #CFE8DD;border-radius:14px;background:linear-gradient(180deg,#F7FBF9,#FFFFFF);padding:10px 12px;overflow:hidden}'
+ +'.gd-band{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}'
+ +'.gd-band b{font-size:13px;color:#0F6E56}.gd-band .gd-sum{font-size:11px;color:#5F5E5A}'
+ +'.gd-row{border:1px solid var(--line);border-radius:11px;padding:8px 10px;margin-bottom:7px;background:#FCFCFA}'
+ +'.gd-row.done{background:#F4FBF8;border-color:#CFE8DD}.gd-row.active{background:#FFFBF3;border-color:#F0DCB8}.gd-row.late{background:#FEF6F6;border-color:#F2D5D5}'
+ +'.gd-h{display:flex;align-items:center;gap:7px;flex-wrap:wrap}'
+ +'.gd-ck{display:inline-flex;width:16px;height:16px;border:1.5px solid #C9C9C0;border-radius:5px;align-items:center;justify-content:center;font-size:11px;color:#fff;flex:none}'
+ +'.gd-ck.on{background:#0F6E56;border-color:#0F6E56}.gd-h b{font-size:12.5px;flex:1;min-width:120px}'
+ +'.gd-pills{display:flex;gap:5px;flex-wrap:wrap}.gd-p{display:inline-block;border-radius:6px;padding:1px 7px;font-size:10.5px;font-weight:600;background:#F1F1EC;color:#5F5E5A}'
+ +'.gd-p.t{background:#E1F5EE;color:#0F6E56}.gd-p.a{background:#FAEEDA;color:#854F0B}.gd-p.r{background:#FCEBEB;color:#A32D2D}.gd-p.b{background:#E6F1FB;color:#185FA5}.gd-p.p{background:#EEEDFE;color:#534AB7}'
+ +'.gd-n{font-size:11px;color:#5F5E5A;line-height:1.6;margin-top:5px}.gd-acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}'
+ +'.gd-btn{display:inline-block;border:1px solid #D8D8D0;background:#fff;border-radius:7px;padding:2px 8px;font-size:11px;color:#5F5E5A;cursor:pointer}'
+ +'.gd-btn.pri{background:#0F6E56;border-color:#0F6E56;color:#fff}.gd-btn.amb{background:#FAEEDA;border-color:#F0DCB8;color:#854F0B}'
+ +'.gd-flash{animation:gdFlash 1.2s ease}@keyframes gdFlash{0%,100%{box-shadow:none}30%{box-shadow:0 0 0 3px #9FD4C1}}'
+ +'.gd-flow{display:flex;gap:5px;flex-wrap:wrap;margin:8px 0}.gd-f{flex:1;min-width:120px;border:1px solid var(--line);border-radius:10px;padding:7px 9px;font-size:11px;background:#FCFCFA}'
+ +'.gd-f b{display:block;color:#0F6E56;font-size:11.5px}.gd-f span{color:#5F5E5A}'
+ +'.gd-tbl{width:100%;border-collapse:collapse;font-size:11.5px;margin-top:6px}.gd-tbl th,.gd-tbl td{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}.gd-tbl th{background:#F3F3EE;color:#5F5E5A}'
+ +'.gd-wake-card{margin-bottom:10px;border-radius:12px;padding:9px 12px;font-size:11.5px;line-height:1.65}'
+ +'.gd-wake-card.wait{background:#FFFBF3;border:1px solid #F0DCB8;color:#7A4E0D}'
+ +'.gd-wake-card.ok{background:#F4FBF8;border:1px solid #CFE8DD;color:#0B5341}'
+ +'.gd-wake-card.late{background:#FEF6F6;border:1px solid #F2D5D5;color:#A32D2D}';
+ document.head.appendChild(st);
+}
+function guideState(){ST.guide=ST.guide||{};if(!ST.guide.firstSeen){ST.guide.firstSeen=today();save()}return ST.guide}
+function guideCollapsed(){var g=guideState();return g.collapsed===true||dayDiff(g.firstSeen,today())>=3}
+function guideWakeInfo(){
+ var u=UI.wakeStatus||{},wp=wakePlanOf(today()),dline=minOf(u.deadline||wp.deadline),now=classNowMin();
+ return {native:!!u.native,checked:!!u.checked,missed:!!u.missed,deadline:u.deadline||wp.deadline,
+  checkedTime:u.checkedTime||'',streak:num(u.streak)||0,late:!u.checked&&now>dline,wp:wp,line:dline};
+}
+function refreshWakeStatus(){
+ try{
+  var WG=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.WatchGuard;
+  if(!WG||!WG.getEarlyStatus)return;
+  WG.getEarlyStatus().then(function(s){
+   UI.wakeStatus={native:true,enabled:!!s.enabled,checked:!!s.checkedToday,missed:!!s.missedToday,
+    deadline:s.deadline||'',checkedTime:s.checkedTime||'',streak:num(s.streak)||0,ts:Date.now()};
+   var g=document.getElementById('gd-guide');if(g)g.innerHTML=guideBarInner(viewDay());
+   var w=document.getElementById('gd-wake');if(w)w.innerHTML=wakeCheckGuideHTML(viewDay());
+  }).catch(function(){});
+ }catch(e){}
+}
+function guideSteps(t){
+ var wi=guideWakeInfo(),ws=wi.wp,ds=classDrillsOf(t),lg=classLogOf(t),dc=0;
+ ds.forEach(function(x){if(lg[x.id])dc++});
+ var ats=drTaskStats(t),pend=ST.milestones.reduce(function(a,ms){return a+reciteQueue(ms).need},0);
+ var hasPaper=realPapers().some(function(p){return p.date===t}),hasDr=(ST.dailyReviews||{})[t];
+ var steps=[];
+ /* ① 起床销卯 */
+ steps.push({
+  title:'① 起床销卯 · 点原生通知拍照',
+  state:(wi.checked?'done':(wi.late?'late':'active')),
+  chips:[wi.checked?'已销卯 '+(wi.checkedTime?'✓ '+esc(wi.checkedTime):'✓'):(wi.late?'已超时 · 扣 80 两':'未销卯')],
+  chipCls:wi.checked?'t':(wi.late?'r':'a'),
+  note:'<b>'+esc(ws.wake)+' 起</b> · 销卯 '+esc(ws.early)+' 起算 / <b>'+esc(wi.deadline)+' 截止</b> · 超时扣 80 两'+(wi.late?'（明早照此拍照）':'')
+    +(wi.native?'':'<br><span style="color:#A32D2D">网页版无销卯按钮，请到安卓 App 通知栏点开拍照</span>'),
+  actions:wi.checked?[]:(wi.native?[{act:'guide-early-capture',label:'📸 立即拍照销卯',cls:'amb'}]:[])
+ });
+ /* ② 今日题单 */
+ var dDone=ds.length>0&&dc===ds.length,dLate=!dDone&&classNowMin()>classCutoffMin();
+ steps.push({
+  title:'② 今日题单 · 开始专注 → 交卷记分',
+  state:(dDone?'done':(dLate?'late':'active')),
+  chips:[dc+' / '+ds.length+' 张'+(dDone?' ✓':'')],
+  chipCls:dDone?'t':(dLate?'r':'a'),
+  note:'每张「⏱ 开始专注」→ 结束专注后「✓ 交卷记分」；<b>'+esc(classState().cutoff||'22:55')+'</b> 前清完，否则锁券＋暂扣 '+num(classState().penalty)+' 两',
+  actions:dDone?[{act:'class-phase-sheet',label:'🏆 奖学金进度',cls:''}]:[{act:'guide-jump',k:'drill',label:'去交第 '+(dc+1)+' 张 ↓',cls:'pri'},{act:'class-phase-sheet',label:'🏆 奖学金进度',cls:''}]
+ });
+ /* ③ 今日安排 */
+ var aDone=ats.total>0&&ats.done>=ats.total;
+ steps.push({
+  title:'③ 今日安排 · 点方框打勾',
+  state:(aDone?'done':'active'),
+  chips:[ats.done+' / '+ats.total+' 条'+(aDone?' ✓':'')],
+  chipCls:aDone?'t':'b',
+  note:'题单交卷会自动勾这里；手动勾也要回题单交卷才记分。打勾联动资料专题、网课讲次与银两',
+  actions:aDone?[]:[{act:'guide-jump',k:'arrange',label:'跳到今日安排 ↓',cls:''}]
+ });
+ /* ④ 背诵 / 记卷 */
+ var allDone=pend===0&&hasPaper;
+ steps.push({
+  title:'④ 背诵 / 记卷',
+  state:(allDone?'done':'active'),
+  chips:[pend?('背诵 '+pend+' 项'):'背诵 ✓',hasPaper?'记卷 ✓':'记卷 未记'],
+  chipCls:allDone?'t':'p',
+  note:'背诵：显示答案 →「不会 / 模糊 / 会了」；记卷：套卷、练习册与正确率',
+  actions:[{act:'go-recite',label:'去背诵',cls:''},{act:'guide-go',tab:'add',label:'去记卷',cls:''}]
+ });
+ /* ⑤ 每日复盘 */
+ steps.push({
+  title:'⑤ 每日复盘 · 预填 → 保存 → 复制给 AI',
+  state:(hasDr?'done':'todo'),
+  chips:[hasDr?'已保存 ✓':'未填'],
+  chipCls:hasDr?'t':'',
+  note:'点「↻ 从题单预填」带出模块正确率与申论得分，草稿自动暂存不丢；收尾「📋 复制给 AI」交接排明日',
+  actions:[{act:'guide-daily',label:hasDr?'查看今日复盘':'去复盘',cls:''}]
+ });
+ return steps;
+}
+function guideBarInner(t){
+ gdEnsureStyle();
+ var steps=guideSteps(t),doneN=steps.filter(function(s){return s.state==='done'}).length;
+ var collapsed=guideCollapsed();
+ var summary=steps.map(function(s){return s.chips[0]}).join(' · ');
+ var h='';
+ if(collapsed){
+  h+='<div class="gd-card" id="gd-guide"><div class="gd-band" style="margin:0">'
+   +'<b>🧭 今天怎么走 · '+doneN+' / 5 步</b>'
+   +'<span class="gd-sum">'+esc(summary)+'</span>'
+   +'<span><button class="gd-btn" data-act="guide-toggle">展开指引 ▼</button> <button class="gd-btn" data-act="guide-manual">❓ 说明书</button></span></div></div>';
+  return h;
+ }
+ h+='<div class="gd-card" id="gd-guide"><div class="gd-band">'
+  +'<b>🧭 今天怎么走 · 5 步（已完成 '+doneN+'）</b>'
+  +'<span><button class="gd-btn" data-act="guide-manual">❓ 完整说明书</button> <button class="gd-btn" data-act="guide-toggle">收起指引 ▲</button></span></div>';
+ steps.forEach(function(s){
+  h+='<div class="gd-row '+s.state+'"><div class="gd-h"><span class="gd-ck '+(s.state==='done'?'on':'')+'">'+(s.state==='done'?'✓':'')+'</span><b>'+esc(s.title)+'</b>'
+   +'<span class="gd-pills">'+s.chips.map(function(c){return '<span class="gd-p '+s.chipCls+'">'+esc(c)+'</span>'}).join('')+'</span></div>'
+   +'<div class="gd-n">'+s.note+'</div>'
+   +(s.actions.length?'<div class="gd-acts">'+s.actions.map(function(a){return '<button class="gd-btn '+a.cls+'" data-act="'+a.act+'"'+(a.k?' data-k="'+a.k+'"':'')+(a.tab?' data-tab="'+a.tab+'"':'')+'>'+esc(a.label)+'</button>'}).join('')+'</div>':'')
+   +'</div>';
+ });
+ h+='<div class="gd-n" style="margin-top:2px">💡 指引不算任务、不占时间轴、不影响完成率与奖学金；3 天后自动收成一行，随时可在「我的」查完整说明书。</div></div>';
+ return h;
+}
+function guideBarHTML(t){return viewIsToday()?guideBarInner(t):''}
+function wakeCheckGuideHTML(t){
+ if(!viewIsToday())return '';
+ gdEnsureStyle();
+ var wi=guideWakeInfo(),ws=wi.wp;
+ if(wi.checked){
+  return '<div class="gd-wake-card ok" id="gd-wake"><b>✅ 今日已销卯'+(wi.checkedTime?' · '+esc(wi.checkedTime):'')+'</b>'
+   +(wi.streak?' · 连续 '+wi.streak+' 天':'')+' · '+esc(ws.wake)+' 起 / '+esc(ws.bed)+' 睡。起床这一关过了，接下来按今日题单走。</div>';
+ }
+ if(wi.late){
+  return '<div class="gd-wake-card late" id="gd-wake"><b>⏰ 今日销卯已超时（'+esc(wi.deadline)+' 截止）</b> · '+(wi.missed?'未拍照已按规则扣 80 两':'未拍照将扣 80 两')+'。明早 <b>'+esc(ws.wake)+' 起后点开安卓通知拍照</b>。'
+   +(wi.native?' <button class="gd-btn amb" data-act="guide-early-capture">📸 补拍照</button>':'<br><span style="color:#A32D2D">网页版无此功能，请用安卓 App 销卯</span>')
+   +' · <button class="toggle" data-act="guide-manual">❓ 说明书</button></div>';
+ }
+ return '<div class="gd-wake-card wait" id="gd-wake"><b>📸 起床销卯指令</b> · <b>起床后点开安卓 App 划不掉的通知 → 拍照</b>（不是在工作台点方框）'
+  +'<br>'+esc(ws.wake)+' 起 · '+esc(ws.early)+' 起算 / <b>'+esc(wi.deadline)+' 前拍照都不扣 80 两</b>'
+  +(wi.native?' <button class="gd-btn amb" data-act="guide-early-capture">📸 立即拍照销卯</button>':'<br><span style="color:#A32D2D">网页版无此功能，请用安卓 App 销卯</span>')
+  +' · <button class="toggle" data-act="guide-manual">❓ 说明书</button></div>';
+}
+function guideManualSheet(){
+ gdEnsureStyle();
+ var h='<h2>❓ 操作说明书 · 一天怎么走</h2>'
+  +'<div class="note blue" style="margin-bottom:10px">忘了怎么点就来这。工作台顶部也有「🧭 今天怎么走」实时指引条，自动读销卯 / 题单 / 打勾 / 复盘状态。</div>'
+  +'<div class="gd-flow">'
+  +'<div class="gd-f"><b>① 起床销卯</b><span>通知栏点划不掉的通知拍照；08:40 起算 / 09:00 截止，超时扣 80 两</span></div>'
+  +'<div class="gd-f"><b>② 今日题单</b><span>「⏱ 开始专注」→ 结束 →「✓ 交卷记分」；22:55 前清完</span></div>'
+  +'<div class="gd-f"><b>③ 今日安排</b><span>点行首方框打勾；交卷会自动勾，联动资料/网课/银两</span></div>'
+  +'<div class="gd-f"><b>④ 背诵 / 记卷</b><span>背诵「显示答案→评级」；记卷记套卷与正确率</span></div>'
+  +'<div class="gd-f"><b>⑤ 每日复盘</b><span>「↻ 从题单预填」→ 保存 →「📋 复制给 AI」</span></div>'
+  +'</div>'
+  +'<table class="gd-tbl"><tr><th>我想做什么</th><th>点哪里</th><th>不做的后果</th></tr>'
+  +'<tr><td><b>起床销卯</b></td><td>安卓通知栏通知 → 拍照（或指引条「📸 立即拍照销卯」）</td><td>超时扣 <b>80 两</b>；网页版无此功能</td></tr>'
+  +'<tr><td><b>做题拿银两</b></td><td>今日题单 → 开始专注 → 交卷记分</td><td>22:55 未清 → 锁券＋暂扣 <b>20 两</b></td></tr>'
+  +'<tr><td><b>勾掉任务</b></td><td>今日安排行首方框（撤销再点一次）</td><td>完成率 / 全勤受影响</td></tr>'
+  +'<tr><td><b>背闪卡 / 错题</b></td><td>底部「背诵」→ 显示答案 → 不会 / 模糊 / 会了</td><td>按 SRS 间隔继续到期</td></tr>'
+  +'<tr><td><b>记卷 / 正确率</b></td><td>底部「记卷」→ 套卷 / 练习册</td><td>分析与错题图缺数据</td></tr>'
+  +'<tr><td><b>每日复盘 / AI 交接</b></td><td>「记卷」→「📋 每日复盘 · AI 交接」</td><td>AI 交接只能凭记忆；草稿自动暂存</td></tr>'
+  +'<tr><td><b>买 / 退娱乐券</b></td><td>「我的」→ 娱乐券</td><td>刷手机自动按时长扣银两；题单未清当天停售</td></tr>'
+  +'<tr><td><b>回看某天</b></td><td>今日题单 / 今日安排顶部「前一天 / 今天 / 后一天 / 📅」</td><td>回看只读可补打卡，改计划先回今天</td></tr>'
+  +'<tr><td><b>改起床时间</b></td><td>工作台作息条 →「📌 改固定起床」</td><td>按渐进锚点跳档</td></tr>'
+  +'</table>'
+  +'<div class="note amber" style="margin-top:10px"><b>常见坑</b>：① 只勾「今日安排」不算题单交卷，仍会锁券扣 20 两；② 只交题单不销卯，仍扣 80 两；③ 桌面网页版没有原生销卯拍照与强制值守，需用安卓 App。</div>'
+  +'<div class="row" style="margin-top:12px"><button class="btn primary grow" data-act="sheet-close">知道了</button><button class="btn" data-act="guide-daily">去今日复盘</button></div>';
+ showSheet(h,true);
+}
 function classDrillHTML(d){
  var c=classState();if(!c.enabled)return '';
  var ro=!viewIsToday(),p=classPhaseOf(d);
  if(!classDrillsOf(d).length){
   var dayNo0=dayDiff(p.start,d)+1;
-  var h0='<div class="card" style="margin-bottom:10px;border-color:#CFE8DD;background:linear-gradient(180deg,#FAFDFB,#FFFFFF)">';
+  var h0='<div class="card" id="gd-drill" style="margin-bottom:10px;border-color:#CFE8DD;background:linear-gradient(180deg,#FAFDFB,#FFFFFF)">';
   h0+=viewDateNavHTML();
   h0+='<div class="head" style="margin-bottom:6px;"><div><h2>'+(ro?'那天题单':'今日题单')+' · '+esc(p.name)+'</h2><div class="small muted">第 '+dayNo0+' / '+p.days+' 天 · 这天还没有布置题单</div></div><span class="pill">0 / 0</span></div>';
   h0+='<div class="tiny muted">点「前一天 / 今天 / 后一天 / 📅 选日期」可回看任意日期的题单；没有题单的日期保持空态，不会消失。</div>';
@@ -1623,7 +1797,7 @@ function classDrillHTML(d){
  var ds=classDrillsOf(d),l=classLogOf(d),links=classDrillLinks(d),dayNo=dayNo0,done=0;
  ds.forEach(function(x){if(l[x.id])done++});
  var left=Math.max(0,p.days-dayNo+1),cnt=classPhaseProgress(p);
- var h='<div class="card" style="margin-bottom:10px;border-color:#CFE8DD;background:linear-gradient(180deg,#FAFDFB,#FFFFFF)">';
+ var h='<div class="card" id="gd-drill" style="margin-bottom:10px;border-color:#CFE8DD;background:linear-gradient(180deg,#FAFDFB,#FFFFFF)">';
  h+=viewDateNavHTML();
  h+='<div class="head" style="margin-bottom:6px;"><div><h2>'+(ro?'那天题单':'今日题单')+' · '+esc(p.name)+'</h2><div class="small muted">第 '+dayNo+' / '+p.days+' 天 · 距本期结课 '+left+' 天 · 截止 '+esc(c.cutoff)+'</div></div><span class="pill teal">已交 '+done+' / '+ds.length+'</span></div>';
  h+='<div class="tiny muted" style="margin-bottom:8px;">不要求满勤：本期交满 <b>'+p.pass+'</b> 次（共 '+p.assign+' 次）即退 50% 班费＋奖学金 <b>'+p.bonus+'</b> 两；当前已交 '+cnt+' 次。</div>';
@@ -5625,11 +5799,13 @@ function renderWorkInner(){
  var pendingN=ST.milestones.reduce(function(a,ms){return a+reciteQueue(ms).need},0);
  var parts={};
  var h='<div class="head"><div><h1>工作台</h1><div class="small muted">'+(d.getMonth()+1)+'月'+d.getDate()+'日 周'+wk+(ro?' · 日期回看':'')+'</div></div><span class="pill teal">连续 '+streak()+' 天</span></div>';
+ if(!ro)h+=guideBarHTML(t);
  if(pendingN&&!ro)h+='<div class="note" style="margin-bottom:10px">今天还有 <b>'+pendingN+'</b> 项背诵没完成 · <button class="toggle" data-act="go-recite">去背错题和知识点</button></div>';
  if(!ro)h+=rampBannerHTML(t);
+ if(!ro)h+=wakeCheckGuideHTML(t);
  h+=classDrillHTML(t);
  if(!ro)h+=backupReminderHTML();
- parts.arrange='<div class="card"><div class="head" style="margin-bottom:8px;"><h2>'+(ro?'那天安排':'今日安排')+'</h2><div>'+(ro?'<span class="pill amber">只可打卡</span>':'<button class="toggle" data-act="print-plan-sheet">打印</button> · <button class="toggle" data-act="scan-check-sheet">认勾</button> · <button class="toggle" data-act="ai-import-sheet">导入 AI</button> · <button class="toggle" data-act="schedule-sheet">固定时间</button> · <button class="toggle" data-act="reroll-plan">重排</button>')+'</div></div>';
+ parts.arrange='<div class="card" id="gd-arrange"><div class="head" style="margin-bottom:8px;"><h2>'+(ro?'那天安排':'今日安排')+'</h2><div>'+(ro?'<span class="pill amber">只可打卡</span>':'<button class="toggle" data-act="print-plan-sheet">打印</button> · <button class="toggle" data-act="scan-check-sheet">认勾</button> · <button class="toggle" data-act="ai-import-sheet">导入 AI</button> · <button class="toggle" data-act="schedule-sheet">固定时间</button> · <button class="toggle" data-act="reroll-plan">重排</button>')+'</div></div>';
  parts.arrange+=viewDateNavHTML();
  parts.arrange+='<div class="tiny muted" style="margin:-2px 0 8px;">'+(ro?'正在回看 '+cnDate(t)+' 的计划：点方框可以给那天补打卡，进度、专注和统计仍按今天；要改计划请先回今天。':'AI 备考计划里的任务和固定时段按时间排在这里；可打卡的学习段点左边方框记录。日历里没有的任务不会自动塞进来，要加就导入计划或手动添加。')+'</div>';
  if(!ro){
@@ -5859,6 +6035,7 @@ function renderWorkInner(){
  workOrder().forEach(function(id){if(parts[id])h+='<div class="wmod" id="wmod-'+id+'">'+parts[id]+'</div>'});
  h+='<button class="btn primary wide" data-act="new-paper">记一套卷</button>';
  document.getElementById('page-work').innerHTML=h;
+ if(viewIsToday()&&(!UI.wakeStatus||Date.now()-(UI.wakeStatus.ts||0)>60000))setTimeout(refreshWakeStatus,50);
 }
 
 /* ============ 考场计时器 ============ */
@@ -7336,7 +7513,7 @@ function guideRenderText(txt){
 function usageGuideHTML(){
  var open=!!UI.meGuideOpen,edit=!!UI.meGuideEdit;
  var customized=ST.guideText!=null&&String(ST.guideText).trim()!=='';
- var h='<div class="card" style="margin-bottom:10px"><div class="head" style="margin-bottom:0"><h2 style="color:#6A5C89">🧭 怎么用好这个 APP</h2><span style="display:flex;gap:6px"><button class="btn sm" data-act="me-guide-edit">'+(edit?'完成':'✎ 编辑')+'</button><button class="btn sm" data-act="me-guide-toggle">'+(open?'收起 ▲':'展开 ▼')+'</button></span></div>';
+ var h='<div class="card" style="margin-bottom:10px"><div class="head" style="margin-bottom:0"><h2 style="color:#6A5C89">🧭 怎么用好这个 APP</h2><span style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn sm primary" data-act="guide-manual">❓ 操作说明书 / 流程图</button><button class="btn sm" data-act="me-guide-edit">'+(edit?'完成':'✎ 编辑')+'</button><button class="btn sm" data-act="me-guide-toggle">'+(open?'收起 ▲':'展开 ▼')+'</button></span></div>';
  h+='<div style="'+((open||edit)?'':'display:none;')+'margin-top:10px">';
  if(edit){
   h+='<div class="note blue" style="margin-bottom:8px">整份清单都能改：直接改文字、删条目、加你自己的流程。小节用【标题】单独成行。保存后完全按你的版本显示，随备份同步。</div>';
@@ -10636,6 +10813,31 @@ document.addEventListener('click',function(e){
  var zim=e.target.closest('img.zoomimg');if(zim&&zim.src){openImgViewer(zim.src);return}
  var el=e.target.closest('[data-act]');if(!el)return;
  var a=el.getAttribute('data-act'),id=el.getAttribute('data-id'),v=el.getAttribute('data-v');
+ /* v299 操作指引与说明书 */
+ if(a==='guide-toggle'){
+  var gg=guideState(),was=guideCollapsed();
+  if(was){gg.collapsed=false;gg.firstSeen=today();toast('已展开「今天怎么走」· 3 天后自动收成一行')}
+  else{gg.collapsed=true;toast('已收起，点「展开指引」可再开')}
+  save();renderWork();return;
+ }
+ if(a==='guide-manual'){guideManualSheet();return}
+ if(a==='guide-jump'){
+  var gk=el.getAttribute('data-k'),gbox=document.getElementById(gk==='drill'?'gd-drill':'gd-arrange');
+  if(gbox){gbox.scrollIntoView({behavior:'smooth',block:'start'});gbox.classList.add('gd-flash');setTimeout(function(){gbox.classList.remove('gd-flash')},1300)}
+  return;
+ }
+ if(a==='guide-go'){go(el.getAttribute('data-tab')||'add');return}
+ if(a==='guide-daily'){hideSheet();UI.addMode='daily';UI.drDraft=null;go('add');return}
+ if(a==='guide-early-capture'){
+  try{
+   var WG0=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.WatchGuard;
+   if(WG0&&WG0.openEarlyCapture){
+    WG0.openEarlyCapture().then(function(){setTimeout(refreshWakeStatus,1500)}).catch(function(){toast('打开销卯拍照失败，请从通知栏进入')});
+    return;
+   }
+  }catch(e){}
+  toast('请在安卓 App 通知栏点开销卯通知拍照');return;
+ }
  /* v285 阶段制刷题班 · 今日题单 */
  if(a==='class-drill-start'){classDrillFocusSheet(el.getAttribute('data-d')||today(),el.getAttribute('data-id'));return}
  if(a==='class-drill-edit'){classDrillSheet(el.getAttribute('data-d')||today(),el.getAttribute('data-id'));return}
