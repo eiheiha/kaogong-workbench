@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v304';
+var APP_VER='v305';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -1584,6 +1584,54 @@ function classDrillOnTime(d,x,now){
  return d===fmtDate(dt)&&(dt.getHours()*60+dt.getMinutes())<=w.end;
 }
 function classDrillReward(onTime,pass){return onTime?(pass?30:10):(pass?15:0)}
+/* ===== v305：题单 ↔ 资料库精确打勾（一组 20 题 = 4 篇，交卷自动标「已搞定」） ===== */
+var MAT_NO_MAP={'mxerokkhbu4gg':'资33','mxerokkh4zhno':'资34','mxerlq8z6j6sw':'资12','mxernkl64ttek':'资20','mxernkl5cs1si':'资19','mxvkktoy1pf88':'资51','mxerlq8zldc1f':'资09','mxerlq8zeeeqg':'资13'};
+function classMatShort(matId){
+ var r=MAT_REF_RULES.filter(function(z){return z.id===matId})[0];
+ if(r)return '['+r.no+'] '+r.short;
+ var no=MAT_NO_MAP[matId],m=(ST.materials||[]).find(function(y){return y.id===matId});
+ if(no&&m)return '['+no+'] '+m.name.slice(0,14);
+ return m?m.name.slice(0,16):'资料';
+}
+function classDrillMaterialTargets(x){
+ if(!x)return [];
+ var out=[],seen={};
+ (x.matRefs||[]).forEach(function(r){
+  (r.topicIds||[]).forEach(function(tid){
+   var m=(ST.materials||[]).find(function(y){return y.id===r.matId});
+   var tp=m&&(m.topics||[]).find(function(y){return y.id===tid});
+   if(!tp||seen[r.matId+'|'+tid])return;
+   seen[r.matId+'|'+tid]=1;
+   out.push({matId:r.matId,topicId:tid,label:classMatShort(r.matId)+' · '+tp.name});
+  });
+ });
+ (x.matCursor||[]).forEach(function(c){
+  var m=(ST.materials||[]).find(function(y){return y.id===c.matId});if(!m)return;
+  var n=Math.max(1,num(c.count)||1);
+  (m.topics||[]).filter(function(t){return t.status!=='已搞定'&&(!c.skip||String(t.name||'').indexOf(c.skip)<0)}).slice(0,n).forEach(function(t){
+   if(seen[c.matId+'|'+t.id])return;
+   seen[c.matId+'|'+t.id]=1;
+   out.push({matId:c.matId,topicId:t.id,label:classMatShort(c.matId)+' · '+t.name});
+  });
+ });
+ return out;
+}
+function classDrillMaterialTagHTML(x){
+ var ts=classDrillMaterialTargets(x);if(!ts.length)return '';
+ var first=ts[0],short=classMatShort(first.matId);
+ var txt=ts.length>1?(ts.length+' 篇/组'):(first.label.split(' · ').slice(1).join(' · '));
+ return ' <button class="toggle" data-act="manage-material" data-id="'+esc(first.matId)+'" title="'+esc(ts.map(function(t){return t.label}).join('；'))+'" style="padding:1px 6px;font-size:10px;white-space:nowrap;background:#F0EAF8;color:#6A5C89;border-radius:7px;">📚 '+esc(short)+' · '+esc(txt)+'</button>';
+}
+function classDrillMaterialSync(d,x,on){
+ var holder=(classState().log[d]||{})[x.id];if(!holder)return 0;
+ var n=0;
+ if(on){
+  classDrillMaterialTargets(x).forEach(function(t){if(syncMaterialTopic(holder,t.matId,t.topicId,'',true))n++});
+ }else{
+  (holder.autoRefs||[]).slice().forEach(function(rec){if(syncMaterialTopic(holder,rec.matId,rec.topicId,'',false))n++});
+ }
+ return n;
+}
 /* ===== v304：按「对题数/采点数」与达标线自动判达标（统一转百分比比较） ===== */
 function classFmtPct(v){return String(Math.round((Number(v)||0)*10)/10)+'%'}
 function classDrillTargetOf(x){
@@ -1855,7 +1903,7 @@ function classDrillHTML(d){
   h+='<div style="display:flex;gap:8px;align-items:center;padding:8px 0;border-top:.5px solid #EFEFE9;">';
   h+='<span class="tiny muted" style="width:16px;flex:none;">'+(i+1)+'.</span>';
   var lk=links[x.id],lkTxt=lk?(isDone(d,lk)?' · 今日安排 <b style="color:#2E8B6B">✓已打勾</b>':' · 交卷自动勾今日安排'):'';
-  h+='<div style="flex:1;min-width:0;"><div style="font-size:12.5px;font-weight:600;">'+esc(x.title)+'</div><div class="tiny muted">'+(w.label?esc(w.label)+' · ':'')+'限时 '+num(x.mins)+' 分钟 · 达标线 '+esc(x.target||'—')+lkTxt+matRefTagHTML(x.title)+'</div></div>';
+  h+='<div style="flex:1;min-width:0;"><div style="font-size:12.5px;font-weight:600;">'+esc(x.title)+'</div><div class="tiny muted">'+(w.label?esc(w.label)+' · ':'')+'限时 '+num(x.mins)+' 分钟 · 达标线 '+esc(x.target||'—')+lkTxt+classDrillMaterialTagHTML(x)+'</div>'+(x.how?'<div class="tiny muted" style="margin-top:2px;line-height:1.5;">做法：'+esc(x.how)+'</div>':'')+'</div>';
   h+='<span style="flex:none;">'+st+'</span>';
   h+=ro?'<span class="pill">回看只读</span>':(rec?'<button class="toggle" data-act="class-drill-edit" data-id="'+esc(x.id)+'" data-d="'+esc(d)+'" style="flex:none;">改分</button>':'<button class="btn sm '+(run?'':'primary')+'" data-act="class-drill-start" data-id="'+esc(x.id)+'" data-d="'+esc(d)+'" style="flex:none;">⏱ 开始专注</button>');
   h+='</div>';
@@ -1895,6 +1943,13 @@ function classDrillSheet(d,id){
  var h='<h2>✓ 交卷记分</h2><div class="note" style="line-height:1.7;"><b>'+esc(x.title)+'</b><br>规定时段 <b>'+esc(w.label||'不限')+'</b> · 限时 <b>'+num(x.mins)+'</b> 分钟 · 达标线 '+esc(x.target||'—')
   +(autoable?'（按 <b>'+(tg.pct!=null?classFmtPct(tg.pct):'≥'+tg.minRight+' 个/题')+'</b> 自动判定）':'')
   +'<br>'+(classGraceDay(d)?'今晚不判超时（规则上线较晚），按时档计分；'+esc(classState().onTimeFrom)+' 起按时/超时分档生效。':'按时交卷：达标 +30 / 未达标 +10 两；超时交卷：达标 +15 / 未达标 0 两。')+'交卷同步在今日安排打勾。</div>';
+ var mts=classDrillMaterialTargets(x);
+ if(x.how||mts.length){
+  h+='<div style="margin-top:9px;padding:9px 11px;border-radius:10px;background:#F5F1FB;color:#5A4B7A;font-size:12px;line-height:1.65;">'
+   +(x.how?'<b>做法：</b>'+esc(x.how):'')
+   +(mts.length?'<br><b>交卷后自动在资料库打勾：</b>'+esc(mts.map(function(t){return t.label}).join('；')):'')
+   +'</div>';
+ }
  h+='<div style="margin-top:10px;padding:12px;border:1px solid var(--line);border-radius:12px;background:#FCFCFA;">'
   +'<label class="tiny muted" style="display:block;margin-bottom:6px;">对题数 / 采点数（写「对/总」，如 17/20）</label>'
   +'<input id="cd-score" type="text" inputmode="text" value="'+esc(curScore)+'" placeholder="'+esc(ph)+'" style="width:100%;font-size:20px;font-weight:700;padding:11px;text-align:center;letter-spacing:.5px;">'
@@ -1940,10 +1995,12 @@ function classDrillSubmit(d,id){
  var c=classState();c.log[d]=c.log[d]||{};
  var had=!!c.log[d][id],ts=Date.now(),onTime=classDrillOnTime(d,x,ts),gain=classDrillReward(onTime,pass);
  c.log[d][id]={submitted:true,score:score,pass:pass,autoPass:auto?true:false,onTime:onTime,ts:ts};
+ var matN=!had?classDrillMaterialSync(d,x,true):0;
+ c.log[d][id].materialSynced=true;
  if(!had&&gain){if(ST.game)ST.game.silver=(Number(ST.game.silver)||0)+gain;silverLog(gain,'题单交卷',x.title+' '+(onTime?'按时':'超时')+(pass?' 达标':' 未达标'));entLog('class','submit',0,gain,'交卷 '+x.title+' '+(score||''))}
  var syncedKey=classSyncDrillTask(d,x);
  save();hideSheet();render();
- toast((!had?(gain?((onTime?'按时':'超时')+'交卷 · +'+gain+' 两'):'超时未达标 · 本卡无银两'):'已更新得分')+(syncedKey?' · 今日安排已打勾':''));
+ toast((!had?(gain?((onTime?'按时':'超时')+'交卷 · +'+gain+' 两'):'超时未达标 · 本卡无银两'):'已更新得分')+(syncedKey?' · 今日安排已打勾':'')+(matN?' · 资料 '+matN+' 篇/组已同步打勾':''));
  if(classDrillCleared(d)&&c.fines[d]){
   var back=c.fines[d];c.fines[d]=0;if(ST.game)ST.game.silver=(Number(ST.game.silver)||0)+back;
   silverLog(back,'题单退还','补齐交卷退还暂扣');
@@ -2302,6 +2359,20 @@ function normalize(){
  /* v120 曾把回看写成 ST.tasks 排程任务；v121 起回看是「完成即消失」的待办，直接由 c.reviews 驱动，清掉旧任务避免占时间轴 */
  ST.tasks=ST.tasks.filter(function(x){return !(x.ref&&x.ref.type==='review')});
  if(!ST.seededMaterial){var names=['引言（P001）','第一章 基期（P003）','第二章 现期（P037）','第三章 增长量（P072）','第四章 一般增长率（P110）','第五章 间隔增长率、年均增长率（P149）','第六章 乘积增长率、混合增长率（P185）','第七章 比重（P222）','第八章 平均数（P274）','第九章 倍数（P315）','第十章 切入点与易错点（P355）'];ST.materials.push({id:uid(),name:'资料分析专项',topics:names.map(function(x){return {id:uid(),name:x,status:'未开始'}}),lastNote:'',createdAt:Date.now()});ST.seededMaterial=true}
+ /* v305：对已交卷但尚未联动资料打勾的题单补勾一次（只补一次，不重复） */
+ classDrillBackfillMaterial();
+}
+function classDrillBackfillMaterial(){
+ var log=(ST.classMode&&ST.classMode.log)||{};
+ Object.keys(log).forEach(function(d){
+  var l=log[d]||{};
+  Object.keys(l).forEach(function(id){
+   var rec=l[id],x=classFindDrill(d,id);
+   if(!rec||!rec.submitted||!x||rec.materialSynced)return;
+   if(classDrillMaterialTargets(x).length)classDrillMaterialSync(d,x,true);
+   rec.materialSynced=true;
+  });
+ });
 }
 function reasonsOf(m){if(!m)return[];if(Array.isArray(m.reasons)&&m.reasons.length)return m.reasons;if(m.category||m.reasonCode||m.reasonDetail||m.fixMethod||m.concrete)return[{category:m.category||'',reasonCode:m.reasonCode||'',reasonDetail:m.reasonDetail||'',fixMethod:m.fixMethod||'',concrete:m.concrete||''}];return[]}
 function reasonOptsFor(category,current){var ci=Math.max(0,CATS.indexOf(category||'')),pre=String(ci+1);return DICT.filter(function(x){return x[0][0]===pre}).map(function(x){return '<option value="'+x[0]+'" '+(x[0]===current?'selected':'')+'>'+x[0]+' '+esc(x[1])+'</option>'}).join('')}
