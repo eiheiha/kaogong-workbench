@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v310';
+var APP_VER='v311';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -3856,15 +3856,20 @@ function rolloverTasks(){
  return 0;
 }
 /* 逾期未完成的任务（AI 计划 / 普通清单），按原定日期升序。只统计，不改数据。 */
+/* v311：ST.overdueArchived.ids 为已归档的恢复期旧账，仍留在原日期可回看补打卡，不再计入逾期 */
 function overdueTasks(){
- var t=today();
+ var t=today(),arch=(ST.overdueArchived&&ST.overdueArchived.ids)||[];
  return (ST.tasks||[]).filter(function(x){
-  return x.date&&x.date<t&&!isDone(x.date,'t'+x.id);
+  return x.date&&x.date<t&&!isDone(x.date,'t'+x.id)&&arch.indexOf(x.id)<0;
  }).sort(function(a,b){return a.date<b.date?-1:a.date>b.date?1:0});
 }
 function overdueSheet(){
  var list=overdueTasks(),t=today();
- if(!list.length){toast('没有逾期任务');return}
+ if(!list.length){
+  var ar=ST.overdueArchived&&ST.overdueArchived.ids;
+  if(ar&&ar.length){showSheet('<h2>逾期旧账已归档 · '+ar.length+' 项</h2><div class="note" style="margin-bottom:10px">这些任务没有删除，仍留在原定日期；回看那天可以补打卡。以后新产生的逾期仍会正常提醒。</div><button class="btn wide" data-act="overdue-unarchive">恢复这 '+ar.length+' 项逾期提醒</button>');return}
+  toast('没有逾期任务');return
+ }
  var h='<h2>逾期未完成 · '+list.length+' 项</h2><div class="note amber" style="margin-bottom:10px">这些任务仍留在原定日期，<b>不会自动推移</b>。你可以在这里逐条改到今天，或回到那天补打卡。打卡记录按原日期保存。</div>';
  var lastDate='';
  list.forEach(function(x){
@@ -11164,10 +11169,13 @@ document.addEventListener('click',function(e){
   if(moveOverdueTo(el.getAttribute('data-id'),today())){save();overdueSheet();renderWork();toast('已改到今天')}
   return;
  }
- else if(a==='overdue-all'){
-  var t=today(),n=0;overdueTasks().forEach(function(x){if(moveOverdueTo(x.id,t))n++});
-  save();hideSheet();renderWork();toast('已把 '+n+' 项改到今天');return;
- }
+else if(a==='overdue-all'){
+ var t=today(),n=0;overdueTasks().forEach(function(x){if(moveOverdueTo(x.id,t))n++});
+ save();hideSheet();renderWork();toast('已把 '+n+' 项改到今天');return;
+}
+else if(a==='overdue-unarchive'){
+ ST.overdueArchived=null;save();hideSheet();renderWork();toast('已恢复逾期提醒');return;
+}
  if(a==='view-shift'){viewShift(parseInt(v,10)||0);renderWork();return}
  else if(a==='view-today'){viewSet(today());hideSheet();renderWork();return}
  else if(a==='view-cal'){viewCalSheet();return}
