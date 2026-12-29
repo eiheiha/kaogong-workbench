@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v312';
+var APP_VER='v313';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -882,7 +882,7 @@ function fmtPct(v){return v==null?'—':Math.round(v*100)+'%'}
 function fmtNum(v,d){if(v==null)return '—';return Number(v).toFixed(d==null?1:d)}
 /* ===== v259 每日复盘结构化数据 + 任意 AI 可读可写的交接包 ===== */
 var AI_HANDOFF_SKILL=[
- "# 考公诊断与周期重排",
+ "# 考公诊断与周期重排（v313）",
  "",
  "## 用途",
  "",
@@ -890,20 +890,58 @@ var AI_HANDOFF_SKILL=[
  "",
  "## 触发场景",
  "",
+ "- 用户首次换 AI 接手，粘贴本 skill 与 App 交接包",
  "- 用户发每日复盘（5 个数字或一段文字）",
-"- 用户发粉笔周日模考报告 / 记卷成绩",
-"- 用户导入错题框选包 / 知识点后，问「后面应该安排什么任务」",
-"- 用户问「今天/这周怎么调」「理论都懂但做不出题怎么练」「背诵怎么安排/检测」",
+ "- 用户发粉笔周日模考报告 / 记卷成绩",
+ "- 用户导入错题框选包 / 知识点后，问「后面应该安排什么任务」",
+ "- 用户要求窗口切换（2 天 → 4 天 → 6 天）或问「今天/这周怎么调」「背诵怎么安排/检测」",
  "",
- "## 核心诊断口径（必守）",
+ "## 一、单位周期：2 / 4 / 6 天窗口（防混淆，必读）",
+ "",
+ "「2 / 4 / 6」是三种重排窗口的天数，**不是数字 246、也不是软件版本号**（v246 是打印补修、v248 是真题试卷）。按恢复期起点 studyPlan.start = 2026-12-22 计算：",
+ "",
+ "| 阶段 | 时间 | ramp | 单位窗口 | 重排动作 |",
+ "|---|---|---|---|---|",
+ "| 适应期 | 第 1–2 周（12-22 ~ 01-04） | 1–2 | **2 天一轮** | 保留恢复期总量与作息渐进，只换题本/做法/达标线，先 2 天试跑 |",
+ "| 诊断期 | 第 3–6 周（01-05 ~ 02-01） | 3–4 | **4 天一轮** | 按模块正确率与超时数前移弱项 |",
+ "| 冲刺期 | 第 7 周起（02-02 ~ 03-13） | 5+ | **6 天 / 1 周一轮** | 周日全真模考（粉笔陕西赛区行测 9:00–11:00、申论 14:00，或陕西真题整卷）+ 整卷复盘 |",
+ "",
+ "窗口按「每次连续 N 天、复盘后顺延」滚动推进，不强绑日历奇偶；若最近 2 天完成率 <70% 或起床连续超时，先不升级，沿用上一档窗口。",
+ "",
+ "**每个窗口内每天 5 张题单（固定结构）**：",
+ "1. d1 政治背诵＋检测：资33 背诵手册＋资34 排坑速练顺延一节 + 资50 抽 15 题限时 15 分，≥12/15（80%）；如导入错题集中在某几页，d1 改「回炉那几页＋资50」，不补课。",
+ "2. d2 当日主线专项：按当天 AI 计划的限时训练模块（判断/言语/数量…）选资12/资11/资10 等夸夸刷 1 组，25 分限时＋35 分复盘（不看答案重做＋说排除项＋写错因标签），≥80%；时段直接绑定 AI 限时训练，不另造重复条目。",
+ "3. d3 资料分析 20 题：资20 超大杯·下 4 篇＝20 题，25 分限时＋35 分复盘，≥17/20（85%）；若资料错因含公式/年均/增长量倍数，限时前加 3 分钟默写资47 易错公式复盘，并挂资47对应 topic。",
+ "4. d4 申论手写 1 题：归纳概括或综合分析手写 25 分＋25 分对照资51 规范词采点（≥6 个原词），按得分÷满分 ≥70%；无明确关联资料就不要挂资料。",
+ "5. d5 政治理论题带点：资34 排坑速练＋资50 抽 15 题限时 25 分＋错题回标背诵条目，≥12/15（80%）。",
+ "",
+ "**达标线一律按百分比自动判**：行测/政治＝对题数÷总题数；申论＝得分÷满分；题单交卷弹窗直接填数字，不手选达标。",
+ "**资料打勾**：交卷后按题单 matRefs 自动在对应资料 topic 打勾（如 20 题＝4 篇就勾 4 篇）；申论无明确关联不硬挂。",
+ "**时段边界**：d1 11:10–11:30、d5 11:30–12:00、d2 14:00 绑 AI、d3 20:30–21:30、d4 21:30–22:20；**12:00–14:00 是固定健身＋午饭＋休息＋午休，0 条题单**。校验重叠必须以 App「今日安排」页面渲染出的时段为准（云端 timeStart 与 collectTasks 均为未做作息平移的原始值，直接比会误报）。",
+ "",
+ "## 二、核心诊断口径（必守）",
  "",
  "1. **理论已学过、分数不高 = 输出能力问题**，不是再听一遍课能解决的。主线改为「限时刷题 → 对答案复盘 → 背诵检测 → 错题回顾」。",
  "2. **网课是有门槛的补丁，不是默认动作**：同类错因累计 ≥2 次，或首次遇到全新题型，才回看对应讲次 10–15 分钟片段，看完立刻做 3 道同类题验证。",
  "3. **复盘过关标准**：不看答案重做一遍能过 + 能说出每个排除项错因；「看懂复盘笔记」不算过关。复盘后写一句话错因标签进错题本，隔天用同类型新题复测。",
  "4. **只依据真实数据重排**，每次最多看 5 项：起床时间、完成率、行测各模块正确率与超时题数、政治理论正确率、申论批改得分/满分与遗漏要点（照抄小程序；不再填六项评分，评分标准常变）。缺哪项就注明「缺数据」，不臆测。",
-"5. **结合导入错题、知识点与题单交卷实测诊断**：交接包里的 mistakes/notes 是最近导入批次摘要，drillLogs 是题单交卷的 score/target/pass/onTime。按错题来源页（如背诵手册 PDF 页码、资20 篇目）定背诵回炉范围，按错因类别（1.x 知识盲区回标背诵＋同考点题、2.x 审题理解做排除项复盘、3.x 计算默写公式、4.x 策略限时取舍）定练法；导入错题不直接等于加网课，题单实测优先于手填。",
+ "5. **结合导入错题、知识点与题单交卷实测诊断**：交接包里的 mistakes/notes 是最近导入批次摘要，drillLogs 是题单交卷的 score/target/pass/onTime。按错题来源页（如背诵手册 PDF 页码、资20 篇目）定背诵回炉范围，按错因类别（1.x 知识盲区回标背诵＋同考点题、2.x 审题理解做排除项复盘、3.x 计算默写公式、4.x 策略限时取舍）定练法；导入错题不直接等于加网课，题单实测优先于手填。",
  "",
- "## 题本分工（超格系为主）",
+ "## 三、每日复盘 5 项口径与回写",
+ "",
+ "App「记卷 → 📋 每日复盘 · AI 交接」按 ST.dailyReviews[YYYY-MM-DD] 存结构化复盘：",
+ "- wake：起床时间 HH:MM",
+ "- done / total：完成数 / 应完成数（doneAuto=true 自动读今日安排打勾，可手填覆盖）",
+ "- xingce：行测各模块 [{module,total,correct,minutes,overtime}]",
+ "- politics：政治理论 {total,correct,minutes,pitfalls}",
+ "- shenlun：申论 {type,full,score,misses}（题型 + 得分/满分 + 遗漏要点；不再填六项评分，旧数据残留 scores 可忽略）；达标看得分÷满分",
+ "- recite / note：历史字段与自由备注；不再手填背诵张数与达标（用户无实测个数）",
+ "",
+ "回写格式：只输出一个 ```json 代码块，可只含要录入的日期与字段，缺项留空：",
+ "{\"schema\":\"kaogong-daily-review/v1\",\"reviews\":[{\"date\":\"2026-12-29\",\"wake\":\"\",\"done\":null,\"total\":null,\"xingce\":[],\"politics\":{\"total\":null,\"correct\":null,\"minutes\":null,\"pitfalls\":\"\"},\"shenlun\":{\"type\":\"\",\"full\":null,\"score\":null,\"misses\":\"\"},\"note\":\"\"}]}",
+ "贴回 App「🤖 粘贴 AI 录入」入库并自动云同步。",
+ "",
+ "## 四、题本分工（超格系为主）",
  "",
  "| 题本 | 形态 | 角色 |",
  "|---|---|---|",
@@ -911,7 +949,7 @@ var AI_HANDOFF_SKILL=[
  "| 超大杯 资19–24 / 疯狂刷 资27–32 | 专项套卷 | 主线限时训练；同模块二选一，另一套留二轮检验 |",
  "| 花生 / 齐麟 / 欣说等 | 补充 | 薄弱点补充题源，不占主线 |",
  "",
- "## 背诵四条线（背什么 / 怎么测 / 达标线）",
+ "## 五、背诵四条线（背什么 / 怎么测 / 达标线）",
  "",
  "| 背诵资料 | 检测方式 | 达标标准 |",
  "|---|---|---|",
@@ -922,33 +960,27 @@ var AI_HANDOFF_SKILL=[
  "",
  "统一规则：当天背、当天测、隔天抽测；连续 2 轮达标降频，错 1 次回炉。恢复期第 1–2 周只开「政治背诵 + 规范词」两条线，第 3 周再加成语与公式。",
  "",
- "## 重排周期与边界",
+ "## 六、每次输出模板",
  "",
- "- 适应期（前 2 周，ramp 1–2，起床 12:00→10:30）：**2 天**一轮，保留恢复期总量与作息渐进。",
- "- 诊断期（第 3–6 周，ramp 3–4）：**4 天**一轮，按模块正确率与超时数前移弱项。",
- "- 冲刺期（第 7 周起）：**6 天 / 1 周**一轮，周日全真模考（粉笔陕西赛区行测 9:00–11:00、申论 14:00，或陕西真题整卷）+ 整卷复盘。",
- "- **不动任务 id、不删任务、不改编号索引**，只换题本、顺序与时段，保住打卡历史与打印清单同源。",
- "- 先 2 天试跑，用户每天复盘后再决定是否全量改到 905 条；不一次性全量重排。",
- "",
- "## 每次输出模板",
- "",
-"1. **数据核对**：列出收到的 5 项，标出缺失项与异常项；另列最近导入的错题/知识点批次（数量、模块与错因分布、来源页码）与题单交卷实测。",
-"2. **诊断结论**：哪块是输出问题、哪块是超时/取舍问题、哪块已达标可后移；不泛泛鼓励。",
- "3. **下窗口任务表**：日期 / 时段 / 题本编号 / 限时 / 达标线 / 与上一窗口的差异。",
+ "1. **数据核对**：列出收到的 5 项，标出缺失项与异常项；另列最近导入错题/知识点批次（数量、模块与错因分布、来源页码）与题单交卷实测。",
+ "2. **诊断结论**：哪块是输出问题、哪块是超时/取舍问题、哪块已达标可后移；不泛泛鼓励。",
+ "3. **下窗口任务表**：先写明当前阶段与窗口天数（如「适应期 · 2 天一轮 · 12-31 ~ 01-01」），再列日期 / 时段 / 题本编号 / 限时 / 达标线 / 做法 / 资料打勾 / 与上一窗口的差异。",
  "4. **背诵与检测**：背哪份资料、用什么测、达标线。",
- "5. **确认项**：需要用户点头才做的事（是否全量改、是否发实体打印、是否动数据）。",
+ "5. **确认项**：需要用户点头才做的事（是否写回、是否全量改、是否发实体打印、是否动数据）。",
  "",
- "## 禁忌",
+ "## 七、禁忌",
  "",
+ "- 不把「246/248」当数字或版本号；不说「246 天一个周期」。",
  "- 不把「看懂课/看懂笔记」当成过关。",
  "- 不因一次低分推翻整套计划，不把低正确率等同于「多听课」。",
+ "- 不排任务进 12:00–14:00 固定休息，不与 AI 计划/固定时段重叠。",
  "- 不擅自向实体打印机发测试作业；不擅自改打印机设置。",
  "- 不擅自改代码或数据；写入 APP 前必须得到用户明确确认，且改活跃端（手机）而非只改云端。",
  "- 不把政治理论或任一科目单独拎出来特殊化，所有科目统一按「题带点」处理。",
  "",
- "## 历史记录",
+ "## 八、历史记录",
  "",
- "完整诊断与重排过程（v225 恢复期至今）见 `references/诊断与重排记录.md`。每次完成一轮诊断或重排后，在该文件末尾追加一条：日期、输入数据、诊断结论、调整决定、待验证项。",
+ "完整诊断与重排过程（v225 恢复期至今）见 `references/诊断与重排记录.md`（记录 01–13）。每次完成一轮诊断或重排后追加一条：日期、输入数据、诊断结论、调整决定、待验证项。",
 ].join('\n');
 
 var DR_SL_SCORES=[{k:'points',name:'要点契合度',max:5},{k:'structure',name:'逻辑结构力',max:2},{k:'summary',name:'归纳概括力',max:3},{k:'counter',name:'对策有效性',max:2},{k:'language',name:'语言规范性',max:2},{k:'neat',name:'卷面与字数',max:1}];
@@ -1096,6 +1128,56 @@ function drHandoffPack(){
  h+='## 四、给有仓库权限的 AI：直接读写云端\n\n私有同步仓库 eiheiha/kaogong-sync 的 data.json 即为同一份数据：{_ts:毫秒时间戳,_device:设备名,_app:版本,data:ST}，其中 data.dailyReviews 是按日期索引的复盘、data.mistakes 是全部错题、data.notes 是全部知识点（含闪卡与从错题提炼的知识点）、data.classMode.log 是题单交卷实测、data.overdueArchived 是归档旧账。题目截图在仓库 kindle-imgs/index.json 按 imgId/stemImgId/answerImgId 索引。读取直接解码 gzip+base64；写入需保留 data 里的其它字段，gzip 后 base64 PUT，带 sha 与更大的 _ts。为避免和手机抢写，优先走 APP 内粘贴录入。\n\n';
  h+='## 五、错题与知识点怎么读\n\n上面的 imported 已带「最近 3 天导入的错题与知识点摘要（各最多 60 条）」、全量错题的模块/错因/来源分布，以及近 3 天题单交卷实测 drillLogs。错题的 sourceDetail（如背诵手册 PDF 第196–202页、资20 第83篇）可直接定位回炉范围；notes 的 mistakeId 指向对应错题；需要完整题干与图片时按第四节读云端 data.mistakes 与 kindle-imgs/index.json。\n';
  return h;
+}
+/* ===== v313 换 AI 接手向导：所有话术的唯一源，全部可一键复制 ===== */
+function aiwStageInfo(){
+ var d=today(),st=ST.studyPlan&&ST.studyPlan.start||'2026-12-22';
+ var dayNo=Math.max(1,dayDiff(st,d)+1),ph=classPhaseOf(d),win=dayNo<=14?2:(dayNo<=42?4:6);
+ return {date:d,dayNo:dayNo,phase:ph,win:win};
+}
+function aiwText(k){
+ var info=aiwStageInfo(),d=info.date,n=info.dayNo,w=info.win;
+ var open=[
+  '你接手我的「考公罗盘」备考陪跑，角色是「考公诊断与重排顾问」。请把下面这份《考公诊断与周期重排 skill（v313）》完整读完；我随后会把 App 里「记卷 → 📋 每日复盘 · AI 交接 → 📋 复制给 AI」生成的交接包贴给你，里面有话术全文、最近 7 天复盘、最近 3 天导入错题/知识点摘要、全量错题统计和近 3 天题单交卷实测。读完再回应，不要从零重排。',
+  '',
+  '我这边只负责执行、记录、反馈；你负责诊断错因与权重、按窗口重排下一批具体任务。',
+  '',
+  '最容易搞错的一点先说清楚：不是「246」也不是「248」这个数字，也不是版本号，而是「2 天 / 4 天 / 6 天」三种重排窗口。现在是 '+d+'，恢复期第 '+n+' 天，当前单位是 '+w+' 天一轮，每次只排连续 '+w+' 天，不一次性改 905 条任务库。',
+  '',
+  '请按下面的规则输出：① 数据核对（5 项缺哪项就写「缺数据」）；② 诊断结论（输出问题 / 超时取舍 / 已达标可后移）；③ 下个 '+w+' 天窗口的题单表（每天 5 张，含时段、题本编号、限时、达标线、做法、资料打勾）；④ 背诵与检测；⑤ 确认项。先只给方案，我说「写进去」之后再改手机端数据并同步云端，不要擅自写入。',
+  '',
+  '我要约定的回写方式：复盘数据用 ```json 代码块输出，我贴回 App「🤖 粘贴 AI 录入」；题单/今日安排改动则明确列出要改的日期、卡片 id、字段和新值，等我确认后由我写入手机端。'
+ ].join('\n');
+ var daily=[
+  '今天这轮复盘已经填在「考公罗盘」里，我把「📋 每日复盘 · AI 交接 → 📋 复制给 AI」生成的交接包贴给你（含 skill 全文、近 7 天复盘、最近 3 天导入错题/知识点与题单交卷实测）。',
+  '',
+  '请按同一份 skill 做：① 数据核对（5 项缺哪项写「缺数据」）；② 诊断结论；③ 下一个 '+w+' 天窗口的题单增量改动（每天 5 张，日期 / 时段 / 题本编号 / 限时 / 达标线 / 做法 / 资料打勾，并标出与上一窗口的差异）；④ 背诵与检测；⑤ 确认项。',
+  '',
+  '12:00–14:00 固定休息不排题，时段不与「今日安排」撞车；达标线一律按百分比；不删任务、不动 id、不一次性全量改 905 条任务库。先只给方案，我说「写进去」再改数据。若要替我录入复盘，只输出一个 ```json 代码块，我贴回 App「🤖 粘贴 AI 录入」。'
+ ].join('\n');
+ var sw4=[
+  '窗口要切换了：从 2026-01-05 起进入诊断期（第 3–6 周，ramp 3–4），单位窗口由「2 天一轮」改为「4 天一轮」，01-05 ~ 01-08 是第一个 4 天窗口。',
+  '',
+  '继续沿用同一份《考公诊断与周期重排 skill（v313）》，只是每次重排改为连续 4 天，并按模块正确率与超时题数前移弱项；每天仍是 5 张题单、同一时段模板、12:00–14:00 零排题、达标线按百分比、资料打勾同源。',
+  '',
+  '若我最近 2 天完成率 <70% 或起床连续超时，先别升级，继续 2 天一轮并告诉我原因。否则请先给 01-05 ~ 01-08 四天方案表（标出与上一窗口的差异），等我说「写进去」再改手机端数据；不删任务、不动 id、不一次性全量改 905 条。'
+ ].join('\n');
+ var sw6=[
+  '窗口要切换了：从 2026-02-02 起进入冲刺期（第 7 周起，ramp 5+），单位窗口由「4 天一轮」改为「6 天 / 1 周一轮」，02-02 ~ 02-08 是第一个 6 天窗口，周日加全真模考＋整卷复盘（粉笔陕西赛区行测 9:00–11:00、申论 14:00，或陕西真题整卷）。',
+  '',
+  '继续沿用同一份《考公诊断与周期重排 skill（v313）》，每次重排改为连续 6 天；每天仍是 5 张题单、同一时段模板、12:00–14:00 零排题、达标线按百分比，模考日按整卷复盘口径记录。',
+  '',
+  '若我最近 2 个窗口完成率 <70%，先别升级，继续 4 天一轮并告诉我原因。否则请先给 02-02 ~ 02-08 六天方案表，等我说「写进去」再改手机端数据；不删任务、不动 id、不一次性全量改 905 条。'
+ ].join('\n');
+ var wb=[
+  '方案我看过了，按「写进去」执行，只做增量：',
+  '1. 复盘数据只输出一个 ```json 代码块（结构见 skill 第三节），我贴回 App「🤖 粘贴 AI 录入」；',
+  '2. 题单 / 今日安排改动逐条列「日期 | 卡片 id | 字段 | 新值」，不整表重建；',
+  '3. 不动 905 条任务库、不删任务、不动 id、不发实体打印、不改打印机设置；',
+  '4. 只写活跃端（手机）并同步云端，写完告诉我改了哪几条、哪几条待验证。'
+ ].join('\n');
+ var jf='{"schema":"kaogong-daily-review/v1","reviews":[{"date":"'+d+'","wake":"","done":null,"total":null,"xingce":[],"politics":{"total":null,"correct":null,"minutes":null,"pitfalls":""},"shenlun":{"type":"","full":null,"score":null,"misses":""},"note":""}]}';
+ return ({open:open,daily:daily,skill:AI_HANDOFF_SKILL,pack:drHandoffPack(),switch4:sw4,switch6:sw6,writeback:wb,jsonfmt:jf})[k]||'';
 }
 function drParseImport(text){
  if(!text||!String(text).trim())return {ok:false,err:'内容为空'};
@@ -1899,6 +1981,7 @@ function guideManualSheet(){
   +'<tr><td><b>背闪卡 / 错题</b></td><td>底部「背诵」→ 显示答案 → 不会 / 模糊 / 会了</td><td>按 SRS 间隔继续到期</td></tr>'
   +'<tr><td><b>记卷 / 正确率</b></td><td>底部「记卷」→ 套卷 / 练习册</td><td>分析与错题图缺数据</td></tr>'
   +'<tr><td><b>每日复盘 / AI 交接</b></td><td>「记卷」→「📋 每日复盘 · AI 交接」</td><td>AI 交接只能凭记忆；草稿自动暂存</td></tr>'
+  +'<tr><td><b>换 AI 接手 / 窗口转换</b></td><td>「记卷」→「🧭 换 AI 接手 · 一步步操作」</td><td>首次/日常/2→4→6 话术全在一处，一键复制</td></tr>'
   +'<tr><td><b>买 / 退娱乐券</b></td><td>「我的」→ 娱乐券</td><td>刷手机自动按时长扣银两；题单未清当天停售</td></tr>'
   +'<tr><td><b>回看某天</b></td><td>今日题单 / 今日安排顶部「前一天 / 今天 / 后一天 / 📅」</td><td>回看只读可补打卡，改计划先回今天</td></tr>'
   +'<tr><td><b>改起床时间</b></td><td>工作台作息条 →「📌 改固定起床」</td><td>按渐进锚点跳档</td></tr>'
@@ -6547,13 +6630,53 @@ function drDraftAll(){try{var o=JSON.parse(localStorage.getItem(DR_DRAFT_KEY)||'
 function drDraftLoad(date){return drDraftAll()[date]||null}
 function drDraftSave(date,obj){if(!/^\d{4}-\d{2}-\d{2}$/.test(date))return;var a=drDraftAll();a[date]=obj;try{localStorage.setItem(DR_DRAFT_KEY,JSON.stringify(a))}catch(e){}}
 function drDraftClear(date){var a=drDraftAll();delete a[date];try{localStorage.setItem(DR_DRAFT_KEY,JSON.stringify(a))}catch(e){}}
+/* v313：换 AI 接手全流程向导，全部话术集中在一处、全部一键复制 */
+function aiwCard(title,sub,key,btnLabel,extra){
+ var txt=aiwText(key),sz=txt.length;
+ var h='<div class="card" style="margin-bottom:10px"><div class="head" style="margin-bottom:6px"><h2>'+title+'</h2>'+(sub?'<span class="tiny muted">'+sub+'</span>':'')+'</div>';
+ if(key==='skill'||key==='open'||key==='daily'||key==='writeback'||key==='jsonfmt'||key==='switch4'||key==='switch6'){
+  h+='<div style="max-height:150px;overflow:auto;white-space:pre-wrap;word-break:break-word;font-size:12px;line-height:1.65;border:1px solid var(--line);border-radius:10px;padding:9px 10px;background:var(--bg)">'+esc(sz>1400?txt.slice(0,1400)+'\n…（共 '+sz+' 字，点下方一键复制全文）':txt)+'</div>';
+ }
+ h+='<div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap"><button class="btn primary grow" data-act="aiw-copy" data-k="'+key+'">📋 '+(btnLabel||'一键复制')+'</button>'+(extra||'')+'</div></div>';
+ return h;
+}
+function renderAIWizard(){
+ var info=aiwStageInfo(),d=info.date,n=info.dayNo,w=info.win;
+ var next4=(n<=14)?'2026-01-05':null,next6=(n<=42)?'2026-02-02':null;
+ var h='<div class="head"><h1>🤖 换 AI 接手 · 一步步操作</h1><button class="btn sm" data-act="daily-back">返回记卷</button></div>';
+ h+='<div class="note blue" style="margin-bottom:10px"><b>先定口径</b>：不是「246」也不是「248」，是 <b>2 / 4 / 6 天</b>三种重排窗口（246/248 是版本号）。今天 '+d+' 是恢复期第 '+n+' 天，当前单位 <b>'+w+' 天一轮</b>。本页所有话术与「每日复盘 · AI 交接」里的 skill / 交接包同源，<b>每一块都能一键复制</b>。</div>';
+ h+='<div class="card" style="margin-bottom:12px"><div class="head" style="margin-bottom:6px"><h2>🧭 一图看懂怎么走</h2></div>'
+  +'<div class="tiny" style="line-height:2">'
+  +'<b>首次换 AI</b>：① 复制开场话术贴给新 AI → ② 复制 skill 全文贴给同一个 AI → ③ 点「复制给 AI」把交接包贴过去 → ④ 等方案，说「写进去」再落地。<br>'
+  +'<b>以后每天</b>：填今日复盘 → 复制交接包贴给同一个 AI → 把 AI 的 ```json 块贴回「🤖 粘贴 AI 录入」。<br>'
+  +'<b>窗口升级</b>：01-05 贴「2→4 话术」、02-02 贴「4→6 话术」，其余照旧。'
+  +'</div></div>';
+ h+='<div class="card" style="background:var(--purplebg);border-color:#DFD7EE;margin-bottom:10px"><div class="head" style="margin-bottom:4px"><h2 style="color:var(--purple)">第 1 步 · 首次换 AI（按顺序，3 段都贴给同一个新 AI）</h2></div><div class="tiny muted">不用讲历史，这三段贴完对方就能按同一口径接手。</div></div>';
+ h+=aiwCard('① 开场话术','先发这段，让对方知道角色和窗口口径','open','一键复制开场话术');
+ h+=aiwCard('② 完整 skill 全文','与「每日复盘 · AI 交接 → 📄 话术 skill」是同一份','skill','一键复制 skill 全文','<button class="btn sm" data-act="daily-skill-sheet">📄 打开原入口</button>');
+ h+=aiwCard('③ 交接包（复盘＋错题＋知识点＋交卷实测）','点「复制给 AI」生成的就是这一份','pack','一键复制交接包','<button class="btn sm" data-act="daily-open">📋 去每日复盘</button>');
+ h+='<div class="card" style="background:var(--tealbg);border-color:#B9E4D3;margin-bottom:10px"><div class="head" style="margin-bottom:4px"><h2 style="color:var(--teal)">第 2 步 · 以后每天怎么做（2 步循环）</h2></div><div class="tiny muted">同一个 AI 继续聊，不用重新贴 skill；每天只换交接包。</div></div>';
+ h+=aiwCard('④ 日常复盘话术','填完今日复盘后贴这段＋交接包','daily','一键复制日常话术','<button class="btn sm" data-act="daily-open">📝 去填今日复盘</button><button class="btn sm" data-act="daily-copy-pack">📋 直接复制交接包</button>');
+ h+=aiwCard('⑤ AI 输出的 json 怎么回来','AI 只输出 ```json 代码块 → 点「🤖 粘贴 AI 录入」','jsonfmt','一键复制 json 模板','<button class="btn sm" data-act="daily-import-sheet">🤖 打开粘贴录入</button>');
+ h+='<div class="card" style="background:var(--amberbg);border-color:#F0DFCE;margin-bottom:10px"><div class="head" style="margin-bottom:4px"><h2 style="color:var(--amber)">第 3 步 · 窗口怎么转换（2 天 → 4 天 → 6 天）</h2></div><div class="tiny muted">到日期才贴对应话术；节奏没稳住就沿用上一档，别硬升。</div></div>';
+ h+='<div class="card" style="margin-bottom:10px"><table style="width:100%;border-collapse:collapse;font-size:12px"><tr><th style="text-align:left;padding:5px 4px;border-bottom:1px solid var(--line)">阶段</th><th style="text-align:left;padding:5px 4px;border-bottom:1px solid var(--line)">起止</th><th style="text-align:left;padding:5px 4px;border-bottom:1px solid var(--line)">窗口</th><th style="text-align:left;padding:5px 4px;border-bottom:1px solid var(--line)">什么时候说</th></tr>'
+  +'<tr><td style="padding:5px 4px;border-bottom:1px solid var(--line)">适应期</td><td style="padding:5px 4px;border-bottom:1px solid var(--line)">12-22 ~ 01-04</td><td style="padding:5px 4px;border-bottom:1px solid var(--line)"><b>2 天</b></td><td style="padding:5px 4px;border-bottom:1px solid var(--line)">首次接手</td></tr>'
+  +'<tr><td style="padding:5px 4px;border-bottom:1px solid var(--line)">诊断期</td><td style="padding:5px 4px;border-bottom:1px solid var(--line)">01-05 ~ 02-01</td><td style="padding:5px 4px;border-bottom:1px solid var(--line)"><b>4 天</b></td><td style="padding:5px 4px;border-bottom:1px solid var(--line)">'+(next4?'01-05 当天贴「2→4」':'已进入 4 天窗口')+'</td></tr>'
+  +'<tr><td style="padding:5px 4px">冲刺期</td><td style="padding:5px 4px">02-02 ~ 03-13</td><td style="padding:5px 4px"><b>6 天 / 1 周</b></td><td style="padding:5px 4px">'+(next6?'02-02 当天贴「4→6」':'已进入 6 天窗口')+'</td></tr></table></div>';
+ h+=aiwCard('⑥ 2 天 → 4 天 转换话术','01-05 起贴给同一个 AI','switch4','一键复制 2→4 话术');
+ h+=aiwCard('⑦ 4 天 → 6 天 转换话术','02-02 起贴给同一个 AI','switch6','一键复制 4→6 话术');
+ h+='<div class="card" style="background:var(--purplebg);border-color:#DFD7EE;margin-bottom:10px"><div class="head" style="margin-bottom:4px"><h2 style="color:var(--purple)">第 4 步 · AI 给完方案，怎么让它落地</h2></div><div class="tiny muted">只在你确认后才写手机端；先方案、后写入。</div></div>';
+ h+=aiwCard('⑧ 说「写进去」的回写话术','复制后发给 AI，约束只做增量、不动任务库','writeback','一键复制回写话术');
+ h+='<div class="note amber" style="margin-bottom:12px"><b>四条纪律</b>：① 不删任务、不动 905 条任务 id、不改编号索引；② 12:00–14:00 固定休息 0 条题单，时段不与「今日安排」撞车；③ 达标线一律百分比、申论看得分÷满分；④ 写入以活跃端（手机）为准，不要只改云端。</div>';
+ document.getElementById('page-add').innerHTML=h;
+}
 function renderDailyReview(){
  if(!UI.drDate)UI.drDate=today();
  if(!UI.drDraft){var cached=drDraftLoad(UI.drDate);if(cached)UI.drDraft=cached}
  var r=UI.drDraft||drOf(UI.drDate),saved=!!((ST.dailyReviews||{})[UI.drDate]);
  var at=drTaskStats(UI.drDate),isAuto=r.doneAuto!==false;
  var dv=isAuto?at.done:r.done,tv=isAuto?at.total:r.total,rate=drRate({done:dv,total:tv});
- var h='<div class="head"><h1>每日复盘 · AI 交接</h1><button class="btn sm" data-act="daily-back">返回记卷</button></div>';
+ var h='<div class="head"><h1>每日复盘 · AI 交接</h1><button class="btn sm" data-act="aiw-open">🧭 换 AI 全流程</button><button class="btn sm" data-act="daily-back">返回记卷</button></div>';
  h+='<div class="note blue" style="margin-bottom:10px"><b>草稿自动暂存</b>：切换日期或退出再回来，没点保存的内容仍在。点「↻ 从题单预填」带出交卷的模块正确率与申论得分/题型；点「📋 粘贴评分自动填」把小程序批改文本贴进来自动拆出得分/满分＋题型＋遗漏要点；点「复制给 AI」打包话术＋近 7 天复盘＋最近导入错题/知识点＋题单实测。保存后自动云同步。</div>';
  h+='<button class="btn primary wide" data-act="daily-copy-pack" style="margin-bottom:8px">📋 复制给 AI（话术 + 数据，一键交接）</button>';
  h+='<div class="grid2" style="margin-bottom:12px"><button class="btn" data-act="daily-import-sheet">🤖 粘贴 AI 录入</button><button class="btn" data-act="daily-skill-sheet">📄 话术 skill</button></div>';
@@ -6606,9 +6729,10 @@ function renderDailyReview(){
 function renderAdd(){
  if(UI.addMode==='practice'){renderPracticeAdd();return}
  if(UI.addMode==='daily'){renderDailyReview();return}
+ if(UI.addMode==='aiw'){renderAIWizard();return}
  var p=UI.editPaper?getPaper(UI.editPaper):null,isX=UI.paperType==='xingce';
  var h='<div class="head"><h1>'+(p?'编辑套卷':'记一套卷')+'</h1>'+(p?'<button class="btn sm" data-act="cancel-edit">取消</button>':'')+'</div>';
- h+='<button class="btn wide" data-act="daily-open" style="margin-bottom:10px;background:var(--tealbg);border-color:#B9E4D3;color:var(--teal)">📋 每日复盘 · AI 交接（手填 / 读取 / 录入）</button><button class="btn wide" data-act="add-mode" data-v="practice" style="margin-bottom:10px;background:var(--tealbg);border-color:#B9E4D3;color:var(--teal)">📘 记练习册正确率（按资料库专题）→</button>';
+ h+='<button class="btn wide" data-act="aiw-open" style="margin-bottom:8px;background:var(--purplebg);border-color:#DCDAF8;color:var(--purple)">🧭 换 AI 接手 · 一步步操作（首次 / 日常 / 2→4→6 窗口，全可一键复制）</button><button class="btn wide" data-act="daily-open" style="margin-bottom:10px;background:var(--tealbg);border-color:#B9E4D3;color:var(--teal)">📋 每日复盘 · AI 交接（手填 / 读取 / 录入）</button><button class="btn wide" data-act="add-mode" data-v="practice" style="margin-bottom:10px;background:var(--tealbg);border-color:#B9E4D3;color:var(--teal)">📘 记练习册正确率（按资料库专题）→</button>';
  h+='<button class="btn wide" data-act="mdcard-open" style="margin-bottom:10px;background:var(--purplebg);border-color:#CFCBF0;color:var(--purple)">📝 Markdown 答题卡（选 ABCD → 自动判分进记卷）</button>';
  var drafts=draftPapers();
  if(!p&&drafts.length){
@@ -11056,7 +11180,9 @@ document.addEventListener('click',function(e){
  if(a==='usage-allow-save'){var uta=document.getElementById('usage-allow-text');if(!uta)return;var uarr=uta.value.split(/[\n,，;；\s]+/).map(function(x){return x.trim().toLowerCase()}).filter(Boolean).filter(function(x){return !USAGE_BLOCKED.test(x)});if(usageWg())ST.usage.allow=uarr;else ST.usage.pcAllow=uarr;save();usagePushPcConfig();usageOpenSheet();toast('白名单已保存（'+uarr.length+' 项）');return}
  if(a==='usage-allow-reset'){if(usageWg())ST.usage.allow=USAGE_DEFAULT_ALLOW.slice();else ST.usage.pcAllow=USAGE_PC_DEFAULT_ALLOW.slice();save();usagePushPcConfig();usageOpenSheet();toast('已恢复默认白名单');return}
  if(a==='usage-clear'){confirmBox('清空本机所有使用时长记录？不会影响云同步数据。',function(){usageLocalSave({});ST.usageStats={};save();usageOpenSheet();toast('已清空本机时长记录')});return}
- /* v259 每日复盘 · AI 交接 */
+ /* v259 每日复盘 · AI 交接；v313 换 AI 接手向导 */
+ if(a==='aiw-open'){if(UI.addMode==='daily'&&UI.drDraft){drSnapshot();drDraftSave(UI.drDate,UI.drDraft)}UI.addMode='aiw';UI.drDraft=null;renderAdd();return}
+ if(a==='aiw-copy'){var ak=el.getAttribute('data-k');drCopy(aiwText(ak),'已复制'+(ak==='pack'?'交接包':(ak==='skill'?'skill 全文':'话术'))+'，贴给 AI');return}
  if(a==='daily-open'){if(UI.addMode==='daily'&&UI.drDraft){drSnapshot();drDraftSave(UI.drDate,UI.drDraft)}UI.addMode='daily';UI.drDraft=null;renderAdd();return}
  if(a==='daily-back'){if(UI.addMode==='daily'&&UI.drDraft){drSnapshot();drDraftSave(UI.drDate,UI.drDraft)}UI.addMode='paper';UI.drDraft=null;renderAdd();return}
  if(a==='daily-xc-add'){drSnapshot();UI.drDraft.xingce.push({module:'',total:null,correct:null,minutes:null,overtime:null});drDraftSave(UI.drDate,UI.drDraft);renderAdd();return}
