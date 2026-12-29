@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v306';
+var APP_VER='v307';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -12060,11 +12060,22 @@ if(UI.rebased>0)setTimeout(function(){toast('断更的 '+UI.rebased+' 项复习�
 if(window.innerWidth>820&&ST.sbCollapsed)document.body.classList.add('sb-collapsed');
 renderSidebar();
 if('serviceWorker' in navigator&&location.protocol!=='file:')window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js?v='+APP_VER.slice(1)).catch(function(){})});
+/* v307：跨天自动重绘——App 长时间不关时，0 点后自动切到新的一天，不再停在昨天 */
+UI.renderDay=today();
+function dayRolloverCheck(){
+ var d=today();
+ if(UI.renderDay===d)return false;
+ UI.renderDay=d;delete UI.viewDate;delete UI.drDraft;
+ try{renderNav();render();toast('新的一天 '+cnDate(d)+' 已自动刷新');}catch(e){}
+ return true;
+}
 /* v285：当日截止自动结算 */
 setInterval(function(){
  var c=classState(),d=today();
+ dayRolloverCheck();
  if(c.enabled&&UI.classSettleDay!==d&&classNowMin()>=classCutoffMin()){UI.classSettleDay=d;classSettleDay(d,false)}
 },1000);
+document.addEventListener('visibilitychange',function(){if(!document.hidden)dayRolloverCheck()});
 /* v201：守卫页内嵌高度自适应——iframe 把内容高度报上来，跟着长高 */
 window.addEventListener('message',function(e){if(!e||!e.data||e.data.type!=='guard-h')return;var f=document.getElementById('guardEmbed');if(f&&e.data.h>0)f.style.height=e.data.h+'px'});
 /* v201：把顶层 Capacitor 桥注入内嵌守卫页，否则 iframe 里拿不到原生插件 */
