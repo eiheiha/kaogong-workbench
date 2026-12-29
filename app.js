@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v309';
+var APP_VER='v310';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -1903,12 +1903,17 @@ function classDrillHTML(d){
  ds.forEach(function(x,i){
   var rec=l[x.id],run=UI.focus&&UI.focus.drill&&UI.focus.drill.d===d&&UI.focus.drill.id===x.id,w=classDrillWindow(d,x);
   var st=rec?('<span class="pill '+(rec.pass===false||rec.onTime===false?'amber':'teal')+'">'+(rec.onTime===false?'超时已交':'按时已交')+(rec.score!=null?' '+esc(rec.score):'')+(rec.pass!=null?(rec.pass?' ✓达标':' ✗未达标'):'')+'</span>'):(run?'<span class="pill amber">⏱ 专注中</span>':((d===today()&&!classGraceDay(d)&&w.end!=null&&classNowMin()>w.end)?'<span class="pill amber">⏰ 已过时段</span>':'<span class="pill">待开始</span>'));
-  h+='<div style="display:flex;gap:8px;align-items:center;padding:8px 0;border-top:.5px solid #EFEFE9;">';
-  h+='<span class="tiny muted" style="width:16px;flex:none;">'+(i+1)+'.</span>';
+  /* v310：文字整行铺满，状态+按钮移到第二行，不再挤占左侧阅读区 */
+  h+='<div style="padding:9px 0 10px;border-top:.5px solid #EFEFE9;">';
+  h+='<div style="display:flex;gap:8px;align-items:flex-start;">';
+  h+='<span class="tiny muted" style="width:16px;flex:none;line-height:1.6;">'+(i+1)+'.</span>';
   var lk=links[x.id],lkTxt=lk?(isDone(d,lk)?' · 今日安排 <b style="color:#2E8B6B">✓已打勾</b>':' · 交卷自动勾今日安排'):'';
-  h+='<div style="flex:1;min-width:0;"><div style="font-size:12.5px;font-weight:600;">'+esc(x.title)+'</div><div class="tiny muted">'+(w.label?esc(w.label)+' · ':'')+'限时 '+num(x.mins)+' 分钟 · 达标线 '+esc(x.target||'—')+lkTxt+classDrillMaterialTagHTML(x)+'</div>'+(x.how?'<div class="tiny muted" style="margin-top:2px;line-height:1.5;">做法：'+esc(x.how)+'</div>':'')+'</div>';
+  h+='<div style="flex:1;min-width:0;"><div style="font-size:12.5px;font-weight:600;line-height:1.45;">'+esc(x.title)+'</div><div class="tiny muted" style="line-height:1.55;">'+(w.label?esc(w.label)+' · ':'')+'限时 '+num(x.mins)+' 分钟 · 达标线 '+esc(x.target||'—')+lkTxt+classDrillMaterialTagHTML(x)+'</div>'+(x.how?'<div class="tiny muted" style="margin-top:2px;line-height:1.55;">做法：'+esc(x.how)+'</div>':'')+'</div>';
+  h+='</div>';
+  h+='<div style="display:flex;gap:6px;align-items:center;justify-content:flex-end;margin-top:6px;padding-left:24px;">';
   h+='<span style="flex:none;">'+st+'</span>';
   h+=ro?'<span class="pill">回看只读</span>':(rec?'<button class="toggle" data-act="class-drill-edit" data-id="'+esc(x.id)+'" data-d="'+esc(d)+'" style="flex:none;">改分</button>':'<button class="btn sm '+(run?'':'primary')+'" data-act="class-drill-start" data-id="'+esc(x.id)+'" data-d="'+esc(d)+'" style="flex:none;">⏱ 开始专注</button>');
+  h+='</div>';
   h+='</div>';
  });
  h+='<div class="tiny muted" style="margin-top:7px;padding:7px 9px;background:#FAEEDA;border-radius:9px;color:#7A4E0D;line-height:1.65;">'+(classGraceDay(d)?'<b>今晚不判超时（规则上线较晚）</b>，按按时档计分，'+esc(classState().onTimeFrom)+' 起正式执行；':'按时达标 +30 / 未达标 +10 两，超时达标 +15 / 未达标 0 两；')+esc(c.cutoff)+' 前任一卡未交 → 娱乐券暂停售票 ＋ 暂扣 '+num(c.penalty)+' 两（本期达标全额退）'+(ro?' · 回看只读':' · <button class="toggle" data-act="class-settle" data-d="'+esc(d)+'">立即结算</button>')+'</div>';
