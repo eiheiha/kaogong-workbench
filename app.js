@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v308';
+var APP_VER='v309';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -1619,8 +1619,10 @@ function classDrillMaterialTargets(x){
 function classDrillMaterialTagHTML(x){
  var ts=classDrillMaterialTargets(x);if(!ts.length)return '';
  var first=ts[0],short=classMatShort(first.matId);
- var txt=ts.length>1?(ts.length+' 篇/组'):(first.label.split(' · ').slice(1).join(' · '));
- return ' <button class="toggle" data-act="manage-material" data-id="'+esc(first.matId)+'" title="'+esc(ts.map(function(t){return t.label}).join('；'))+'" style="padding:1px 6px;font-size:10px;white-space:nowrap;background:#F0EAF8;color:#6A5C89;border-radius:7px;">📚 '+esc(short)+' · '+esc(txt)+'</button>';
+ /* v309：长篇名 nowrap 在窄屏横向溢出、压住右侧状态与按钮；取末段并限宽截断 */
+ var raw=ts.length>1?(ts.length+' 篇/组'):(first.label.split(' · ').slice(-1)[0]||'');
+ var txt=raw.length>14?raw.slice(0,14)+'…':raw;
+ return ' <button class="toggle" data-act="manage-material" data-id="'+esc(first.matId)+'" title="'+esc(ts.map(function(t){return t.label}).join('；'))+'" style="padding:1px 6px;font-size:10px;white-space:nowrap;display:inline-block;max-width:100%;box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;vertical-align:middle;background:#F0EAF8;color:#6A5C89;border-radius:7px;">📚 '+esc(short)+' · '+esc(txt)+'</button>';
 }
 function classDrillMaterialSync(d,x,on){
  var holder=(classState().log[d]||{})[x.id];if(!holder)return 0;
