@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v311';
+var APP_VER='v312';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -891,8 +891,9 @@ var AI_HANDOFF_SKILL=[
  "## 触发场景",
  "",
  "- 用户发每日复盘（5 个数字或一段文字）",
- "- 用户发粉笔周日模考报告 / 记卷成绩",
- "- 用户问「今天/这周怎么调」「理论都懂但做不出题怎么练」「背诵怎么安排/检测」",
+"- 用户发粉笔周日模考报告 / 记卷成绩",
+"- 用户导入错题框选包 / 知识点后，问「后面应该安排什么任务」",
+"- 用户问「今天/这周怎么调」「理论都懂但做不出题怎么练」「背诵怎么安排/检测」",
  "",
  "## 核心诊断口径（必守）",
  "",
@@ -900,6 +901,7 @@ var AI_HANDOFF_SKILL=[
  "2. **网课是有门槛的补丁，不是默认动作**：同类错因累计 ≥2 次，或首次遇到全新题型，才回看对应讲次 10–15 分钟片段，看完立刻做 3 道同类题验证。",
  "3. **复盘过关标准**：不看答案重做一遍能过 + 能说出每个排除项错因；「看懂复盘笔记」不算过关。复盘后写一句话错因标签进错题本，隔天用同类型新题复测。",
  "4. **只依据真实数据重排**，每次最多看 5 项：起床时间、完成率、行测各模块正确率与超时题数、政治理论正确率、申论批改得分/满分与遗漏要点（照抄小程序；不再填六项评分，评分标准常变）。缺哪项就注明「缺数据」，不臆测。",
+"5. **结合导入错题、知识点与题单交卷实测诊断**：交接包里的 mistakes/notes 是最近导入批次摘要，drillLogs 是题单交卷的 score/target/pass/onTime。按错题来源页（如背诵手册 PDF 页码、资20 篇目）定背诵回炉范围，按错因类别（1.x 知识盲区回标背诵＋同考点题、2.x 审题理解做排除项复盘、3.x 计算默写公式、4.x 策略限时取舍）定练法；导入错题不直接等于加网课，题单实测优先于手填。",
  "",
  "## 题本分工（超格系为主）",
  "",
@@ -930,8 +932,8 @@ var AI_HANDOFF_SKILL=[
  "",
  "## 每次输出模板",
  "",
- "1. **数据核对**：列出收到的 5 项，标出缺失项与异常项。",
- "2. **诊断结论**：哪块是输出问题、哪块是超时/取舍问题、哪块已达标可后移；不泛泛鼓励。",
+"1. **数据核对**：列出收到的 5 项，标出缺失项与异常项；另列最近导入的错题/知识点批次（数量、模块与错因分布、来源页码）与题单交卷实测。",
+"2. **诊断结论**：哪块是输出问题、哪块是超时/取舍问题、哪块已达标可后移；不泛泛鼓励。",
  "3. **下窗口任务表**：日期 / 时段 / 题本编号 / 限时 / 达标线 / 与上一窗口的差异。",
  "4. **背诵与检测**：背哪份资料、用什么测、达标线。",
  "5. **确认项**：需要用户点头才做的事（是否全量改、是否发实体打印、是否动数据）。",
@@ -1053,6 +1055,29 @@ function drPlanSummary(){
  var us=(ST.usage&&ST.usage.syncSummary)?((ST.usageStats||{})[d]||null):null;
  return {date:d,visibleTasks:vis,rampWeek:fx,wakePlan:w,target:{xingce:targetOfType('xingce','shaanxi'),shenlun:targetOfType('shenlun','shaanxi'),total:210},start:ST.studyPlan&&ST.studyPlan.start,usageSummary:us,usageNote:us?'仅分类分钟数，不含App包名':'未开启时长同步（默认不同步，保护隐私）'};
 }
+/* v312：AI 交接包补最近导入错题/知识点摘要与题单交卷实测，让任意 AI 直接读到导入内容 */
+function drHandoffExtras(){
+ var cut=Date.now()-3*86400000;
+ function tsOf(o){var v=Number(o.createdAt||o.updatedAt||0);return v>1e11?v:(v>1e9?v*1000:0)}
+ function md(ts){return ts?new Date(ts).toISOString().slice(0,10):''}
+ function countBy(arr,key){var o={};(arr||[]).forEach(function(x){var k=x[key]||'—';o[k]=(o[k]||0)+1});return o}
+ var ms=(ST.mistakes||[]).slice(),ns=(ST.notes||[]).slice();
+ var rM=ms.filter(function(x){return tsOf(x)>=cut}).sort(function(a,b){return tsOf(b)-tsOf(a)});
+ var rN=ns.filter(function(x){return tsOf(x)>=cut}).sort(function(a,b){return tsOf(b)-tsOf(a)});
+ var cl=(ST.classMode&&ST.classMode.log)||{},logs={};
+ Object.keys(cl).sort().slice(-3).forEach(function(d){
+  var ds=(ST.classMode.drills||{})[d]||[],lm=cl[d]||{};
+  logs[d]=ds.map(function(x){var r=lm[x.id]||{};return {id:x.id,title:x.title,target:x.target,score:r.score,pass:r.pass,onTime:r.onTime,
+   autoRefs:(r.autoRefs||[]).map(function(z){return z.matId+'#'+z.topicId})}});
+ });
+ return {
+  mistakeTotal:ms.length,noteTotal:ns.length,
+  mistakeStats:{module:countBy(ms,'module'),category:countBy(ms,'category'),reasonCode:countBy(ms,'reasonCode'),sourceName:countBy(ms,'sourceName'),recent3dMistakes:rM.length,recent3dNotes:rN.length},
+  mistakes:rM.slice(0,60).map(function(x){return {id:x.id,date:md(tsOf(x)),baseDate:x.baseDate,due:x.due,srsDue:x.srs&&x.srs.due,module:x.module,sourceName:x.sourceName,sourceDetail:x.sourceDetail,qNo:x.qNo,category:x.category,reasonCode:x.reasonCode,answer:x.answer,imgId:x.imgId,stemLabel:x.stemLabel}}),
+  notes:rN.slice(0,60).map(function(x){return {id:x.id,date:md(tsOf(x)),term:x.term,module:x.module,mistakeId:x.mistakeId,source:x.source,page:x.page,due:x.srs&&x.srs.due}}),
+  drillLogs:logs
+ };
+}
 function drHandoffPack(){
  var pack={
   schema:'kaogong-daily-review/v1',
@@ -1060,14 +1085,16 @@ function drHandoffPack(){
   appVersion:APP_VER,
   fieldGuide:DR_SCHEMA_NOTE,
   reviews:drRecent(7),
-  plan:drPlanSummary()
+  plan:drPlanSummary(),
+  imported:drHandoffExtras()
  };
  var h='# 考公罗盘 · 每日复盘 AI 交接包\n\n生成时间：'+pack.generatedAt+' · 版本：'+APP_VER+' · 目标线 210（行测115+申论95，陕西300分制）\n\n';
  h+='## 一、给 AI 的话术（必读）\n\n'+AI_HANDOFF_SKILL+'\n\n';
  h+='## 二、我的每日复盘数据（最近 7 天，机器可读）\n\n字段说明：'+DR_SCHEMA_NOTE+'\n\n```json\n'+JSON.stringify(pack,null,2)+'\n```\n\n';
  h+='## 三、回写格式（别的 AI 录入用）\n\n如果要替我录入某天复盘，只输出一个 json 代码块，结构如下（可只含要录入的日期；字段可只填有的，缺项留空）：\n\n```json\n{"schema":"kaogong-daily-review/v1","reviews":[{"date":"'+today()+'","wake":"","done":null,"total":null,"xingce":[],"politics":{"total":null,"correct":null,"minutes":null,"pitfalls":""},"shenlun":{"type":"","full":null,"score":null,"misses":""},"note":""}]}\n```\n\n';
  h+='把这段贴回 APP「记卷 → 每日复盘 → 粘贴 AI 录入」即可入库，并自动云同步到手机/平板/电脑端。\n\n';
- h+='## 四、给有仓库权限的 AI：直接读写云端\n\n私有同步仓库 eiheiha/kaogong-sync 的 data.json 即为同一份数据：{_ts:毫秒时间戳,_device:设备名,_app:版本,data:ST}，其中 data.dailyReviews 是按日期索引的上述复盘对象。读取直接解码 gzip+base64；写入需保留 data 里的其它字段，gzip 后 base64 PUT，带 sha 与更大的 _ts。为避免和手机抢写，优先走 APP 内粘贴录入。\n';
+ h+='## 四、给有仓库权限的 AI：直接读写云端\n\n私有同步仓库 eiheiha/kaogong-sync 的 data.json 即为同一份数据：{_ts:毫秒时间戳,_device:设备名,_app:版本,data:ST}，其中 data.dailyReviews 是按日期索引的复盘、data.mistakes 是全部错题、data.notes 是全部知识点（含闪卡与从错题提炼的知识点）、data.classMode.log 是题单交卷实测、data.overdueArchived 是归档旧账。题目截图在仓库 kindle-imgs/index.json 按 imgId/stemImgId/answerImgId 索引。读取直接解码 gzip+base64；写入需保留 data 里的其它字段，gzip 后 base64 PUT，带 sha 与更大的 _ts。为避免和手机抢写，优先走 APP 内粘贴录入。\n\n';
+ h+='## 五、错题与知识点怎么读\n\n上面的 imported 已带「最近 3 天导入的错题与知识点摘要（各最多 60 条）」、全量错题的模块/错因/来源分布，以及近 3 天题单交卷实测 drillLogs。错题的 sourceDetail（如背诵手册 PDF 第196–202页、资20 第83篇）可直接定位回炉范围；notes 的 mistakeId 指向对应错题；需要完整题干与图片时按第四节读云端 data.mistakes 与 kindle-imgs/index.json。\n';
  return h;
 }
 function drParseImport(text){
@@ -6527,7 +6554,7 @@ function renderDailyReview(){
  var at=drTaskStats(UI.drDate),isAuto=r.doneAuto!==false;
  var dv=isAuto?at.done:r.done,tv=isAuto?at.total:r.total,rate=drRate({done:dv,total:tv});
  var h='<div class="head"><h1>每日复盘 · AI 交接</h1><button class="btn sm" data-act="daily-back">返回记卷</button></div>';
- h+='<div class="note blue" style="margin-bottom:10px"><b>草稿自动暂存</b>：切换日期或退出再回来，没点保存的内容仍在。点「↻ 从题单预填」带出交卷的模块正确率与申论得分/题型；点「📋 粘贴评分自动填」把小程序批改文本贴进来自动拆出得分/满分＋题型＋遗漏要点；点「复制给 AI」打包话术＋近 7 天复盘。保存后自动云同步。</div>';
+ h+='<div class="note blue" style="margin-bottom:10px"><b>草稿自动暂存</b>：切换日期或退出再回来，没点保存的内容仍在。点「↻ 从题单预填」带出交卷的模块正确率与申论得分/题型；点「📋 粘贴评分自动填」把小程序批改文本贴进来自动拆出得分/满分＋题型＋遗漏要点；点「复制给 AI」打包话术＋近 7 天复盘＋最近导入错题/知识点＋题单实测。保存后自动云同步。</div>';
  h+='<button class="btn primary wide" data-act="daily-copy-pack" style="margin-bottom:8px">📋 复制给 AI（话术 + 数据，一键交接）</button>';
  h+='<div class="grid2" style="margin-bottom:12px"><button class="btn" data-act="daily-import-sheet">🤖 粘贴 AI 录入</button><button class="btn" data-act="daily-skill-sheet">📄 话术 skill</button></div>';
  h+='<div class="card"><div class="row" style="align-items:center"><span style="font-weight:600">复盘日期</span><input type="date" id="dr-date" value="'+esc(UI.drDate)+'" style="flex:1;margin-left:8px"><span class="pill '+(saved?'teal':'gray')+'">'+(saved?'已存':'未填')+'</span></div></div>';
@@ -11037,7 +11064,7 @@ document.addEventListener('click',function(e){
  if(a==='daily-save'){var o=drCollectForm(),at2=drTaskStats(UI.drDate);o.doneAuto=(o.done===at2.done&&o.total===at2.total);if(drSave(UI.drDate,o)){UI.drDraft=null;drDraftClear(UI.drDate);renderAdd();toast('已保存复盘 · 自动云同步')}return}
  if(a==='daily-done-refresh'||a==='daily-done-auto'){var at3=drTaskStats(UI.drDate);drSnapshot();UI.drDraft.done=at3.done;UI.drDraft.total=at3.total;UI.drDraft.doneAuto=true;drDraftSave(UI.drDate,UI.drDraft);renderAdd();toast('已按今日安排打勾读取：'+at3.done+' / '+at3.total+' 条');return}
  if(a==='daily-pick'){if(UI.drDraft){drSnapshot();drDraftSave(UI.drDate,UI.drDraft)}UI.drDate=el.getAttribute('data-v');UI.drDraft=null;renderAdd();return}
- if(a==='daily-copy-pack'){drCopy(drHandoffPack(),'已复制话术+近7天复盘，贴给任意 AI');return}
+ if(a==='daily-copy-pack'){drCopy(drHandoffPack(),'已复制话术+近7天复盘+导入错题/知识点，贴给任意 AI');return}
  if(a==='daily-skill-sheet'){showSheet('<h2>考公诊断与重排 · AI 话术</h2><div class="note blue" style="margin-bottom:10px">任何 AI 读了这段，都会按同一口径接手诊断与重排；配合「复制给 AI」的复盘数据一起贴过去即可。</div><div style="max-height:50vh;overflow:auto;white-space:pre-wrap;font-size:12px;line-height:1.7;border:1px solid var(--line);border-radius:10px;padding:10px;background:var(--bg)">'+esc(AI_HANDOFF_SKILL)+'</div><div class="grid2" style="margin-top:10px"><button class="btn primary" data-act="daily-skill-copy">复制话术</button><button class="btn" data-act="daily-skill-dl">下载 .md</button></div><button class="btn wide" data-act="sheet-close" style="margin-top:8px">关闭</button>',true);return}
  if(a==='daily-skill-copy'){drCopy(AI_HANDOFF_SKILL,'话术已复制');return}
  if(a==='daily-skill-dl'){deliverBlob(new Blob([AI_HANDOFF_SKILL],{type:'text/markdown;charset=utf-8'}),'考公诊断与重排-AI话术.md').then(function(){toast('已导出话术 .md')}).catch(function(e){toast('导出失败：'+(e&&e.message||e))});return}
