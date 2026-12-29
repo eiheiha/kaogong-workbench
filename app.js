@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v307';
+var APP_VER='v308';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -1881,8 +1881,9 @@ function guideManualSheet(){
 function classDrillHTML(d){
  var c=classState();if(!c.enabled)return '';
  var ro=!viewIsToday(),p=classPhaseOf(d);
+ /* v308：dayNo0 原先写在空态分支内，有题单的日期 dayNo=undefined、left=NaN */
+ var dayNo0=dayDiff(p.start,d)+1;
  if(!classDrillsOf(d).length){
-  var dayNo0=dayDiff(p.start,d)+1;
   var h0='<div class="card" id="gd-drill" style="margin-bottom:10px;border-color:#CFE8DD;background:linear-gradient(180deg,#FAFDFB,#FFFFFF)">';
   h0+=viewDateNavHTML();
   h0+='<div class="head" style="margin-bottom:6px;"><div><h2>'+(ro?'那天题单':'今日题单')+' · '+esc(p.name)+'</h2><div class="small muted">第 '+dayNo0+' / '+p.days+' 天 · 这天还没有布置题单</div></div><span class="pill">0 / 0</span></div>';
