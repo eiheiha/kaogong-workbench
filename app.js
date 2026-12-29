@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v314';
+var APP_VER='v315';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -1573,6 +1573,7 @@ function classState(){
  if(!c.cutoff)c.cutoff='22:55';
  if(c.penalty==null)c.penalty=20;
  if(c.lockEnt==null)c.lockEnt=true;
+ if(c.alertOn==null)c.alertOn=true;   /* v315：题单时段提醒默认开 */
  ['drills','log','fines','settled'].forEach(function(k){if(!c[k]||typeof c[k]!=='object'||Array.isArray(c[k]))c[k]={}});
  classGraceBackfill();
  return c;
@@ -1684,6 +1685,89 @@ function classDrillWindow(d,x){
  var sm=cs&&cs.start!=null?num(cs.start):(x.start!=null&&String(x.start).indexOf(':')>=0?minOf(x.start):null);
  var em=cs&&cs.end!=null?num(cs.end):(x.end!=null&&String(x.end).indexOf(':')>=0?minOf(x.end):(sm!=null?sm+(num(x.mins)||15):null));
  return {start:sm,end:em,label:(sm!=null&&em!=null)?fmtMin(sm)+'–'+fmtMin(em):(x.start?String(x.start)+' 起':'')};
+}
+/* ===== v315：今日题单时段提醒（开始 / 结束各通知一次） ===== */
+function drillAlertEnabled(){return classState().alertOn!==false}
+function drillAlertWg(){return (window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.WatchGuard)||null}
+function drillAlertItems(d){
+ d=d||today();var c=classState();if(!c.enabled||!drillAlertEnabled())return [];
+ var ds=classDrillsOf(d),log=classLogOf(d),out=[];
+ var base=new Date();base.setHours(0,0,0,0);var midnight=base.getTime();
+ ds.forEach(function(x){
+  if(log[x.id])return;   /* 已交卷的卡片不再打扰 */
+  var w=classDrillWindow(d,x);if(w.start==null||w.end==null||w.end<=w.start)return;
+  var title=String(x.title||'今日题单').slice(0,30);
+  var wl=w.label||(fmtMin(w.start)+'–'+fmtMin(w.end));
+  out.push({key:d+'|'+x.id+'|start',atMs:midnight+w.start*60000,kind:'start',
+   title:'⏱ 题单开始 · '+title,
+   text:wl+' · 限时 '+(num(x.mins)||15)+' 分钟 · 达标 '+String(x.target||'—').slice(0,36)});
+  out.push({key:d+'|'+x.id+'|end',atMs:midnight+w.end*60000,kind:'end',
+   title:'✅ 题单时段结束 · '+title,
+   text:wl+' 到点 · 记得交卷记分并复盘'});
+ });
+ return out;
+}
+var drillAlertSyncTimer=null,drillAlertSyncing=false;
+function drillAlertsQueue(){
+ clearTimeout(drillAlertSyncTimer);
+ drillAlertSyncTimer=setTimeout(function(){drillAlertsSync()},1500);
+}
+function drillAlertsSync(){
+ var wg=drillAlertWg();
+ if(wg&&wg.scheduleDrillAlerts){
+  if(drillAlertSyncing)return;
+  drillAlertSyncing=true;
+  var items=drillAlertItems(today()).filter(function(a){return a.atMs>Date.now()+2000});
+  Promise.resolve(wg.scheduleDrillAlerts({enabled:drillAlertEnabled(),alerts:items}))
+   .then(function(r){
+    UI.drillAlertInfo=r||null;
+    if(r&&r.openRequest){try{go('work');toast('已从提醒进入今日题单')}catch(e){}}
+   }).catch(function(){}).then(function(){drillAlertSyncing=false});
+ }else{
+  drillAlertPoll();
+ }
+}
+var DRILL_ALERT_FIRED='kg-drill-alert-fired-v1';
+function drillAlertBeep(){
+ try{var C=window.AudioContext||window.webkitAudioContext;if(!C)return;
+  var c=new C(),o=c.createOscillator(),g=c.createGain();o.connect(g);g.connect(c.destination);
+  o.type='sine';o.frequency.value=880;g.gain.setValueAtTime(.0001,c.currentTime);
+  g.gain.exponentialRampToValueAtTime(.22,c.currentTime+.02);
+  g.gain.exponentialRampToValueAtTime(.0001,c.currentTime+.55);
+  o.start();o.stop(c.currentTime+.6);setTimeout(function(){c.close()},850);
+ }catch(e){}
+}
+function drillAlertPoll(){
+ if(!drillAlertEnabled())return;
+ var fired={};try{fired=JSON.parse(localStorage.getItem(DRILL_ALERT_FIRED)||'{}')}catch(e){}
+ var now=Date.now(),changed=false;
+ drillAlertItems(today()).forEach(function(a){
+  if(fired[a.key]||a.atMs>now||now-a.atMs>180000)return;
+  fired[a.key]=1;changed=true;
+  try{
+   if('Notification' in window&&Notification.permission==='granted')new Notification(a.title,{body:a.text});
+   else{toast(a.title+' · '+a.text);drillAlertBeep()}
+  }catch(e){toast(a.title+' · '+a.text);drillAlertBeep()}
+ });
+ if(changed)try{localStorage.setItem(DRILL_ALERT_FIRED,JSON.stringify(fired))}catch(e){}
+}
+function drillAlertSheet(){
+ var wg=drillAlertWg(),on=drillAlertEnabled(),now=Date.now();
+ var left=drillAlertItems(today()).filter(function(a){return a.atMs>now}).length;
+ var h='<h2>🔔 今日题单时段提醒</h2><div class="note blue" style="margin-bottom:10px;">每张题单在<b>规定开始时间</b>和<b>结束时间</b>各通知一次：开始时提醒开工，结束时提醒交卷记分；已交卷的卡片不再打扰。</div>';
+ h+='<div class="row" style="align-items:center;justify-content:space-between;margin-bottom:10px;"><b>开启时段提醒</b><button class="toggle'+(on?' on':'')+'" data-act="drill-alert-toggle">'+(on?'已开启':'已关闭')+'</button></div>';
+ h+='<div class="tiny muted" style="line-height:1.7;margin-bottom:10px;">APK 端走系统通知栏＋精确闹钟，后台/锁屏也能准点响；网页版仅在前台打开时提醒。今天还剩 <b>'+left+'</b> 条提醒。</div>';
+ h+='<div class="row" style="gap:8px;flex-wrap:wrap;">';
+ if(wg){
+  h+='<button class="btn sm" data-act="drill-alert-test">发一条测试通知</button>'
+   +'<button class="btn sm" data-act="drill-alert-notif">通知权限设置</button>'
+   +'<button class="btn sm" data-act="drill-alert-alarm">精确闹钟权限</button>';
+ }else{
+  h+='<button class="btn sm" data-act="drill-alert-webperm">开启网页通知</button>'
+   +'<button class="btn sm" data-act="drill-alert-test">测试提醒</button>';
+ }
+ h+='</div><div class="tiny muted" style="margin-top:10px;line-height:1.6;">若到点没响：检查手机「通知权限」和「精确闹钟权限」是否允许，以及电池优化白名单。</div>';
+ showSheet(h);
 }
 function classGraceDay(d){var from=classState().onTimeFrom;return !!(from&&dayDiff(from,d)<0)}
 function classDrillOnTime(d,x,now){
@@ -2028,6 +2112,7 @@ function classDrillHTML(d){
  });
  h+='<div class="tiny muted" style="margin-top:7px;padding:7px 9px;background:#FAEEDA;border-radius:9px;color:#7A4E0D;line-height:1.65;">'+(classGraceDay(d)?'<b>今晚不判超时（规则上线较晚）</b>，按按时档计分，'+esc(classState().onTimeFrom)+' 起正式执行；':'按时达标 +30 / 未达标 +10 两，超时达标 +15 / 未达标 0 两；')+esc(c.cutoff)+' 前任一卡未交 → 娱乐券暂停售票 ＋ 暂扣 '+num(c.penalty)+' 两（本期达标全额退）'+(ro?' · 回看只读':' · <button class="toggle" data-act="class-settle" data-d="'+esc(d)+'">立即结算</button>')+'</div>';
  h+='<button class="btn wide sm" data-act="class-phase-sheet" style="margin-top:8px;">🏆 本期奖学金进度</button>';
+ h+='<div style="display:flex;gap:8px;align-items:center;margin-top:8px;"><button class="toggle" data-act="drill-alert-sheet">🔔 时段提醒 · '+(drillAlertEnabled()?'开':'关')+'</button><span class="tiny muted">开始 / 结束各通知一次</span></div>';
  h+='</div>';
  return h;
 }
@@ -2309,7 +2394,7 @@ function entReconcile(range,only){
  save();renderGame();toast('📒 '+(only?entDef(only).name:'旧账')+'已平 · -'+cost+' 两');
 }
 
-function save(){try{localStorage.setItem(KEY,JSON.stringify(ST))}catch(e){toast('保存失败，本地空间可能已满')}if(window.SYNC&&SYNC.enabled)SYNC.schedulePush()}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(ST))}catch(e){toast('保存失败，本地空间可能已满')}if(window.SYNC&&SYNC.enabled)SYNC.schedulePush();if(typeof drillAlertsQueue==='function')drillAlertsQueue()}
 /* ===== v203：操作记录台（轻量撤销，只覆盖删了找不回的几类） ===== */
 var UNDO_KINDS={task:'tasks',mistake:'mistakes',note:'notes',habit:'habits',scheme:'scheduleSchemes',plan:'studyPlan',course:'courses',material:'materials'};
 function undoPush(label,kind,items){
@@ -11162,6 +11247,28 @@ document.addEventListener('click',function(e){
  if(a==='class-drill-submit'){classDrillSubmit(el.getAttribute('data-d')||today(),el.getAttribute('data-id'));return}
  if(a==='class-settle'){classSettleDay(el.getAttribute('data-d')||today(),true);render();return}
  if(a==='class-phase-sheet'){classPhaseSheet();return}
+ /* v315：题单时段提醒 */
+ if(a==='drill-alert-sheet'){drillAlertSheet();return}
+ if(a==='drill-alert-toggle'){
+  var cA=classState();cA.alertOn=!(cA.alertOn!==false);save();drillAlertsSync();drillAlertSheet();render();
+  toast(cA.alertOn?'题单开始/结束提醒已开启':'题单时段提醒已关闭');return;
+ }
+ if(a==='drill-alert-test'){
+  var wgT=drillAlertWg();
+  if(wgT&&wgT.testDrillAlert){Promise.resolve(wgT.testDrillAlert()).then(function(r){toast(r&&r.notifEnabled===false?'通知权限未开，请点「通知权限设置」':'测试通知已发出，看通知栏')}).catch(function(e){toast('测试失败：'+(e&&e.message||e))})}
+  else if('Notification' in window&&Notification.permission==='granted'){new Notification('⏱ 题单时段提醒 · 测试',{body:'看到这条说明网页通知是通的'});toast('测试通知已发出')}
+  else{toast('⏱ 题单开始 · 测试提醒');drillAlertBeep()}
+  return;
+ }
+ if(a==='drill-alert-webperm'){
+  if(!('Notification' in window)){toast('当前浏览器不支持网页通知');return}
+  Notification.requestPermission().then(function(p){toast(p==='granted'?'网页通知已开启':'没拿到网页通知权限')});return;
+ }
+ if(a==='drill-alert-notif'||a==='drill-alert-alarm'){
+  var wgP=drillAlertWg(),fnP=a==='drill-alert-notif'?'openNotifSettings':'openAlarmSettings';
+  if(wgP&&wgP[fnP]){Promise.resolve(wgP[fnP]()).catch(function(e){toast('打不开设置：'+(e&&e.message||e))})}
+  else toast('仅 APK 支持');return;
+ }
  if(a==='silver-ledger'){silverLedgerSheet();return}
  if(a==='energy-sheet'){energySheet();return}
  /* v260 使用时长与隐私 */
@@ -12188,6 +12295,7 @@ if(window.SYNC){
  SYNC.on(function(ev){
   if(ev.type==='pull-changed'){
    try{load();ensureKinds();applyVariantTotals();renderNav();render();toast('已从'+(ev.from==='pc'?'电脑':'手机')+'同步最新数据');}catch(e){}
+   if(typeof drillAlertsQueue==='function')drillAlertsQueue();
   }
   /* v303：题图从云端补齐后重绘当前页，错题题目不再空白 */
   if(ev.type==='img-pull'){try{render()}catch(e){}}
@@ -12198,9 +12306,12 @@ if(window.SYNC){
 }
 /* v217：电脑端值守罚单结算——先拉云端再结算，避免和云同步相互覆盖；延时 1.8s 让首屏和同步都起来 */
 setTimeout(function(){if(typeof settlePcGuard==='function')settlePcGuard();if(typeof settleApkGuard==='function')settleApkGuard();if(typeof syncWakeRampEarly==='function')syncWakeRampEarly();if(typeof collectDeviceUsage==='function')collectDeviceUsage()},1800);
+/* v315：题单开始/结束时段提醒——启动/跨天/数据变更后全量重排，网页版前台轮询兜底 */
+setTimeout(function(){if(typeof drillAlertsSync==='function')drillAlertsSync()},2500);
+setInterval(function(){if(typeof drillAlertPoll==='function')drillAlertPoll();if(typeof dayRolloverCheck==='function'&&dayRolloverCheck()&&typeof drillAlertsSync==='function')drillAlertsSync()},20000);
 /* v260：APK 值守罚单明细 + 使用时长，定时与切回前台时同步 */
 setInterval(function(){if(typeof settleApkGuard==='function')settleApkGuard();if(typeof collectDeviceUsage==='function')collectDeviceUsage()},60000);
-document.addEventListener('visibilitychange',function(){if(!document.hidden){if(typeof settleApkGuard==='function')settleApkGuard();if(typeof collectDeviceUsage==='function')collectDeviceUsage()}});
+document.addEventListener('visibilitychange',function(){if(!document.hidden){if(typeof settleApkGuard==='function')settleApkGuard();if(typeof collectDeviceUsage==='function')collectDeviceUsage();if(typeof drillAlertsSync==='function')drillAlertsSync()}});
 /* 从守卫页返回时带 ?tab=xxx，恢复到来源页签 */
 try{var _q=new URLSearchParams(location.search).get('tab');if(_q&&['work','game','add','analysis','mistakes','recite','notes','me'].indexOf(_q)>=0){UI.tab=_q;document.querySelectorAll('.page').forEach(function(el){el.classList.remove('on')});var _pg=document.getElementById('page-'+_q);if(_pg)_pg.classList.add('on')}}catch(e){}
 document.addEventListener('change',function(e){
