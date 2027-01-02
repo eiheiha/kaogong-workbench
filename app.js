@@ -2321,7 +2321,8 @@ function goalChainHTML(t){
  var ds=classDrillsOf(t),n=ds.length;
  var open=!!UI.goalChainOpen;
  var node='<span class="chain-node" style="display:inline-block;background:var(--purplebg,#EFEFFB);border:1px solid #DCDAF8;border-radius:8px;padding:2px 8px;font-weight:600;color:var(--purple,#5B54C8);font-size:12px">210 分<em style="font-style:normal;font-weight:400;color:#7B77B8;font-size:10.5px;margin-left:3px">行测115+申论95</em></span>';
- var node2='<span class="chain-node" style="display:inline-block;background:var(--tealbg,#E3F2EF);border:1px solid #BFDDD6;border-radius:8px;padding:2px 8px;font-weight:600;color:var(--teal,#2E6E5E);font-size:12px">'+esc(p.name)+' 第 '+dayNo+' 天<em style="font-style:normal;font-weight:400;color:#5E8B80;font-size:10.5px;margin-left:3px">'+esc(wtxt)+'</em></span>';
+ var info=aiwStageInfo();
+ var node2='<span class="chain-node" style="display:inline-block;background:var(--tealbg,#E3F2EF);border:1px solid #BFDDD6;border-radius:8px;padding:2px 8px;font-weight:600;color:var(--teal,#2E6E5E);font-size:12px">'+esc(p.name)+' · 恢复期第 '+info.dayNo+' 天<em style="font-style:normal;font-weight:400;color:#5E8B80;font-size:10.5px;margin-left:3px">'+esc(wtxt)+'</em></span>';
  var node3='<span class="chain-node" style="display:inline-block;background:#FFF7E8;border:1px solid #EAD9B0;border-radius:8px;padding:2px 8px;font-weight:600;color:#8A6A1C;font-size:12px">'+(ro?'那天 '+n+' 张题单':'今日 '+n+' 张题单')+'</span>';
  var h='<div class="card" style="padding:10px 12px;margin-bottom:10px" id="goal-chain">';
  h+='<div style="display:flex;align-items:center;gap:6px;flex-wrap:nowrap;overflow:hidden">'+node+'<span style="color:#9AA0C0;flex:none">→</span>'+node2+'<span style="color:#9AA0C0;flex:none">→</span>'+node3+'</div>';
@@ -2329,7 +2330,7 @@ function goalChainHTML(t){
   var first=ds.length?ds[0].title:'—';
   var arOn=classState().alertOn!==false;
   h+='<div style="border-top:1px dashed var(--line);margin-top:8px;padding-top:8px;font-size:12px;line-height:1.9">';
-  h+='<div style="display:flex;justify-content:space-between"><span class="muted">阶段进度</span><span>'+esc(p.name)+' '+dayNo+' / '+p.days+' 天 · '+esc(wtxt)+'</span></div>';
+  h+='<div style="display:flex;justify-content:space-between"><span class="muted">阶段进度</span><span>恢复期第 '+info.dayNo+' 天 · '+esc(wtxt)+' · '+esc(p.name)+'</span></div>';
   h+='<div style="display:flex;justify-content:space-between"><span class="muted">今日主线</span><span style="max-width:60%;text-align:right">'+esc(String(first).slice(0,26))+(ds.length>1?(' 等 '+n+' 张'):'')+'</span></div>';
   h+='<div style="display:flex;justify-content:space-between"><span class="muted">午休避让</span><span>12:00–14:00 零排题 · 起止提醒'+(arOn?'开':'关')+'</span></div>';
   h+='<div style="display:flex;justify-content:space-between"><span class="muted">目标拆解</span><span>行测 115 ＋ 申论 95 ＝ 210</span></div>';
