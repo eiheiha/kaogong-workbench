@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v317';
+var APP_VER='v318';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -969,7 +969,15 @@ var AI_HANDOFF_SKILL=[
  "- 不擅自改代码或数据；写入 APP 前必须得到用户明确确认，且改活跃端（手机）而非只改云端。",
  "- 不把政治理论或任一科目单独拎出来特殊化，所有科目统一按「题带点」处理。",
  "",
- "## 八、历史记录",
+ "## 八、题单导入格式（kaogong-drills/v1）",
+ "",
+ "方案确认后，把「下窗口题单表」输出为可导入 json，用户在 App「今日题单 → ⬇ 导入题单」粘贴，一次落三件：题单卡＋今日安排自定义块＋任务库条目。完整话术与示例见 App「🧭 换 AI 接手」第⑨块（一键复制）。硬性约束：",
+ "",
+ '- type 固定 "kaogong-drills"；date 与方案表一致，不臆测；每天 drills 恰好 5 张（d1–d5）。',
+ '- 每张题单必填 title / mins / start（HH:MM）；taskKey 必须等于同一天 custom 对应块的 key；custom 含每张题单 focus 块＋rp- 背诵块＋light 收尾块。',
+ '- 12:00–14:00 禁排；matRefs 只抄交接包真实 id，抄不到省略；target 一律百分比；只输出一个 ```json 代码块。',
+ "",
+ "## 九、历史记录",
  "",
  "完整诊断与重排过程（v225 恢复期至今）见 `references/诊断与重排记录.md`（记录 01–13）。每次完成一轮诊断或重排后追加一条：日期、输入数据、诊断结论、调整决定、待验证项。",
 ].join('\n');
@@ -1203,7 +1211,7 @@ function aiwText(k){
   '',
   '请按同一份 skill 做：① 数据核对（5 项缺哪项写「缺数据」）；② 诊断结论；③ 下一个 '+w+' 天窗口的题单增量改动（每天 5 张，日期 / 时段 / 题本编号 / 限时 / 达标线 / 做法 / 资料打勾，并标出与上一窗口的差异）；④ 背诵与检测；⑤ 确认项。',
   '',
-  '12:00–14:00 固定休息不排题，时段不与「今日安排」撞车；达标线一律按百分比；不删任务、不动 id、不一次性全量改 905 条任务库。先只给方案，我说「写进去」再改数据。若要替我录入复盘，只输出一个 ```json 代码块，我贴回 App「🤖 粘贴 AI 录入」。'
+  '12:00–14:00 固定休息不排题，时段不与「今日安排」撞车；达标线一律按百分比；不删任务、不动 id、不一次性全量改 905 条任务库。先只给方案，我说「写进去」再改数据。若要替我录入复盘，只输出一个 ```json 代码块，我贴回 App「🤖 粘贴 AI 录入」；若是整窗口新题单，改按第⑨块 kaogong-drills 格式输出一个 ```json 代码块，我贴回 App「⬇ 导入题单」。'
  ].join('\n');
  var sw4=[
   '窗口要切换了：从 2026-01-05 起进入诊断期（第 3–6 周，ramp 3–4），单位窗口由「2 天一轮」改为「4 天一轮」，01-05 ~ 01-08 是第一个 4 天窗口。',
@@ -1224,10 +1232,11 @@ function aiwText(k){
   '1. 复盘数据只输出一个 ```json 代码块（结构见 skill 第三节），我贴回 App「🤖 粘贴 AI 录入」；',
   '2. 题单 / 今日安排改动逐条列「日期 | 卡片 id | 字段 | 新值」，不整表重建；',
   '3. 不动 905 条任务库、不删任务、不动 id、不发实体打印、不改打印机设置；',
-  '4. 只写活跃端（手机）并同步云端，写完告诉我改了哪几条、哪几条待验证。'
+  '4. 只写活跃端（手机）并同步云端，写完告诉我改了哪几条、哪几条待验证；',
+  '5. 若方案是整窗口的新题单表，改用《换 AI 接手》第⑨块「题单导入」话术：输出一个 kaogong-drills json 代码块，我贴回 App「今日题单 → ⬇ 导入题单」，逐日选合并/覆盖后直接入库。'
  ].join('\n');
  var jf='{"schema":"kaogong-daily-review/v1","reviews":[{"date":"'+d+'","wake":"","done":null,"total":null,"xingce":[],"politics":{"total":null,"correct":null,"minutes":null,"pitfalls":""},"shenlun":{"type":"","full":null,"score":null,"misses":""},"note":""}]}';
- return ({open:open,daily:daily,skill:AI_HANDOFF_SKILL,pack:drHandoffPack(),switch4:sw4,switch6:sw6,writeback:wb,jsonfmt:jf})[k]||'';
+ return ({open:open,daily:daily,skill:AI_HANDOFF_SKILL,pack:drHandoffPack(),switch4:sw4,switch6:sw6,writeback:wb,jsonfmt:jf,drillfmt:DRILLFMT_TEXT})[k]||'';
 }
 function drParseImport(text){
  if(!text||!String(text).trim())return {ok:false,err:'内容为空'};
@@ -1310,6 +1319,220 @@ function drParseShenlunScore(text){
  return {ok:out.score!=null||!!out.type||!!out.misses,data:out};
 }
 
+/* ===== v318：题单导入（kaogong-drills/v1）。AI 按固定格式输出 json，App 一次落三件：
+   题单卡（classMode.drills）＋今日安排自定义块（dayPlan.custom，taskKey 接线）＋任务库条目（ST.tasks）。 ===== */
+var DRILLFMT_TEXT=[
+'方案确认了。请把「下窗口题单表」直接输出成可导入 json，我会在 App「今日题单 → ⬇ 导入题单」粘贴入库。严格按下面的格式与约束，只输出一个 ```json 代码块，不要输出任何其他文字：',
+'',
+'{"type":"kaogong-drills","version":1,"days":[{"date":"2027-01-05","drills":[{"id":"d1","title":"政治背诵＋检测 · 资50 15题","mins":15,"start":"11:10","end":"11:30","target":"≥12/15（80%）","how":"资33 背诵手册＋资34 排坑速练顺延一节：闪卡15张＋资50 取15题限时15分，对答案标错因","taskKey":"pl0105-1","matRefs":[{"matId":"从交接包资料库摘要抄真实资料 id","topicIds":["真实专题 id"]}]}],"custom":[{"key":"pl0105-1","label":"政治背诵＋检测 · 资50 15题（≥80%）","est":15,"start":"11:10","end":"11:30","type":"focus"},{"key":"rp-a1","label":"背诵 · 知识点 20 项","start":"17:30","end":"17:50","type":"recite"},{"key":"pl0105-9","label":"收尾 · 错题录入 + 每日复盘 + 列次日计划","est":20,"start":"22:20","end":"22:40","type":"light"}],"tasks":[{"text":"资料 · 预习 [课20 名称] 第5讲：做[资07]","est":20,"start":"07:30","end":"07:50","ref":{"type":"course","id":"从交接包课程表抄真实课程 id","lesson":5,"phase":"preview"}}]}]}',
+'',
+'硬性约束（违反任何一条都会导入失败或断链）：',
+'1. type 固定为 "kaogong-drills"；date 用 YYYY-MM-DD，与方案表完全一致，不臆测、不补日期。',
+'2. 每天 drills 恰好 5 张（id 用 d1–d5，与方案表卡片一一对应），每天内 id 唯一。',
+'3. 每张题单必填 title、mins（分钟数）、start（HH:MM 24小时制）；有明确结束时间就给 end。',
+'4. 每张题单 taskKey 必须等于同一天 custom 数组里对应块的 key（建议 pl+月日+序号，如 pl0105-1）；custom 必须包含：每张题单一个 focus 块（label 带达标线）＋背诵块（type:"recite"，key 用 rp- 开头）＋收尾块（type:"light"）。',
+'5. 12:00–14:00 固定休息（健身＋午饭＋午休）：drills 与 custom 一律不得落在该区间。',
+'6. matRefs 的 matId/topicIds 只能从交接包资料库摘要里抄真实 id；抄不到就整个省略 matRefs 字段，App 会按关键词自动匹配，绝对不要编造 id。',
+'7. target 一律按百分比（如 ≥80%、≥17/20（85%））；申论用 得分÷满分 口径。',
+'8. tasks 字段可选，只放网课/预习/复盘类（ref 的 id 抄交接包课程表，phase 用 preview/learn/review）；当天没有就省略 tasks 字段。',
+'9. 除这一个 json 代码块外，不要再输出方案说明、表格或解释。'
+].join('\n');
+function diMinOf(v){
+ if(v==null||v==='')return null;
+ if(typeof v==='number'&&isFinite(v))return (v>=0&&v<1440)?Math.round(v):null;
+ var m=String(v).trim().match(/^(\d{1,2}):(\d{2})$/)||String(v).trim().match(/^(\d{1,2})(\d{2})$/);
+ if(m){var t=parseInt(m[1],10)*60+parseInt(m[2],10);return (t>=0&&t<1440)?t:null}
+ return null;
+}
+function diMatRefFix(x,warns){
+ var ms=ST.materials||[],out=[],bad=false;
+ (Array.isArray(x.matRefs)?x.matRefs:[]).forEach(function(r){
+  if(!r||typeof r!=='object')return;
+  var m=null;for(var i=0;i<ms.length;i++)if(ms[i].id===r.matId){m=ms[i];break}
+  if(!m){bad=true;return}
+  var tids=(Array.isArray(r.topicIds)?r.topicIds:[]).filter(function(t){return m.topics&&m.topics.some(function(z){return z.id===t})});
+  out.push({matId:m.id,topicIds:tids});
+ });
+ if(!out.length){
+  var g=guessRefByText(String(x.title||'')+' '+String(x.how||''));
+  if(g&&g.type==='material'){
+   var m2=null;for(var j=0;j<ms.length;j++)if(ms[j].id===g.id){m2=ms[j];break}
+   if(m2){out.push({matId:m2.id,topicIds:g.topicId?[g.topicId]:[]});if(warns)warns.push('「'+x.id+'」资料关联已按关键词自动匹配 ['+(m2.no||'')+'] '+m2.name);return out}
+  }
+  if(bad&&warns)warns.push('「'+x.id+'」matRefs 含资料库不存在的 id，已忽略并按关键词兜底');
+ }
+ if(!out.length&&typeof taskMaterialRef==='function'){
+  var r2=taskMaterialRef(String(x.title||'')+' '+String(x.how||''));
+  if(r2&&r2.id){out.push({matId:r2.id,topicIds:[]});if(warns)warns.push('「'+x.id+'」资料关联已按关键词匹配 ['+r2.no+'] '+r2.short)}
+ }
+ return out;
+}
+function parseDrillImport(text){
+ if(!text||!String(text).trim())return {ok:false,err:'内容为空'};
+ var s=String(text),blocks=[],re=/```(?:json)?\s*([\s\S]*?)```/gi,m;
+ while((m=re.exec(s))!==null)blocks.push(m[1]);
+ var objs=[];
+ blocks.forEach(function(b){try{var o=JSON.parse(b.trim());if(o&&o.type==='kaogong-drills')objs.push(o)}catch(e){}});
+ if(!objs.length){try{var o2=JSON.parse(s.trim());if(o2&&o2.type==='kaogong-drills')objs.push(o2)}catch(e){}}
+ if(!objs.length)return {ok:false,err:'没找到 type="kaogong-drills" 的 json 块（请让 AI 按「🧭 换 AI 接手」第⑨块话术输出）'};
+ var o=objs[0];
+ if(!Array.isArray(o.days)||!o.days.length)return {ok:false,err:'days 缺失或为空'};
+ var todayStr=today(),days=[];
+ for(var i=0;i<o.days.length;i++){
+  var day=o.days[i];if(!day||typeof day!=='object')continue;
+  var date=String(day.date||'').trim();
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date))return {ok:false,err:'日期格式必须是 YYYY-MM-DD，收到「'+date+'」'};
+  var errs=[],warns=[];
+  var drIn=Array.isArray(day.drills)?day.drills:[],drills=[],ids={};
+  if(!drIn.length)errs.push('drills 为空（每天至少 1 张题单）');
+  if(drIn.length>8)errs.push('drills 超过 8 张（每天结构是 5 张题单，请核对）');
+  drIn.forEach(function(x,j){
+   if(!x||typeof x!=='object')return;
+   var id=String(x.id||'').trim()||('d'+(j+1));
+   if(ids[id]){errs.push('题单 id 重复：'+id);return}
+   ids[id]=1;
+   var title=String(x.title||'').trim();
+   if(!title){errs.push('「'+id+'」缺 title');return}
+   var sm=diMinOf(x.start);
+   if(sm==null){errs.push('「'+id+'」缺 start 或不是 HH:MM 格式');return}
+   if(sm>=720&&sm<840){errs.push('「'+id+'」开始时间落在 12:00–14:00 固定休息，禁止排题单');return}
+   var em=diMinOf(x.end);
+   if(em!=null&&em>=720&&em<840)errs.push('「'+id+'」结束时间落在 12:00–14:00 固定休息');
+   if(em!=null&&em<=sm)errs.push('「'+id+'」end 早于或等于 start');
+   var mins=num(x.mins)||15;if(mins<5)mins=5;if(mins>180)mins=180;
+   drills.push({id:id,title:title,mins:mins,start:fmtMin(sm),end:em!=null?fmtMin(em):'',target:String(x.target||'').trim(),how:String(x.how||'').trim(),taskKey:String(x.taskKey||'').trim(),matRefs:diMatRefFix(x,warns)});
+  });
+  var cuIn=Array.isArray(day.custom)?day.custom:[],custom=[],ckeys={};
+  cuIn.forEach(function(x){
+   if(!x||typeof x!=='object')return;
+   var key=String(x.key||'').trim();
+   if(!key){errs.push('custom 块缺 key：'+String(x.label||'').slice(0,20));return}
+   if(ckeys[key]){errs.push('custom key 重复：'+key);return}
+   ckeys[key]=1;
+   var label=String(x.label||'').trim();
+   if(!label){errs.push('custom「'+key+'」缺 label');return}
+   var sm2=diMinOf(x.start);
+   if(sm2==null){errs.push('custom「'+key+'」缺 start');return}
+   if(sm2>=720&&sm2<840&&String(x.type||'')!=='light')warns.push('custom「'+key+'」落在 12:00–14:00 固定休息区间，请确认');
+   var em2=diMinOf(x.end),tp=String(x.type||'focus');
+   if(['focus','recite','light'].indexOf(tp)<0)tp='focus';
+   if(tp==='recite'&&String(key).indexOf('rp-')!==0)warns.push('背诵块「'+key+'」建议用 rp- 开头的 key');
+   custom.push({key:key,label:label,est:Math.max(5,num(x.est)||15),start:sm2,end:(em2!=null&&em2>sm2)?em2:null,type:tp});
+  });
+  if(!custom.length)errs.push('custom 为空（题单 taskKey 要靠 custom.key 接线，不能为空）');
+  drills.forEach(function(x){
+   if(!x.taskKey)warns.push('「'+x.id+'」未填 taskKey，将按关键词自动匹配今日安排');
+   else if(!ckeys[x.taskKey])errs.push('「'+x.id+'」taskKey「'+x.taskKey+'」在同一天 custom 里不存在，接线会断');
+  });
+  var tkIn=Array.isArray(day.tasks)?day.tasks:[],tasks=[];
+  tkIn.forEach(function(x){
+   if(!x||typeof x!=='object')return;
+   var text=String(x.text||'').trim();if(!text)return;
+   var ref=normAIRef(x.ref);
+   if(!ref)ref=guessRefByText(text);
+   else if(ref.type==='material'&&!ref.topicId){var g=guessRefByText(text);if(g&&g.type==='material')ref.topicId=g.topicId}
+   var t={text:text,est:Math.max(5,num(x.est)||20),slot:String(x.slot||''),ref:ref};
+   var st=planTimeMin(x.start),en=planTimeMin(x.end);
+   if(st!=null){t.timeStart=st;if(en!=null&&en>st)t.timeEnd=en}
+   tasks.push(t);
+  });
+  if(date<todayStr)warns.push(date+' 是过去日期，导入会动历史题单，请确认');
+  if(errs.length)days.push({date:date,ok:false,errs:errs,warns:warns,existing:0});
+  else days.push({date:date,ok:true,drills:drills,custom:custom,tasks:tasks,errs:[],warns:warns,existing:(classState().drills[date]||[]).filter(Boolean).length});
+ }
+ if(!days.length)return {ok:false,err:'days 里没有有效条目'};
+ var bad=days.filter(function(x){return !x.ok}).length;
+ return {ok:true,days:days,bad:bad};
+}
+function drillImportApplyDay(day,mode){
+ var d=day.date,c=classState(),pd=planData(d);
+ pd.custom=pd.custom||[];
+ var old=(c.drills[d]||[]).filter(Boolean),oldKeys={};
+ old.forEach(function(x){if(x.taskKey)oldKeys[x.taskKey]=1});
+ var newKeys={};day.custom.forEach(function(x){newKeys[x.key]=1});
+ if(mode==='overwrite'){
+  c.drills[d]=day.drills.map(function(x){
+   var o={id:x.id,title:x.title,mins:x.mins,start:x.start,target:x.target,how:x.how};
+   if(x.end)o.end=x.end;if(x.taskKey)o.taskKey=x.taskKey;if(x.matRefs&&x.matRefs.length)o.matRefs=x.matRefs;return o;
+  });
+  /* 覆盖：删掉旧题单关联、且新计划未再使用的 custom 块（rp- 背诵/收尾等未关联的保留） */
+  pd.custom=pd.custom.filter(function(x){return !(oldKeys[x.key]&&!newKeys[x.key])});
+ }else{
+  var arr=(c.drills[d]||[]).filter(Boolean).slice();
+  day.drills.forEach(function(nd){
+   var o={id:nd.id,title:nd.title,mins:nd.mins,start:nd.start,target:nd.target,how:nd.how};
+   if(nd.end)o.end=nd.end;if(nd.taskKey)o.taskKey=nd.taskKey;if(nd.matRefs&&nd.matRefs.length)o.matRefs=nd.matRefs;
+   var i=-1;for(var j=0;j<arr.length;j++)if(arr[j].id===o.id){i=j;break}
+   if(i>=0)arr[i]=o;else arr.push(o);
+  });
+  c.drills[d]=arr;
+ }
+ day.custom.forEach(function(nc){
+  var ex=null;for(var j=0;j<pd.custom.length;j++)if(pd.custom[j].key===nc.key){ex=pd.custom[j];break}
+  if(ex){ex.label=nc.label;ex.est=nc.est;ex.start=nc.start;if(nc.end!=null)ex.end=nc.end;else delete ex.end;ex.type=nc.type}
+  else{var o={key:nc.key,label:nc.label,est:nc.est,start:nc.start,type:nc.type};if(nc.end!=null)o.end=nc.end;pd.custom.push(o)}
+ });
+ var added=0,updated=0,byText={};
+ ST.tasks.forEach(function(x){if(x.date===d){var k=String(x.text||'').replace(/\s+/g,'').trim();if(k&&!byText[k])byText[k]=x}});
+ day.tasks.forEach(function(t){
+  var ex=byText[String(t.text).replace(/\s+/g,'').trim()];
+  if(ex){updated++;if(t.timeStart!=null&&ex.timeStart!==t.timeStart){ex.timeStart=t.timeStart;if(t.timeEnd!=null)ex.timeEnd=t.timeEnd;else delete ex.timeEnd}if(t.est!=null)ex.est=t.est;return}
+  var o={id:uid(),date:d,text:t.text,aiText:t.text,est:t.est,done:false,createdAt:Date.now(),source:'AI计划'};
+  if(t.timeStart!=null)o.timeStart=t.timeStart;
+  if(t.timeEnd!=null)o.timeEnd=t.timeEnd;
+  if(t.ref)o.ref=t.ref;
+  ST.tasks.push(o);byText[String(t.text).replace(/\s+/g,'').trim()]=o;added++;
+ });
+ return {drills:day.drills.length,custom:day.custom.length,added:added,updated:updated};
+}
+function drillImportSheet(){
+ UI.drImport=null;
+ showSheet('<h2>⬇ 导入题单（kaogong-drills）</h2><div class="note blue" style="margin-bottom:10px">把 AI 输出的 <b>kaogong-drills json 代码块</b>整段贴进来。App 会一次落三件：题单卡、今日安排自定义块（taskKey 接线）、任务库条目；解析后<b>逐日选</b>合并 / 覆盖 / 跳过。让 AI 生成的话术见「🧭 换 AI 接手」第⑨块。</div><textarea id="drill-import-text" style="min-height:170px" placeholder=\'{"type":"kaogong-drills","version":1,"days":[…]}\'></textarea><button class="btn primary wide" data-act="drill-import-parse" style="margin-top:10px">解析并预览</button><button class="btn wide" data-act="sheet-close" style="margin-top:6px">取消</button>',true);
+}
+function drillImportRender(){
+ var days=UI.drImport.days;
+ var h='<h2>⬇ 导入题单 · 预览</h2><div class="note blue" style="margin-bottom:8px">合并＝同 id/key 更新、新卡追加；覆盖＝整组替换该日题单（旧交卷记录按 id 保留，旧题单关联且新计划未再使用的安排块会清掉）；跳过＝该日不动。</div>';
+ if(UI.drImport.bad)h+='<div class="note amber" style="margin-bottom:8px">有 '+UI.drImport.bad+' 天存在硬性错误（红字），修好重新粘贴；其余天可先导入。</div>';
+ days.forEach(function(day){
+  h+='<div class="card" style="margin-bottom:8px"><div class="head" style="margin-bottom:4px"><h2>'+esc(day.date)+(day.ok?(day.existing>0?' · <span class="pill amber">已有 '+day.existing+' 张</span>':' · <span class="pill teal">新日期</span>'):' · <span class="pill amber">有错误</span>')+'</h2></div>';
+  if(!day.ok){h+='<div class="note amber" style="margin:0">'+day.errs.map(function(e){return esc(e)}).join('<br>')+'</div>'}
+  else{
+   h+='<div class="tiny" style="line-height:1.7">';
+   day.drills.forEach(function(x){h+='· <b>'+esc(x.id)+'</b> '+esc(x.title)+'（'+esc(x.start)+(x.end?'–'+esc(x.end):'')+' · '+x.mins+'分 · '+esc(x.target||'达标线未填')+'）<br>'});
+   h+='今日安排自定义块 '+day.custom.length+' 条（背诵 '+day.custom.filter(function(x){return x.type==='recite'}).length+'）· 任务库新增/更新 '+day.tasks.length+' 条</div>';
+   h+='<div style="display:flex;gap:6px;margin-top:7px">'+['merge','overwrite','skip'].map(function(mo){
+    var lb=mo==='merge'?'合并':(mo==='overwrite'?'覆盖':'跳过');
+    return '<button class="toggle'+(UI.drImport.modes[day.date]===mo?' on':'')+'" data-act="drill-import-mode" data-date="'+esc(day.date)+'" data-mode="'+mo+'">'+lb+'</button>';
+   }).join('')+'</div>';
+  }
+  if(day.warns&&day.warns.length)h+='<div class="tiny muted" style="margin-top:5px;line-height:1.6">⚠ '+day.warns.map(function(w){return esc(w)}).join('；')+'</div>';
+  h+='</div>';
+ });
+ h+='<button class="btn primary wide" data-act="drill-import-confirm">确认导入</button><button class="btn wide" data-act="sheet-close" style="margin-top:6px">取消</button>';
+ showSheet(h,true);
+}
+function drillImportParse(){
+ var el=document.getElementById('drill-import-text');
+ var res=parseDrillImport(el?el.value:'');
+ if(!res.ok){toast(res.err||'解析失败');return}
+ UI.drImport={days:res.days,bad:res.bad,modes:{}};
+ res.days.forEach(function(day){UI.drImport.modes[day.date]=day.existing>0?'merge':'overwrite'});
+ drillImportRender();
+}
+function drillImportConfirm(){
+ if(!UI.drImport||!UI.drImport.days){toast('请先解析预览');return}
+ var done=0,skipped=0,errs=0,stat={drills:0,custom:0,added:0,updated:0};
+ UI.drImport.days.forEach(function(day){
+  if(!day.ok){errs++;return}
+  var mode=UI.drImport.modes[day.date]||'merge';
+  if(mode==='skip'){skipped++;return}
+  var r=drillImportApplyDay(day,mode);
+  done++;stat.drills+=r.drills;stat.custom+=r.custom;stat.added+=r.added;stat.updated+=r.updated;
+ });
+ save();drillAlertsSync();hideSheet();render();go('work');
+ UI.drImport=null;
+ toast(done?('已导入 '+done+' 天：题单 '+stat.drills+' 张 · 安排块 '+stat.custom+' 条 · 任务 +'+stat.added+'（更新 '+stat.updated+'）'+(skipped?' · 跳过 '+skipped+' 天':'')+(errs?' · '+errs+' 天有错误未导入':'')):'没有可导入的日期');
+}
 /* ===== v260 使用时长统计：默认关 + 白名单准入 + 本机存储 + 仅勾选设备上传分类分钟数 ===== */
 var USAGE_KEY='kg-usage-local';
 var USAGE_LABELS={
@@ -2134,6 +2357,7 @@ function classDrillHTML(d){
   h0+=viewDateNavHTML();
   h0+='<div class="head" style="margin-bottom:6px;"><div><h2>'+(ro?'那天题单':'今日题单')+' · '+esc(p.name)+'</h2><div class="small muted">第 '+dayNo0+' / '+p.days+' 天 · 这天还没有布置题单</div></div><span class="pill">0 / 0</span></div>';
   h0+='<div class="tiny muted">点「前一天 / 今天 / 后一天 / 📅 选日期」可回看任意日期的题单；没有题单的日期保持空态，不会消失。</div>';
+  h0+='<button class="btn wide sm" data-act="drill-import-sheet" style="margin-top:8px;background:var(--purplebg);border-color:#DCDAF8;color:var(--purple)">⬇ 导入题单（AI 方案一键落库：题单＋安排＋任务）</button>';
   h0+='<button class="btn wide sm" data-act="class-phase-sheet" style="margin-top:8px;">🏆 本期奖学金进度</button></div>';
   return h0;
  }
@@ -2162,7 +2386,7 @@ function classDrillHTML(d){
  });
  h+='<div class="tiny muted" style="margin-top:7px;padding:7px 9px;background:#FAEEDA;border-radius:9px;color:#7A4E0D;line-height:1.65;">'+(classGraceDay(d)?'<b>今晚不判超时（规则上线较晚）</b>，按按时档计分，'+esc(classState().onTimeFrom)+' 起正式执行；':'按时达标 +30 / 未达标 +10 两，超时达标 +15 / 未达标 0 两；')+esc(c.cutoff)+' 前任一卡未交 → 娱乐券暂停售票 ＋ 暂扣 '+num(c.penalty)+' 两（本期达标全额退）'+(ro?' · 回看只读':' · <button class="toggle" data-act="class-settle" data-d="'+esc(d)+'">立即结算</button>')+'</div>';
  h+='<button class="btn wide sm" data-act="class-phase-sheet" style="margin-top:8px;">🏆 本期奖学金进度</button>';
- h+='<div style="display:flex;gap:8px;align-items:center;margin-top:8px;"><button class="toggle" data-act="drill-alert-sheet">🔔 时段提醒 · '+(drillAlertEnabled()?'开':'关')+'</button><span class="tiny muted">开始 / 结束各通知一次</span></div>';
+ h+='<div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap;"><button class="toggle" data-act="drill-alert-sheet">🔔 时段提醒 · '+(drillAlertEnabled()?'开':'关')+'</button><button class="toggle" data-act="drill-import-sheet">⬇ 导入题单</button><span class="tiny muted">开始 / 结束各通知一次 · 导入=题单＋安排＋任务一起落</span></div>';
  h+='</div>';
  return h;
 }
@@ -6742,7 +6966,7 @@ function drDraftClear(date){var a=drDraftAll();delete a[date];try{localStorage.s
 function aiwCard(title,sub,key,btnLabel,extra){
  var txt=aiwText(key),sz=txt.length;
  var h='<div class="card" style="margin-bottom:10px"><div class="head" style="margin-bottom:6px"><h2>'+title+'</h2>'+(sub?'<span class="tiny muted">'+sub+'</span>':'')+'</div>';
- if(key==='skill'||key==='open'||key==='daily'||key==='writeback'||key==='jsonfmt'||key==='switch4'||key==='switch6'){
+ if(key==='skill'||key==='open'||key==='daily'||key==='writeback'||key==='jsonfmt'||key==='switch4'||key==='switch6'||key==='drillfmt'){
   h+='<div style="max-height:150px;overflow:auto;white-space:pre-wrap;word-break:break-word;font-size:12px;line-height:1.65;border:1px solid var(--line);border-radius:10px;padding:9px 10px;background:var(--bg)">'+esc(sz>1400?txt.slice(0,1400)+'\n…（共 '+sz+' 字，点下方一键复制全文）':txt)+'</div>';
  }
  h+='<div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap"><button class="btn primary grow" data-act="aiw-copy" data-k="'+key+'">📋 '+(btnLabel||'一键复制')+'</button>'+(extra||'')+'</div></div>';
@@ -6757,7 +6981,7 @@ function renderAIWizard(){
   +'<div class="tiny" style="line-height:2">'
   +'<b>首次换 AI</b>：① 复制开场话术贴给新 AI → ② 复制 skill 全文贴给同一个 AI → ③ 点「复制给 AI」把交接包贴过去 → ④ 等方案，说「写进去」再落地。<br>'
   +'<b>以后每天</b>：填今日复盘 → 复制交接包贴给同一个 AI → 把 AI 的 ```json 块贴回「🤖 粘贴 AI 录入」。<br>'
-  +'<b>窗口升级</b>：01-05 贴「2→4 话术」、02-02 贴「4→6 话术」，其余照旧。'
+  +'<b>窗口升级</b>：01-05 贴「2→4 话术」、02-02 贴「4→6 话术」，其余照旧。<br><b>写入题单</b>：方案确认后复制第⑨块导入话术 → AI 回 kaogong-drills json → App「今日题单 → ⬇ 导入题单」粘贴 → 逐日选合并/覆盖 → 完成入库。'
   +'</div></div>';
  h+='<div class="card" style="background:var(--purplebg);border-color:#DFD7EE;margin-bottom:10px"><div class="head" style="margin-bottom:4px"><h2 style="color:var(--purple)">第 1 步 · 首次换 AI（按顺序，3 段都贴给同一个新 AI）</h2></div><div class="tiny muted">不用讲历史，这三段贴完对方就能按同一口径接手。</div></div>';
  h+=aiwCard('① 开场话术','先发这段，让对方知道角色和窗口口径','open','一键复制开场话术');
@@ -6775,6 +6999,7 @@ function renderAIWizard(){
  h+=aiwCard('⑦ 4 天 → 6 天 转换话术','02-02 起贴给同一个 AI','switch6','一键复制 4→6 话术');
  h+='<div class="card" style="background:var(--purplebg);border-color:#DFD7EE;margin-bottom:10px"><div class="head" style="margin-bottom:4px"><h2 style="color:var(--purple)">第 4 步 · AI 给完方案，怎么让它落地</h2></div><div class="tiny muted">只在你确认后才写手机端；先方案、后写入。</div></div>';
  h+=aiwCard('⑧ 说「写进去」的回写话术','复制后发给 AI，约束只做增量、不动任务库','writeback','一键复制回写话术');
+ h+=aiwCard('⑨ 题单导入格式（kaogong-drills）','方案确认后贴这段，AI 直接回可导入 json，贴进「⬇ 导入题单」','drillfmt','一键复制题单导入话术','<button class="btn sm" data-act="drill-import-sheet">⬇ 打开导入题单</button>');
  h+='<div class="note amber" style="margin-bottom:12px"><b>四条纪律</b>：① 不删任务、不动 905 条任务 id、不改编号索引；② 12:00–14:00 固定休息 0 条题单，时段不与「今日安排」撞车；③ 达标线一律百分比、申论看得分÷满分；④ 写入以活跃端（手机）为准，不要只改云端。</div>';
  document.getElementById('page-add').innerHTML=h;
 }
@@ -11292,6 +11517,10 @@ document.addEventListener('click',function(e){
  if(a==='class-phase-sheet'){classPhaseSheet();return}
  /* v315：题单时段提醒 */
  if(a==='drill-alert-sheet'){drillAlertSheet();return}
+ if(a==='drill-import-sheet'){drillImportSheet();return}
+ if(a==='drill-import-parse'){drillImportParse();return}
+ if(a==='drill-import-mode'){var md=el.getAttribute('data-date'),mv=el.getAttribute('data-mode');if(UI.drImport&&UI.drImport.modes){UI.drImport.modes[md]=mv;drillImportRender()}return}
+ if(a==='drill-import-confirm'){drillImportConfirm();return}
  if(a==='drill-alert-toggle'){
   var cA=classState();cA.alertOn=!(cA.alertOn!==false);save();drillAlertsSync();drillAlertSheet();render();
   toast(cA.alertOn?'题单开始/结束提醒已开启':'题单时段提醒已关闭');return;
