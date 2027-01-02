@@ -6,7 +6,7 @@
 /* v233 自愈引导：注销旧 Service Worker、清空旧缓存，强制加载当前版本代码。
    根治 localhost / 127.0.0.1 双源旧缓存锁死导致新版打印页/同步代码不生效。 */
 (function(){
- var V='320';
+ var V='321';
  function clean(){
   var a=Promise.resolve(),b=Promise.resolve();
   try{if(navigator.serviceWorker)a=navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))})}catch(e){}
@@ -271,6 +271,9 @@ label{display:block;font-size:12px;color:var(--muted2);margin-bottom:5px}.field{
 .subrow{display:grid;grid-template-columns:minmax(0,1fr) repeat(3,minmax(0,62px));gap:6px;align-items:center;font-size:11px;margin-bottom:6px}
 .subrow input{padding:6px;font-size:13px;border-radius:7px;text-align:center}.subrow span{color:var(--muted2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .toggle{font-size:11px;color:var(--blue);background:none;border:0;padding:2px 0;cursor:pointer;font-family:inherit;white-space:nowrap;display:inline-block;line-height:1.4;vertical-align:baseline}
+.dm-btn{flex:1;min-height:38px;padding:8px 6px;font-size:12px;font-weight:600;border-radius:11px;border:1px solid var(--line);background:var(--bg);color:var(--muted,#8A8A8A);cursor:pointer;font-family:inherit;text-align:center}
+.dm-btn.on{background:var(--tealbg,#E7F6EF);border-color:var(--teal,#3B9E7A);color:var(--teal,#2F8F6B);box-shadow:0 0 0 1px rgba(59,158,122,.18) inset}
+.dm-btn:active{opacity:.75}
 .toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);background:#2C2C2A;color:#fff;padding:9px 16px;border-radius:20px;font-size:12px;z-index:50;opacity:0;transition:opacity .2s;pointer-events:none}.toast.on{opacity:1}
 /* v182 PDF 导出进度：导出时逐页绘制会占住主线程，必须给出可见的阶段、页数和百分比 */
 .pdfprog{position:fixed;right:12px;bottom:76px;z-index:60;width:198px;background:rgba(255,255,255,.97);border:.5px solid var(--line);border-radius:14px;padding:10px 12px;box-shadow:0 6px 22px rgba(31,54,45,.15);display:none;pointer-events:none;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}.pdfprog.on{display:block}
@@ -437,16 +440,16 @@ body.sb-collapsed #main{margin-left:0}
 <script src="idioms.js"></script>
 <script src="affairs.js"></script>
 <script src="sync-config.js"></script>
-<script src="sync.js?v=320"></script>
+<script src="sync.js?v=321"></script>
 <script src="course-links.js"></script>
-<script src="mdcard-data.js?v=320"></script>
-<script src="mdcard.js?v=320"></script>
-<script src="mdpaper-catalog.js?v=320"></script>
-<script src="mdpaper-bank.js?v=320"></script>
-<script src="mdpaper-data.js?v=320"></script>
-<script src="mdpaper-img.js?v=320"></script>
-<script src="mdpaper.js?v=320"></script>
-<script src="kindle-display.js?v=320"></script>
-<script src="app.js?v=320"></script>
+<script src="mdcard-data.js?v=321"></script>
+<script src="mdcard.js?v=321"></script>
+<script src="mdpaper-catalog.js?v=321"></script>
+<script src="mdpaper-bank.js?v=321"></script>
+<script src="mdpaper-data.js?v=321"></script>
+<script src="mdpaper-img.js?v=321"></script>
+<script src="mdpaper.js?v=321"></script>
+<script src="kindle-display.js?v=321"></script>
+<script src="app.js?v=321"></script>
 </body>
 </html>

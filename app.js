@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v320';
+var APP_VER='v321';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -1516,6 +1516,7 @@ function drillImportSheet(){
  showSheet('<h2>⬇ 导入题单（kaogong-drills）</h2><button class="btn wide sm" data-act="drill-import-copyfmt" style="margin-bottom:8px;background:var(--purplebg);border-color:#DCDAF8;color:var(--purple)">📋 复制完整话术 · 含窗口改动＋导入格式，直接发给 AI</button><div class="note blue" style="margin-bottom:10px">一段话术全搞定：自动带上<b>当前窗口 / 切换口径、诊断与增量约束</b>＋kaogong-drills 导入格式，不用再单独去贴「2→4 / 4→6」。发给 AI（可连同「📋 复制给 AI」交接包）→ AI 回一个 <b>kaogong-drills json 代码块</b> → 贴到下面。App 一次落三件：题单卡、今日安排自定义块（taskKey 接线）、任务库条目；解析后<b>逐日选</b>合并 / 覆盖 / 跳过。</div><textarea id="drill-import-text" style="min-height:170px" placeholder=\'{"type":"kaogong-drills","version":1,"days":[…]}\'></textarea><button class="btn primary wide" data-act="drill-import-parse" style="margin-top:10px">解析并预览</button><button class="btn wide" data-act="sheet-close" style="margin-top:6px">取消</button>',true);
 }
 function drillImportRender(){
+ var sc=document.getElementById('sheet'),scrollTop=sc?sc.scrollTop:0;
  var days=UI.drImport.days;
  var h='<h2>⬇ 导入题单 · 预览</h2><div class="note blue" style="margin-bottom:8px">合并＝同 id/key 更新、新卡追加；覆盖＝整组替换该日题单（旧交卷记录按 id 保留，旧题单关联且新计划未再使用的安排块会清掉）；跳过＝该日不动。</div>';
  if(UI.drImport.bad)h+='<div class="note amber" style="margin-bottom:8px">有 '+UI.drImport.bad+' 天存在硬性错误（红字），修好重新粘贴；其余天可先导入。</div>';
@@ -1526,9 +1527,10 @@ function drillImportRender(){
    h+='<div class="tiny" style="line-height:1.7">';
    day.drills.forEach(function(x){h+='· <b>'+esc(x.id)+'</b> '+esc(x.title)+'（'+esc(x.start)+(x.end?'–'+esc(x.end):'')+' · '+x.mins+'分 · '+esc(x.target||'达标线未填')+'）<br>'});
    h+='今日安排自定义块 '+day.custom.length+' 条（背诵 '+day.custom.filter(function(x){return x.type==='recite'}).length+'）· 任务库新增/更新 '+day.tasks.length+' 条</div>';
-   h+='<div style="display:flex;gap:6px;margin-top:7px">'+['merge','overwrite','skip'].map(function(mo){
+   h+='<div style="display:flex;gap:6px;margin-top:8px">'+['merge','overwrite','skip'].map(function(mo){
     var lb=mo==='merge'?'合并':(mo==='overwrite'?'覆盖':'跳过');
-    return '<button class="toggle'+(UI.drImport.modes[day.date]===mo?' on':'')+'" data-act="drill-import-mode" data-date="'+esc(day.date)+'" data-mode="'+mo+'">'+lb+'</button>';
+    var on=UI.drImport.modes[day.date]===mo;
+    return '<button class="dm-btn'+(on?' on':'')+'" data-act="drill-import-mode" data-date="'+esc(day.date)+'" data-mode="'+mo+'">'+(on?'✓ ':'')+lb+'</button>';
    }).join('')+'</div>';
   }
   if(day.warns&&day.warns.length)h+='<div class="tiny muted" style="margin-top:5px;line-height:1.6">⚠ '+day.warns.map(function(w){return esc(w)}).join('；')+'</div>';
@@ -1536,6 +1538,7 @@ function drillImportRender(){
  });
  h+='<button class="btn primary wide" data-act="drill-import-confirm">确认导入</button><button class="btn wide" data-act="sheet-close" style="margin-top:6px">取消</button>';
  showSheet(h,true);
+ if(sc)sc.scrollTop=scrollTop;
 }
 function drillImportParse(){
  var el=document.getElementById('drill-import-text');
@@ -11670,7 +11673,7 @@ document.addEventListener('click',function(e){
  if(a==='drill-import-parse'){drillImportParse();return}
  if(a==='drill-import-copyfmt'){drCopy(drillFmtFull(),'完整话术已复制 · 含窗口改动＋导入格式，直接发给 AI');return}
  if(a==='goal-chain-toggle'){UI.goalChainOpen=!UI.goalChainOpen;renderWork();return}
- if(a==='drill-import-mode'){var md=el.getAttribute('data-date'),mv=el.getAttribute('data-mode');if(UI.drImport&&UI.drImport.modes){UI.drImport.modes[md]=mv;drillImportRender()}return}
+ if(a==='drill-import-mode'){var md=el.getAttribute('data-date'),mv=el.getAttribute('data-mode');if(UI.drImport&&UI.drImport.modes){UI.drImport.modes[md]=mv;drillImportRender();toast(md+' · 已选'+(mv==='merge'?'合并':(mv==='overwrite'?'覆盖':'跳过')))}return}
  if(a==='drill-import-confirm'){drillImportConfirm();return}
  if(a==='drill-alert-toggle'){
   var cA=classState();cA.alertOn=!(cA.alertOn!==false);save();drillAlertsSync();drillAlertSheet();render();
