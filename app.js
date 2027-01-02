@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v319';
+var APP_VER='v320';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -1195,6 +1195,7 @@ function aiwStageInfo(){
 }
 function aiwText(k){
  var info=aiwStageInfo(),d=info.date,n=info.dayNo,w=info.win;
+ var st0=ST.studyPlan&&ST.studyPlan.start||'2026-12-22',d4=addDays(st0,14),d6=addDays(st0,42);
  var open=[
   '你接手我的「考公罗盘」备考陪跑，角色是「考公诊断与重排顾问」。请把下面这份《考公诊断与周期重排 skill（v313）》完整读完；我随后会把 App 里「记卷 → 📋 每日复盘 · AI 交接 → 📋 复制给 AI」生成的交接包贴给你，里面有话术全文、最近 7 天复盘、最近 3 天导入错题/知识点摘要、全量错题统计和近 3 天题单交卷实测。读完再回应，不要从零重排。',
   '',
@@ -1214,18 +1215,18 @@ function aiwText(k){
   '12:00–14:00 固定休息不排题，时段不与「今日安排」撞车；达标线一律按百分比；不删任务、不动 id、不一次性全量改 905 条任务库。先只给方案，我说「写进去」再改数据。若要替我录入复盘，只输出一个 ```json 代码块，我贴回 App「🤖 粘贴 AI 录入」；若是整窗口新题单，改按第⑨块 kaogong-drills 格式输出一个 ```json 代码块，我贴回 App「⬇ 导入题单」。'
  ].join('\n');
  var sw4=[
-  '窗口要切换了：从 2026-01-05 起进入诊断期（第 3–6 周，ramp 3–4），单位窗口由「2 天一轮」改为「4 天一轮」，01-05 ~ 01-08 是第一个 4 天窗口。',
+  '窗口要切换了：从 '+d4+' 起进入诊断期（第 3–6 周，ramp 3–4），单位窗口由「2 天一轮」改为「4 天一轮」，'+d4+' ~ '+addDays(d4,3)+' 是第一个 4 天窗口。',
   '',
   '继续沿用同一份《考公诊断与周期重排 skill（v313）》，只是每次重排改为连续 4 天，并按模块正确率与超时题数前移弱项；每天仍是 5 张题单、同一时段模板、12:00–14:00 零排题、达标线按百分比、资料打勾同源。',
   '',
-  '若我最近 2 天完成率 <70% 或起床连续超时，先别升级，继续 2 天一轮并告诉我原因。否则请先给 01-05 ~ 01-08 四天方案表（标出与上一窗口的差异），等我说「写进去」再改手机端数据；不删任务、不动 id、不一次性全量改 905 条。'
+  '若我最近 2 天完成率 <70% 或起床连续超时，先别升级，继续 2 天一轮并告诉我原因。否则请先给 '+d4+' ~ '+addDays(d4,3)+' 四天方案表（标出与上一窗口的差异），等我说「写进去」再改手机端数据；不删任务、不动 id、不一次性全量改 905 条。'
  ].join('\n');
  var sw6=[
-  '窗口要切换了：从 2026-02-02 起进入冲刺期（第 7 周起，ramp 5+），单位窗口由「4 天一轮」改为「6 天 / 1 周一轮」，02-02 ~ 02-08 是第一个 6 天窗口，周日加全真模考＋整卷复盘（粉笔陕西赛区行测 9:00–11:00、申论 14:00，或陕西真题整卷）。',
+  '窗口要切换了：从 '+d6+' 起进入冲刺期（第 7 周起，ramp 5+），单位窗口由「4 天一轮」改为「6 天 / 1 周一轮」，'+d6+' ~ '+addDays(d6,6)+' 是第一个 6 天窗口，周日加全真模考＋整卷复盘（粉笔陕西赛区行测 9:00–11:00、申论 14:00，或陕西真题整卷）。',
   '',
   '继续沿用同一份《考公诊断与周期重排 skill（v313）》，每次重排改为连续 6 天；每天仍是 5 张题单、同一时段模板、12:00–14:00 零排题、达标线按百分比，模考日按整卷复盘口径记录。',
   '',
-  '若我最近 2 个窗口完成率 <70%，先别升级，继续 4 天一轮并告诉我原因。否则请先给 02-02 ~ 02-08 六天方案表，等我说「写进去」再改手机端数据；不删任务、不动 id、不一次性全量改 905 条。'
+  '若我最近 2 个窗口完成率 <70%，先别升级，继续 4 天一轮并告诉我原因。否则请先给 '+d6+' ~ '+addDays(d6,6)+' 六天方案表，等我说「写进去」再改手机端数据；不删任务、不动 id、不一次性全量改 905 条。'
  ].join('\n');
  var wb=[
   '方案我看过了，按「写进去」执行，只做增量：',
@@ -1236,7 +1237,7 @@ function aiwText(k){
   '5. 若方案是整窗口的新题单表，改用《换 AI 接手》第⑨块「题单导入」话术：输出一个 kaogong-drills json 代码块，我贴回 App「今日题单 → ⬇ 导入题单」，逐日选合并/覆盖后直接入库。'
  ].join('\n');
  var jf='{"schema":"kaogong-daily-review/v1","reviews":[{"date":"'+d+'","wake":"","done":null,"total":null,"xingce":[],"politics":{"total":null,"correct":null,"minutes":null,"pitfalls":""},"shenlun":{"type":"","full":null,"score":null,"misses":""},"note":""}]}';
- return ({open:open,daily:daily,skill:AI_HANDOFF_SKILL,pack:drHandoffPack(),switch4:sw4,switch6:sw6,writeback:wb,jsonfmt:jf,drillfmt:DRILLFMT_TEXT})[k]||'';
+ return ({open:open,daily:daily,skill:AI_HANDOFF_SKILL,pack:drHandoffPack(),switch4:sw4,switch6:sw6,writeback:wb,jsonfmt:jf,drillfmt:drillFmtFull()})[k]||'';
 }
 function drParseImport(text){
  if(!text||!String(text).trim())return {ok:false,err:'内容为空'};
@@ -1337,6 +1338,31 @@ var DRILLFMT_TEXT=[
 '8. tasks 字段可选，只放网课/预习/复盘类（ref 的 id 抄交接包课程表，phase 用 preview/learn/review）；当天没有就省略 tasks 字段。',
 '9. 除这一个 json 代码块外，不要再输出方案说明、表格或解释。'
 ].join('\n');
+/* v320：窗口切换 / 诊断改动口径自动并入题单导入话术，日常只复制这一块就够 */
+function drillWindowDirective(){
+ var st=ST.studyPlan&&ST.studyPlan.start||'2026-12-22';
+ var d=today(),n=Math.max(1,dayDiff(st,d)+1),w=n<=14?2:(n<=42?4:6);
+ var d4=addDays(st,14),d6=addDays(st,42);
+ var ph=n<=14?'适应期':(n<=42?'诊断期':'冲刺期');
+ var head='【本轮窗口与改动口径 · 发给 AI 前先看这段】\n今天 '+d+'，恢复期第 '+n+' 天（'+ph+'），当前单位 '+w+' 天一轮。我会把「📋 复制给 AI」生成的交接包一起发你，请依据近 7 天复盘、近 3 天导入错题/知识点与题单交卷实测来定题本、做法与达标线。';
+ var tail='\n改动只做增量：不删任务、不动 905 条任务 id、不改编号索引、不一次性全量改任务库；12:00–14:00 固定休息 0 条题单，时段不与「今日安排」撞车，达标线一律百分比、申论用得分÷满分。';
+ if(n<=14){
+  var left4=dayDiff(d,d4);
+  if(left4>=0&&left4<=3){
+   return head+'\n【窗口切换 2 天 → 4 天】'+d4+' 起进入诊断期（第 3–6 周，ramp 3–4），单位窗口由「2 天一轮」改为「4 天一轮」，'+d4+' ~ '+addDays(d4,3)+' 是第一个 4 天窗口。请按 4 天窗口排：按模块正确率与超时题数前移弱项，每天仍 5 张题单、同一时段模板、资料打勾同源。\n刹车条件：若我最近 2 天完成率 <70% 或起床连续超时，先别升级，继续按 2 天一轮输出并告诉我原因。'+tail;
+  }
+  return head+'\n本窗口按 2 天一轮试跑：保留恢复期总量与作息渐进，只换题本、做法与达标线；若最近 2 天完成率 <70% 或起床连续超时，先减量 15% 并说明原因，不要硬加量。'+tail;
+ }
+ if(n<=42){
+  var left6=dayDiff(d,d6);
+  if(left6>=0&&left6<=3){
+   return head+'\n【窗口切换 4 天 → 6 天】'+d6+' 起进入冲刺期（第 7 周起，ramp 5+），单位窗口由「4 天一轮」改为「6 天 / 1 周一轮」，'+d6+' ~ '+addDays(d6,6)+' 是第一个 6 天窗口，周日加全真模考＋整卷复盘（粉笔陕西赛区行测 9:00–11:00、申论 14:00，或陕西真题整卷）。\n刹车条件：若我最近 2 个窗口完成率 <70%，先别升级，继续按 4 天一轮输出并告诉我原因。'+tail;
+  }
+  return head+'\n本窗口按 4 天一轮：按模块正确率与超时题数前移弱项，已达标可后移、超时做限时取舍；若最近 2 个窗口完成率 <70%，先减量 15% 并说明原因。'+tail;
+ }
+ return head+'\n本窗口按 6 天 / 1 周一轮：周日加全真模考＋整卷复盘（粉笔陕西赛区行测 9:00–11:00、申论 14:00，或陕西真题整卷），模考日按整卷复盘口径记录；若最近 2 个窗口完成率 <70%，先不排模考加量并说明原因。'+tail;
+}
+function drillFmtFull(){return drillWindowDirective()+'\n\n'+String(DRILLFMT_TEXT||'')}
 function diMinOf(v){
  if(v==null||v==='')return null;
  if(typeof v==='number'&&isFinite(v))return (v>=0&&v<1440)?Math.round(v):null;
@@ -1487,7 +1513,7 @@ function drillImportApplyDay(day,mode){
 }
 function drillImportSheet(){
  UI.drImport=null;
- showSheet('<h2>⬇ 导入题单（kaogong-drills）</h2><button class="btn wide sm" data-act="drill-import-copyfmt" style="margin-bottom:8px;background:var(--purplebg);border-color:#DCDAF8;color:var(--purple)">📋 复制格式话术 · 直接发给 AI（日常导题单免进向导页）</button><div class="note blue" style="margin-bottom:10px">日常流程：复制话术发给 AI → AI 回一个 <b>kaogong-drills json 代码块</b> → 贴到下面。App 会一次落三件：题单卡、今日安排自定义块（taskKey 接线）、任务库条目；解析后<b>逐日选</b>合并 / 覆盖 / 跳过。完整交接流程仍在「🧭 换 AI 接手」第⑨块。</div><textarea id="drill-import-text" style="min-height:170px" placeholder=\'{"type":"kaogong-drills","version":1,"days":[…]}\'></textarea><button class="btn primary wide" data-act="drill-import-parse" style="margin-top:10px">解析并预览</button><button class="btn wide" data-act="sheet-close" style="margin-top:6px">取消</button>',true);
+ showSheet('<h2>⬇ 导入题单（kaogong-drills）</h2><button class="btn wide sm" data-act="drill-import-copyfmt" style="margin-bottom:8px;background:var(--purplebg);border-color:#DCDAF8;color:var(--purple)">📋 复制完整话术 · 含窗口改动＋导入格式，直接发给 AI</button><div class="note blue" style="margin-bottom:10px">一段话术全搞定：自动带上<b>当前窗口 / 切换口径、诊断与增量约束</b>＋kaogong-drills 导入格式，不用再单独去贴「2→4 / 4→6」。发给 AI（可连同「📋 复制给 AI」交接包）→ AI 回一个 <b>kaogong-drills json 代码块</b> → 贴到下面。App 一次落三件：题单卡、今日安排自定义块（taskKey 接线）、任务库条目；解析后<b>逐日选</b>合并 / 覆盖 / 跳过。</div><textarea id="drill-import-text" style="min-height:170px" placeholder=\'{"type":"kaogong-drills","version":1,"days":[…]}\'></textarea><button class="btn primary wide" data-act="drill-import-parse" style="margin-top:10px">解析并预览</button><button class="btn wide" data-act="sheet-close" style="margin-top:6px">取消</button>',true);
 }
 function drillImportRender(){
  var days=UI.drImport.days;
@@ -1962,11 +1988,21 @@ function classDrillWindow(d,x){
 /* ===== v315：今日题单时段提醒（开始 / 结束各通知一次） ===== */
 function drillAlertEnabled(){return classState().alertOn!==false}
 function drillAlertWg(){return (window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.WatchGuard)||null}
-/* v319：专注计时上流体云——开始起正计时胶囊，结束/暂停期间收掉 */
+/* v319：专注计时上流体云——与浮窗同口径（倒计时/正计时），结束/休息期间收掉 */
 function liveFocusSync(on){
  try{var wg=drillAlertWg();
   if(wg&&wg.liveFocusStart&&wg.liveFocusEnd){
-   if(on)Promise.resolve(wg.liveFocusStart({title:String((UI.focus&&UI.focus.label)||'专注中')}).catch(function(){}));
+   if(on){
+    var f=UI.focus||{},down=f.mode==='down';
+    var left=down?Math.max(0,(f.target||0)-focusSec()):0;
+    Promise.resolve(wg.liveFocusStart({
+     title:String(f.label||'专注中'),
+     mode:down?'down':'up',
+     endMs:down?(Date.now()+left*1000):0,
+     totalMs:down?((f.minutes||25)*60000):0,
+     chip:down?('⏳ '+Math.max(0,Math.ceil(left/60))+'分'):'⏱ 专注'
+    }).catch(function(){}));
+   }
    else Promise.resolve(wg.liveFocusEnd().catch(function(){}));
   }
  }catch(e){}
@@ -7082,14 +7118,15 @@ function aiwCard(title,sub,key,btnLabel,extra){
 }
 function renderAIWizard(){
  var info=aiwStageInfo(),d=info.date,n=info.dayNo,w=info.win;
- var next4=(n<=14)?'2026-01-05':null,next6=(n<=42)?'2026-02-02':null;
+ var st=ST.studyPlan&&ST.studyPlan.start||'2026-12-22',d4=addDays(st,14),d6=addDays(st,42);
+ var next4=(n<=14)?d4:null,next6=(n<=42)?d6:null;
  var h='<div class="head"><h1>🤖 换 AI 接手 · 一步步操作</h1><button class="btn sm" data-act="daily-back">返回记卷</button></div>';
  h+='<div class="note blue" style="margin-bottom:10px"><b>先定口径</b>：不是「246」也不是「248」，是 <b>2 / 4 / 6 天</b>三种重排窗口（246/248 是版本号）。今天 '+d+' 是恢复期第 '+n+' 天，当前单位 <b>'+w+' 天一轮</b>。本页所有话术与「每日复盘 · AI 交接」里的 skill / 交接包同源，<b>每一块都能一键复制</b>。</div>';
  h+='<div class="card" style="margin-bottom:12px"><div class="head" style="margin-bottom:6px"><h2>🧭 一图看懂怎么走</h2></div>'
   +'<div class="tiny" style="line-height:2">'
   +'<b>首次换 AI</b>：① 复制开场话术贴给新 AI → ② 复制 skill 全文贴给同一个 AI → ③ 点「复制给 AI」把交接包贴过去 → ④ 等方案，说「写进去」再落地。<br>'
   +'<b>以后每天</b>：填今日复盘 → 复制交接包贴给同一个 AI → 把 AI 的 ```json 块贴回「🤖 粘贴 AI 录入」。<br>'
-  +'<b>窗口升级</b>：01-05 贴「2→4 话术」、02-02 贴「4→6 话术」，其余照旧。<br><b>写入题单</b>：方案确认后复制第⑨块导入话术 → AI 回 kaogong-drills json → App「今日题单 → ⬇ 导入题单」粘贴 → 逐日选合并/覆盖 → 完成入库。'
+  +'<b>窗口升级</b>：'+d4+' 贴「2→4 话术」、'+d6+' 贴「4→6 话术」；日常只复制第⑨块即可，已自动含当前窗口与切换口径。<br><b>写入题单</b>：复制第⑨块（或「今日题单 → ⬇ 导入题单」顶部按钮）发给 AI → AI 回 kaogong-drills json → 贴进「⬇ 导入题单」→ 逐日选合并/覆盖 → 完成入库。'
   +'</div></div>';
  h+='<div class="card" style="background:var(--purplebg);border-color:#DFD7EE;margin-bottom:10px"><div class="head" style="margin-bottom:4px"><h2 style="color:var(--purple)">第 1 步 · 首次换 AI（按顺序，3 段都贴给同一个新 AI）</h2></div><div class="tiny muted">不用讲历史，这三段贴完对方就能按同一口径接手。</div></div>';
  h+=aiwCard('① 开场话术','先发这段，让对方知道角色和窗口口径','open','一键复制开场话术');
@@ -7100,14 +7137,14 @@ function renderAIWizard(){
  h+=aiwCard('⑤ AI 输出的 json 怎么回来','AI 只输出 ```json 代码块 → 点「🤖 粘贴 AI 录入」','jsonfmt','一键复制 json 模板','<button class="btn sm" data-act="daily-import-sheet">🤖 打开粘贴录入</button>');
  h+='<div class="card" style="background:var(--amberbg);border-color:#F0DFCE;margin-bottom:10px"><div class="head" style="margin-bottom:4px"><h2 style="color:var(--amber)">第 3 步 · 窗口怎么转换（2 天 → 4 天 → 6 天）</h2></div><div class="tiny muted">到日期才贴对应话术；节奏没稳住就沿用上一档，别硬升。</div></div>';
  h+='<div class="card" style="margin-bottom:10px"><table style="width:100%;border-collapse:collapse;font-size:12px"><tr><th style="text-align:left;padding:5px 4px;border-bottom:1px solid var(--line)">阶段</th><th style="text-align:left;padding:5px 4px;border-bottom:1px solid var(--line)">起止</th><th style="text-align:left;padding:5px 4px;border-bottom:1px solid var(--line)">窗口</th><th style="text-align:left;padding:5px 4px;border-bottom:1px solid var(--line)">什么时候说</th></tr>'
-  +'<tr><td style="padding:5px 4px;border-bottom:1px solid var(--line)">适应期</td><td style="padding:5px 4px;border-bottom:1px solid var(--line)">12-22 ~ 01-04</td><td style="padding:5px 4px;border-bottom:1px solid var(--line)"><b>2 天</b></td><td style="padding:5px 4px;border-bottom:1px solid var(--line)">首次接手</td></tr>'
-  +'<tr><td style="padding:5px 4px;border-bottom:1px solid var(--line)">诊断期</td><td style="padding:5px 4px;border-bottom:1px solid var(--line)">01-05 ~ 02-01</td><td style="padding:5px 4px;border-bottom:1px solid var(--line)"><b>4 天</b></td><td style="padding:5px 4px;border-bottom:1px solid var(--line)">'+(next4?'01-05 当天贴「2→4」':'已进入 4 天窗口')+'</td></tr>'
-  +'<tr><td style="padding:5px 4px">冲刺期</td><td style="padding:5px 4px">02-02 ~ 03-13</td><td style="padding:5px 4px"><b>6 天 / 1 周</b></td><td style="padding:5px 4px">'+(next6?'02-02 当天贴「4→6」':'已进入 6 天窗口')+'</td></tr></table></div>';
+  +'<tr><td style="padding:5px 4px;border-bottom:1px solid var(--line)">适应期</td><td style="padding:5px 4px;border-bottom:1px solid var(--line)">'+st+' ~ '+addDays(st,13)+'</td><td style="padding:5px 4px;border-bottom:1px solid var(--line)"><b>2 天</b></td><td style="padding:5px 4px;border-bottom:1px solid var(--line)">首次接手</td></tr>'
+  +'<tr><td style="padding:5px 4px;border-bottom:1px solid var(--line)">诊断期</td><td style="padding:5px 4px;border-bottom:1px solid var(--line)">'+d4+' ~ '+addDays(d6,-1)+'</td><td style="padding:5px 4px;border-bottom:1px solid var(--line)"><b>4 天</b></td><td style="padding:5px 4px;border-bottom:1px solid var(--line)">'+(next4?d4+' 当天贴「2→4」':'已进入 4 天窗口')+'</td></tr>'
+  +'<tr><td style="padding:5px 4px">冲刺期</td><td style="padding:5px 4px">'+d6+' 起</td><td style="padding:5px 4px"><b>6 天 / 1 周</b></td><td style="padding:5px 4px">'+(next6?d6+' 当天贴「4→6」':'已进入 6 天窗口')+'</td></tr></table></div>';
  h+=aiwCard('⑥ 2 天 → 4 天 转换话术','01-05 起贴给同一个 AI','switch4','一键复制 2→4 话术');
  h+=aiwCard('⑦ 4 天 → 6 天 转换话术','02-02 起贴给同一个 AI','switch6','一键复制 4→6 话术');
  h+='<div class="card" style="background:var(--purplebg);border-color:#DFD7EE;margin-bottom:10px"><div class="head" style="margin-bottom:4px"><h2 style="color:var(--purple)">第 4 步 · AI 给完方案，怎么让它落地</h2></div><div class="tiny muted">只在你确认后才写手机端；先方案、后写入。</div></div>';
  h+=aiwCard('⑧ 说「写进去」的回写话术','复制后发给 AI，约束只做增量、不动任务库','writeback','一键复制回写话术');
- h+=aiwCard('⑨ 题单导入格式（kaogong-drills）','方案确认后贴这段，AI 直接回可导入 json，贴进「⬇ 导入题单」','drillfmt','一键复制题单导入话术','<button class="btn sm" data-act="drill-import-sheet">⬇ 打开导入题单</button>');
+ h+=aiwCard('⑨ 题单导入（含窗口改动＋格式）','日常只复制这一块：自动带上当前窗口/切换口径、诊断与增量约束＋导入格式，AI 直接回可导入 json','drillfmt','一键复制完整导入话术','<button class="btn sm" data-act="drill-import-sheet">⬇ 打开导入题单</button>');
  h+='<div class="note amber" style="margin-bottom:12px"><b>四条纪律</b>：① 不删任务、不动 905 条任务 id、不改编号索引；② 12:00–14:00 固定休息 0 条题单，时段不与「今日安排」撞车；③ 达标线一律百分比、申论看得分÷满分；④ 写入以活跃端（手机）为准，不要只改云端。</div>';
  document.getElementById('page-add').innerHTML=h;
 }
@@ -11417,6 +11454,7 @@ function focusPause(){
   f.paused=true;f.restStart=Date.now();toast('☕ 休息中 · 这段不计入专注');
  }
  focusHUDPaint();
+ liveFocusSync(!f.paused);  /* v319：休息收胶囊，继续时按剩余时长重发倒计时 */
  if(document.getElementById('fd-clock'))focusDetailTick();
 }
 function focusFinish(){
@@ -11630,7 +11668,7 @@ document.addEventListener('click',function(e){
  if(a==='drill-alert-sheet'){drillAlertSheet();return}
  if(a==='drill-import-sheet'){drillImportSheet();return}
  if(a==='drill-import-parse'){drillImportParse();return}
- if(a==='drill-import-copyfmt'){drCopy(String(DRILLFMT_TEXT||''),'格式话术已复制 · 直接发给 AI');return}
+ if(a==='drill-import-copyfmt'){drCopy(drillFmtFull(),'完整话术已复制 · 含窗口改动＋导入格式，直接发给 AI');return}
  if(a==='goal-chain-toggle'){UI.goalChainOpen=!UI.goalChainOpen;renderWork();return}
  if(a==='drill-import-mode'){var md=el.getAttribute('data-date'),mv=el.getAttribute('data-mode');if(UI.drImport&&UI.drImport.modes){UI.drImport.modes[md]=mv;drillImportRender()}return}
  if(a==='drill-import-confirm'){drillImportConfirm();return}
