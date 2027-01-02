@@ -404,8 +404,9 @@ window.SYNC={available:STATE.available,status:status,on:on,push:push,pull:pull,s
 (function(){
  if(window.KINDLE_DISPLAY)return;
  if(document.querySelector('script[data-kg="display"]'))return;
+ var ex=document.querySelector('script[src*="kindle-display.js"]');
  var s=document.createElement('script');
- s.src='kindle-display.js?v=303';
+ s.src=ex?ex.getAttribute('src'):'kindle-display.js';
  s.async=false;
  s.setAttribute('data-kg','display');
  (document.head||document.body).appendChild(s);

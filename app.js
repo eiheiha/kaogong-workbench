@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v316';
+var APP_VER='v317';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -29,6 +29,7 @@ function switchTrack(tk){
 function targetOfType(type,track){
  var tk=track||activeTrack(),tg=ST&&ST.settings&&ST.settings.targets;
  if(tg&&tg[tk]&&tg[tk][type]!=null)return tg[tk][type];
+ if(tk==='shaanxi')return type==='xingce'?115:95;
  var old=ST&&ST.settings&&ST.settings.target;
  return old!=null?old:70;
 }
@@ -124,7 +125,6 @@ function kindTpl(stage){var k=activeKind();return (k.planTpl&&k.planTpl[stage])|
 function kindAction(mod){var k=activeKind();if(mod==='shenlun'&&!(k.actions&&k.actions.shenlun))return slPaperCfg().pool;return (k.actions&&k.actions[mod])||ACTION_POOL[mod]||ACTION_POOL.common||['专项练习 + 错题归因']}
 function kindMethod(k){var kk=activeKind();if(k==='shenlun'&&!(kk.methods&&kk.methods.shenlun))return slPaperCfg().method;return (kk.methods&&kk.methods[k])||WHOLE_METHODS[k]||''}
 function kindTierGet(tier){var k=activeKind();return (k.tiers&&k.tiers[tier])||ST.tiers[tier]||TIER_DEF[tier]||TIER_DEF['70']}
-function kindTierSet(tier,data){var k=activeKind();if(kindHasTables()){k.tiers=k.tiers||{};k.tiers[tier]=data}else{ST.tiers[tier]=data}}
 function planModsFor(subjKey){/* 计划生成用：当前科目模块（考研按科目单独排） */var list=subjectModules(subjKey);return list.length?list:XC}
 function kindModuleName(subjKey,modKey){var list=planModsFor(subjKey),f=list.filter(function(m){return m.key===modKey})[0];return f?f.name:(XC.find(function(m){return m.key===modKey})||{}).name||modKey}
 /* ===== v193 品类配置界面：草稿制，点保存才写入，避免误改老数据 ===== */
@@ -600,15 +600,6 @@ function workOrder(){
  if(out.length&&out.indexOf('focus')<0){var ci=out.indexOf('countdown');out.splice(ci>=0?ci+1:out.length,0,'focus')}
  def.forEach(function(x){if(out.indexOf(x)<0)out.push(x)});
  return out;
-}
-function workNavHTML(parts){
- var h='<div class="worknav" id="worknav"><button class="wnchip sort" data-act="work-order-sheet">⇅ 排序</button>';
- workOrder().forEach(function(id){
-  if(parts&&!parts[id])return;
-  var m=WORK_MODS.find(function(x){return x.id===id});if(!m)return;
-  h+='<button class="wnchip" data-act="work-jump" data-m="'+id+'">'+m.icon+' '+esc(m.name)+'</button>';
- });
- return h+'</div>';
 }
 function workNavHighlight(){
  var chips=document.querySelectorAll('#sidebar .sb-item[data-m]');if(!chips.length)return;
@@ -2485,7 +2476,6 @@ function undoRestore(id){
 function undoClear(){ST.undoLog=[];save();if(typeof renderMe==='function')renderMe();toast('操作记录已清空')}
 function undoAge(ts){var m=Math.floor((Date.now()-ts)/60000);if(m<1)return'刚刚';if(m<60)return m+'分钟前';var h=Math.floor(m/60);if(h<24)return h+'小时前';return Math.floor(h/24)+'天前'}
 function blankData(){return {version:12,tiers:JSON.parse(JSON.stringify(TIER_DEF)),tier:'70',papers:[],mistakes:[],notes:[],tasks:[],habits:[],countdowns:[],resources:[],materials:[],courses:[],practiceLogs:[],srcTypes:DEFAULT_SRC_TYPES.slice(),scheduleSchemes:[],milestones:[],taskDone:{},settings:{target:70,dailyLimit:5,noteLimit:3}}}
-function makeRounds(base){return ROUND_GAP.map(function(g,i){return {date:addDays(base,g),status:'待复习'}})}
 function seedPaper(){
  var mods={};XC.forEach(function(m){mods[m.key]={total:m.total,correct:null,time:null,planTime:null,planCorrect:null,planRate:null,subs:{}};m.subs.forEach(function(s){mods[m.key].subs[s.key]={total:s.total,correct:null,time:null}})});
  mods.politics.correct=10;mods.politics.time=14;mods.common.correct=3;mods.verbal.correct=15;mods.verbal.time=28;mods.math.correct=5;mods.math.time=12;mods.judge.correct=18;mods.judge.time=42;mods.data.correct=13;mods.data.time=24;
@@ -2532,7 +2522,6 @@ function tagByName(n){var s=String(n||'').trim();return tagLib().find(function(t
 function ensureTag(name,color){var s=String(name||'').trim();if(!s)return null;var t=tagByName(s);if(t)return t;t={id:uid(),name:s,color:color||TAG_COLORS[tagLib().length%TAG_COLORS.length]};tagLib().push(t);return t}
 function itemTags(x){var arr=Array.isArray(x.tags)?x.tags.slice():[];if(!arr.length&&x.tag){var t=tagByName(x.tag)||ensureTag(x.tag);if(t)arr.push(t.id)}return arr.filter(function(id){return !!tagById(id)})}
 function parseTags(v){var names=Array.isArray(v)?v:(v?[v]:[]),out=[];names.forEach(function(n){var s=String(n||'').trim();if(!s)return;var t=ensureTag(s);if(t&&out.indexOf(t.id)<0)out.push(t.id)});return out}
-function tagColor(id){var t=tagById(id);return t?t.color:'#7C8C96'}
 function normalize(){
  /* 最优先的数据容错：老版本/外部导入可能把集合写成字符串、对象或含非对象元素，先统一规整，防止后续 forEach 或赋值中断导致工作台整页空白 */
  ['mistakes','notes','tasks','resources','materials','courses','practiceLogs','scheduleSchemes','milestones','habits','countdowns','sbRecent','recitePlans','tagLib'].forEach(function(k){
@@ -2586,7 +2575,7 @@ function normalize(){
  if(!ST.scheduleSchemes.length)ST.scheduleSchemes.push({id:uid(),name:'默认方案',days:[],enabled:true,fixed:JSON.parse(JSON.stringify(ST.schedule.fixed||defaultSchedule().fixed))});
  ST.scheduleSchemes.forEach(function(sc){if(sc.enabled==null)sc.enabled=true;sc.days=sc.days||[];sc.fixed=sc.fixed||[]});
  ST.milestones.forEach(function(ms){ms.dailyLog=ms.dailyLog||{};if(!ms.kind)ms.kind=inferMsKind(ms.scope);if(ms.deadline&&ms.deadline<today()){ms.deadline=addDays(today(),7);var left=Math.max(0,(ms.total||0)-(ms.done||0));ms.daily=Math.max(1,Math.ceil(left/7))}});
- ST.mistakes.forEach(function(m){m.answerImgId=m.answerImgId||'';m.review5=m.review5||{}});ST.courses.forEach(function(c){if(c.teacher==null)c.teacher='';if(c.minPerLesson==null)c.minPerLesson=45});ST.tagLib=ST.tagLib||[];ST.materials.forEach(function(m){if(!m.module)m.module=guessModule(m.name);if(!Array.isArray(m.tags))m.tags=(m.tag?[ensureTag(m.tag).id]:[])});ST.courses.forEach(function(c){if(!c.module)c.module=guessModule(c.name);if(!Array.isArray(c.tags))c.tags=(c.tag?[ensureTag(c.tag).id]:[])});ST.settings=ST.settings||{target:70,dailyLimit:5,noteLimit:3};if(ST.settings.dailyLimit==null)ST.settings.dailyLimit=5;if(ST.settings.noteLimit==null)ST.settings.noteLimit=3;if(!ST.settings.targets){ST.settings.targets={guokao:{xingce:ST.settings.target,shenlun:ST.settings.target},shaanxi:{xingce:ST.settings.target,shenlun:ST.settings.target}}}else{['guokao','shaanxi'].forEach(function(tk){ST.settings.targets[tk]=ST.settings.targets[tk]||{};['xingce','shenlun'].forEach(function(tp){if(ST.settings.targets[tk][tp]==null)ST.settings.targets[tk][tp]=ST.settings.target})})}ST.notes.forEach(function(n){if(!n.srs||typeof n.srs!=='object'||Array.isArray(n.srs))n.srs={due:n.due||today(),interval:0,reps:0,lapses:0};if(!n.srs.due)n.srs.due=n.due||today();if(!Array.isArray(n.links))n.links=[];if(!Array.isArray(n.rounds))n.rounds=[]});ST.tier=ST.tier||'70';ST.mistakes.forEach(function(m){if(!m.srs||typeof m.srs!=='object'||Array.isArray(m.srs))m.srs={due:m.due||m.baseDate||today(),interval:0,reps:0,lapses:0};if(!m.srs.due)m.srs.due=m.due||m.baseDate||today();if(m.answer==null)m.answer=m.reasonDetail||'';if(!Array.isArray(m.rounds))m.rounds=[];if(!Array.isArray(m.reasons))m.reasons=(m.category||m.reasonCode||m.reasonDetail||m.fixMethod||m.concrete)?[{category:m.category||'',reasonCode:m.reasonCode||'',reasonDetail:m.reasonDetail||'',fixMethod:m.fixMethod||'',concrete:m.concrete||''}]:[]});
+ ST.mistakes.forEach(function(m){m.answerImgId=m.answerImgId||'';m.review5=m.review5||{}});ST.courses.forEach(function(c){if(c.teacher==null)c.teacher='';if(c.minPerLesson==null)c.minPerLesson=45});ST.tagLib=ST.tagLib||[];ST.materials.forEach(function(m){if(!m.module)m.module=guessModule(m.name);if(!Array.isArray(m.tags))m.tags=(m.tag?[ensureTag(m.tag).id]:[])});ST.courses.forEach(function(c){if(!c.module)c.module=guessModule(c.name);if(!Array.isArray(c.tags))c.tags=(c.tag?[ensureTag(c.tag).id]:[])});ST.settings=ST.settings||{target:70,dailyLimit:5,noteLimit:3};if(ST.settings.dailyLimit==null)ST.settings.dailyLimit=5;if(ST.settings.noteLimit==null)ST.settings.noteLimit=3;if(!ST.settings.targets){ST.settings.targets={guokao:{xingce:ST.settings.target,shenlun:ST.settings.target},shaanxi:{xingce:115,shenlun:95}}}else{['guokao','shaanxi'].forEach(function(tk){ST.settings.targets[tk]=ST.settings.targets[tk]||{};['xingce','shenlun'].forEach(function(tp){if(ST.settings.targets[tk][tp]==null)ST.settings.targets[tk][tp]=tk==='shaanxi'?(tp==='xingce'?115:95):ST.settings.target})})}ST.notes.forEach(function(n){if(!n.srs||typeof n.srs!=='object'||Array.isArray(n.srs))n.srs={due:n.due||today(),interval:0,reps:0,lapses:0};if(!n.srs.due)n.srs.due=n.due||today();if(!Array.isArray(n.links))n.links=[];if(!Array.isArray(n.rounds))n.rounds=[]});ST.tier=ST.tier||'70';ST.mistakes.forEach(function(m){if(!m.srs||typeof m.srs!=='object'||Array.isArray(m.srs))m.srs={due:m.due||m.baseDate||today(),interval:0,reps:0,lapses:0};if(!m.srs.due)m.srs.due=m.due||m.baseDate||today();if(m.answer==null)m.answer=m.reasonDetail||'';if(!Array.isArray(m.rounds))m.rounds=[];if(!Array.isArray(m.reasons))m.reasons=(m.category||m.reasonCode||m.reasonDetail||m.fixMethod||m.concrete)?[{category:m.category||'',reasonCode:m.reasonCode||'',reasonDetail:m.reasonDetail||'',fixMethod:m.fixMethod||'',concrete:m.concrete||''}]:[]});
  /* 老数据容错：外部导入或旧版本可能把数组写成对象/字符串，统一规整，避免工作台渲染中断整页空白 */
  if(!Array.isArray(ST.recitePlans))ST.recitePlans=[];
  if(!Array.isArray(ST.materials))ST.materials=[];
@@ -3375,12 +3364,10 @@ function idbDelAudio(key){
  }).catch(function(){});
 }
 function idbDel(k){return idbOpen().then(function(db){return new Promise(function(res){var tx=db.transaction('imgs','readwrite');tx.objectStore('imgs').delete(k);tx.oncomplete=function(){res()};tx.onerror=function(){res()};tx.onabort=function(){res()}})})}
-function idbDel(k){return idbOpen().then(function(db){return new Promise(function(res){var tx=db.transaction('imgs','readwrite');tx.objectStore('imgs').delete(k);tx.oncomplete=function(){res()}})})}
 function idbAll(){return idbOpen().then(function(db){return new Promise(function(res){var tx=db.transaction('imgs','readonly'),s=tx.objectStore('imgs'),out={};s.openCursor().onsuccess=function(e){var c=e.target.result;if(c){out[c.key]=c.value;c.continue()}else res(out)}})})}
 
 function weekday(d){var w=new Date(d+'T00:00:00').getDay();return w===0?7:w}
 function habitDueOn(h,d){if(h.type==='daily')return true;if(h.type==='weekly')return (h.values||[]).indexOf(weekday(d))>=0;if(h.type==='monthly')return (h.values||[]).indexOf(new Date(d+'T00:00:00').getDate())>=0;return false}
-function dueMistakes(){var t=today(),out=[];ST.mistakes.forEach(function(m){var d=m.srs&&m.srs.due;if(d&&d<=t){var over=Math.max(0,dayDiff(d,t)),lap=(m.srs&&m.srs.lapses)||0,rep=(m.srs&&m.srs.reps)||0;out.push({m:m,date:d,module:m.module||'未分模块',score:over*2+lap*8+(rep===0?6:0)+ratingBoost(m)})}});return interleaveByModule(out,function(x){return x.module})}
 /* ===== v106 时段为主 + 艾宾浩斯退居排序 + 新旧 1:2 =====
    背诵时段规划决定「今天背几项」（见 flashLimit/noteLimit）；艾宾浩斯保留为「先背谁、背完隔几天再见」：
    逾期越久/错得越多/上次没过关 → 越优先；「到期」只作旧内容内部的加权，不再是今天推不推的开关，也不再滚「顺延雪球」。
@@ -3480,7 +3467,6 @@ function lastRating(o){
  return 'good';
 }
 function ratingBoost(o){var r=lastRating(o);return r?(RATE_META[r].boost||0):0}
-function ratingStatus(r){return RATE_META[normRating(r)].status}
 function pushTip(r){return RATE_META[normRating(r)].tip}
 function nextInterval(m,rating){
  var iv=(m.srs&&m.srs.interval)||0,n;rating=normRating(rating);
@@ -3535,7 +3521,6 @@ function studyTimerCapture(){
  UI.pendingSec=sec;
  return sec;
 }
-function studyTimerClear(){UI.pendingSec=0;studyTimerCancel()}
 function studyTimerConsume(){var s=UI.pendingSec||0;UI.pendingSec=0;return s}
 /* 题卡上的「开始本题计时」按钮：点一下才开始，显示秒表 */
 function studyTimerBeginBtn(kind,id){
@@ -3622,7 +3607,6 @@ function rateFlash(id,rating){
  if(UI.flashIdx>=q.length){hideSheet();toast('本轮复盘完成 · '+info.tip+(wk?' · '+wk:''));go('work')}
  else{UI.flashRevealed=false;flashSheet(q[UI.flashIdx].m.id);var msg=q[UI.flashIdx].reheat?'未过关，已回炉到本轮末尾'+(wk?' · '+wk:''):wk;if(msg)toast(msg)}
 }
-function dueNotes(){var t=today(),out=[];ST.notes.forEach(function(n){var d=n.srs&&n.srs.due;if(d&&d<=t){var over=Math.max(0,dayDiff(d,t)),lap=(n.srs&&n.srs.lapses)||0,rep=(n.srs&&n.srs.reps)||0;out.push({n:n,date:d,module:n.module||'未分模块',score:over*2+lap*8+(rep===0?6:0)+((n.links||[]).length?1:0)+ratingBoost(n)})}});return interleaveByModule(out,function(x){return x.module})}
 function noteQueue(){var all=recitePool('note'),lim=Math.max(0,noteLimit()-reciteDoneToday('note'));return {list:mixNewOld(all,lim),rest:Math.max(0,all.length-lim)}}
 function rateNote(id,rating){
  var n=ST.notes.find(function(x){return x.id===id});if(!n)return;
@@ -4448,11 +4432,6 @@ function reciteLinkGroupHTML(kind,hubAt,cnt,doneCnt,t2,rest,list){
  }
  return taskGroup('link-'+kind,title,icon,color,at+' · '+cnt+(isFlash?'道':'条')+' · '+doneCnt+'✓',body,true);
 }
-function groupByMod(list,getMod){
- var m={},order=[];
- list.forEach(function(x){var k=String(getMod(x)||'').trim()||'未分模块';if(!m[k]){m[k]=[];order.push(k)}m[k].push(x)});
- return order.map(function(k){return {name:k,list:m[k]}});
-}
 /* v141 今日任务列表也用今日安排那套三行结构化标题：前缀 / 重点 / 次要，紫色位放日期+讲次名。
    有 ref 的任务从原始对象取结构化字段，没有的退回纯文本拆前缀。 */
 function taskListTitleHTML(key,text,done){
@@ -4537,7 +4516,6 @@ function flashNoteHubHTML(kind,list,t2){
  return taskGroup('hub-'+kind,(isFlash?'今日闪卡':'今日知识点'),isFlash?'🃏':'📚',isFlash?'teal':'purple',fmtMin(startMin)+' · '+list.length+(isFlash?'道':'条')+' · '+doneCnt+'✓',body,true);
 }
 
-function fmtMin(m){return pad(Math.floor(m/60))+':'+pad(m%60)}
 function fmtSpan(m){m=Math.max(1,Math.round(m));return m>=60?(Math.floor(m/60)+' 小时'+(m%60?' '+pad(m%60)+' 分钟':'')):(m+' 分钟')}
 function minOf(s){var p=String(s||'0:0').split(':');return (parseInt(p[0],10)||0)*60+(parseInt(p[1],10)||0)}
 /* 某一分钟点 m(0..1439) 是否落在固定时段内；跨夜段(end<start,如 23:00-06:30)同时屏蔽深夜和凌晨 */
@@ -4574,25 +4552,12 @@ function currentFixed(d){
  out.sort(function(a,b){return minOf(a.start)-minOf(b.start)});
  return out;
 }
-function setFixed(arr){var sc=activeScheme();if(sc)sc.fixed=arr;ST.schedule.fixed=arr}
 /* 编辑面板正在改的那套方案（与今日叠加结果分开，避免改到别的方案） */
 function editScheme(){var all=ST.scheduleSchemes||[],sc=all.find(function(x){return x.id===UI.fixedScheme});return sc||all[0]||null}
 function editFixed(){var sc=editScheme();return sc&&sc.fixed?sc.fixed:((ST.schedule&&ST.schedule.fixed)||defaultSchedule().fixed)}
 function setEditFixed(arr){var sc=editScheme();if(sc)sc.fixed=arr;ST.schedule.fixed=arr}
 function reIdFixed(arr){return (arr||[]).map(function(f){var o=JSON.parse(JSON.stringify(f));o.id=uid();return o})}
 /* 跨午夜时段：晚段(到24:00)与凌晨段(从00:00)按同名配对，在时间轴上互相标注 */
-function crossNightHint(f,all){
- var st=minOf(f.start),en=minOf(f.end),list=all||[];
- if(en>=1440&&st>0){
-  var mate=list.find(function(x){return x.id!==f.id&&x.label===f.label&&minOf(x.start)===0});
-  if(mate)return '跨夜 · 接明天 '+fmtMin(minOf(mate.end));
- }
- if(st===0){
-  var mate2=list.find(function(x){return x.id!==f.id&&x.label===f.label&&minOf(x.end)>=1440});
-  if(mate2)return '跨夜 · 昨晚 '+fmtMin(minOf(mate2.start))+' 开始';
- }
- return '';
-}
 function fixedDoneMap(d){ST.fixedDone=ST.fixedDone||{};ST.fixedDone[d]=ST.fixedDone[d]||{};return ST.fixedDone[d]}
 function toggleFixedDone(id){var d=viewDay(),m=fixedDoneMap(d);if(m[id])delete m[id];else m[id]=true;save();renderWork();toast(m[id]?cnDate(d)+' 已打卡这段学习':cnDate(d)+' 已取消打卡')}
 var PLAN_BANDS=[
@@ -6465,7 +6430,6 @@ var AUDIO_PROFILE={
  shenlun_shaanxi:{skip:1807,examMin:180,start:'30:07',end:'3:30:07',pre:[[607,'播报考场规则'],[1207,'启封试卷'],[1507,'分发试卷及草稿纸']],marks:[[1800,'还剩 150 分钟'],[9900,'还剩 15 分钟']]}
 };
 function audioProfile(type){return type==='xingce'?AUDIO_PROFILE.xingce:AUDIO_PROFILE['shenlun_'+shenlunVariant()]}
-function examDef(){return UI.exam||null}
 /* 录音里「考生开始答题」前面有约 15 秒空白，开考时直接跳过去，不再干等 */
 function examVoiceWait(){return 15}
 /* 默认 0 秒：播报一响就起表。校准面板 0–90 秒，想等播报说完再起表才需要调大 */
@@ -6489,7 +6453,6 @@ function examLeadReady(){
  renderExamClock();
 }
 function fmtClock(ms){var s=Math.max(0,Math.floor(ms/1000)),m=Math.floor(s/60),ss=s%60;return (m<10?'0':'')+m+':'+(ss<10?'0':'')+ss}
-function fmtDur(ms){return (ms/60000).toFixed(1)}
 function examModTime(k){var e=UI.exam;if(!e)return 0;var r=e.acc[k]||0;if(e.active===k&&!e.endAt&&!e.modPaused)r+=Date.now()-e.modSince;return r}
 function examStart(type){
  var mins=(ST.examCfg&&ST.examCfg[type])||audioProfile(type).examMin;
@@ -7157,13 +7120,6 @@ function weaknessCard(){
  }
  h+='</div>';return h;
 }
-function matrixCard(){
- var subs=[],reasons=[],cells={};
- ST.mistakes.forEach(function(m){var sb=m.subModule||m.module||'未分模块';if(subs.indexOf(sb)<0)subs.push(sb);allReasonCodes(m).forEach(function(rc){if(reasons.indexOf(rc)<0)reasons.push(rc);cells[sb+'|'+rc]=(cells[sb+'|'+rc]||0)+1})});
- if(!ST.mistakes.length)return '';
- var h='<div class="card"><h2 style="margin-bottom:9px;">考点 × 错因矩阵</h2><div class="tiny muted" style="margin-bottom:8px;">用子模块当考点；颜色越深，这类组合错得越多。点格子看题。</div><div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:11px;table-layout:fixed;"><thead><tr><th style="text-align:left;padding:5px;color:var(--muted);">考点</th>'+reasons.map(function(r){return '<th style="padding:5px;color:var(--muted);">'+esc(r)+'</th>'}).join('')+'</tr></thead><tbody>'+subs.map(function(sb){return '<tr><td style="padding:5px;border-top:.5px solid var(--line);word-break:break-all;">'+esc(sb)+'</td>'+reasons.map(function(rc){var n=cells[sb+'|'+rc]||0,bg=n>=3?'#FCEBEB':n===2?'#FAEEDA':n===1?'#E1F5EE':'#F7F7F3';return '<td style="padding:5px;border-top:.5px solid var(--line);text-align:center;background:'+bg+';"><button class="toggle" data-act="matrix-cell" data-s="'+esc(sb)+'" data-r="'+esc(rc)+'">'+(n||'·')+'</button></td>'}).join('')+'</tr>'}).join('')+'</tbody></table></div></div>';
- return h;
-}
 function matrixCellSheet(sub,reason){
  var list=ST.mistakes.filter(function(m){return (m.subModule||m.module||'未分模块')===sub&&allReasonCodes(m).indexOf(reason)>=0});
  var h='<h2>'+esc(sub)+' · '+esc(reason)+'</h2><div class="tiny muted" style="margin-bottom:10px;">共 '+list.length+' 题</div>';
@@ -7607,6 +7563,8 @@ function srcTypesSheet(){
  h+='</div><div class="field" style="margin-top:12px"><label>新增来源</label><input id="src-new" placeholder="如：模考 AP P"></div><button class="btn wide" data-act="src-add">＋ 添加来源</button><button class="btn primary wide" data-act="src-save" style="margin-top:12px">保存（含改名）</button>';
  showSheet(h);
 }
+function mistakeDupKey(m){var c=String(m&&m.content||'').trim().slice(0,60);if(!c)return '';return c+'|'+String(m&&m.qNo||'')+'|'+String(m&&m.module||'')}
+function mistakeDupMap(){var mp={};ST.mistakes.forEach(function(m){var k=mistakeDupKey(m);if(!k)return;mp[k]=(mp[k]||0)+1});return mp}
 function renderMistakes(){
  var h='<div class="head"><h1>错题本</h1><div><button class="btn sm" data-act="batch-mode" data-scope="mistake">'+(UI.batchMode==='mistake'?'退出多选':'批量移动来源')+'</button> <button class="btn sm" data-act="export-sheet">导出</button> <button class="btn sm" data-act="ms-new" data-type="mistake">里程碑</button> <button class="btn sm" data-act="pack-import">导入框选包</button> <button class="btn sm" data-act="pdf-import-sheet">PDF 框选</button> <button class="btn primary sm" data-act="new-mistake">+ 记一道</button></div></div>';
  h+='<div class="chips"><button class="chip '+(UI.mistakeFilter==='全部'?'on':'')+'" data-act="mistake-filter" data-v="全部">全部来源</button>'+allSourceTypes().map(function(s){return '<button class="chip '+(UI.mistakeFilter===s?'on':'')+'" data-act="mistake-filter" data-v="'+esc(s)+'">'+esc(s)+'</button>'}).join('')+'<button class="chip" data-act="src-types-sheet">＋ 管理来源</button></div>';
@@ -7614,13 +7572,15 @@ function renderMistakes(){
  var list=ST.mistakes.filter(function(x){return UI.mistakeFilter==='全部'||x.sourceType===UI.mistakeFilter});
  if(UI.searchMistake){var q=UI.searchMistake;list=list.filter(function(x){return fuzzyHit([x.module,x.subModule,x.sourceType,x.sourceName,x.sourceDetail,x.category,x.reasonCode,x.fixMethod,x.content,x.question,x.ocrText,x.ocrAnswer,x.answer].join(' '),q)||reasonsOf(x).some(function(r){return fuzzyHit([r.category,r.reasonCode,r.reasonDetail,r.fixMethod,r.concrete].join(' '),q)})})}
  if(UI.batchMode==='mistake'){UI.batchVisible.mistake=list.map(function(x){return x.id});h+=batchBarHTML('mistake')}
+ var dmap=mistakeDupMap(),dupKeys=Object.keys(dmap).filter(function(k){return dmap[k]>1}),dupN=dupKeys.reduce(function(a,k){return a+dmap[k]},0);
  h+='<div class="chips" style="margin-top:-2px"><button class="chip '+(UI.groupMistake?'on':'')+'" data-act="group-mistake">按来源·模块·细分分组 '+(UI.groupMistake?'✓':'')+'</button>'+(UI.groupMistake?'<button class="chip" data-act="fold-all-groups" data-scope="mistake">'+(Object.keys(UI.foldGroups).some(function(k){return (k.indexOf('m:')===0||k.indexOf('m2:')===0||k.indexOf('m3:')===0)&&UI.foldGroups[k]})?'全部展开':'全部折叠')+'</button>':'')+'</div>';
  if(!list.length){h+='<div class="card"><div class="empty">还没有错题。教材、APP、网课里的错题都能记，录入后自动生成闪卡并按间隔安排复习。</div></div>'}
  else{
   h+='<div class="small muted" style="margin:2px 0 8px">共 '+list.length+' 道错题'+(UI.groupMistake?' · 分成 '+groupBySource(list).length+' 个来源 / '+Object.keys(list.reduce(function(a,m){a[m.module||'未分模块']=1;return a},{})).length+' 类模块':'')+'</div>';
+  if(dupKeys.length)h+='<div class="note" style="margin:-2px 0 8px;padding:8px 10px;font-size:11.5px">发现 <b>'+dupKeys.length+'</b> 组重复错题（同一题存了多遍，共 '+dupN+' 条），已在下方标 <b>重复</b>。先只标不删，等你核对后再定。</div>';
   var renderM=function(m){
    var s='',d=DICT.find(function(x){return x[0]===m.reasonCode}),isDue=!!(m.srs&&m.srs.due&&m.srs.due<=today());
-   s+='<div class="mistake" style="border:.5px solid var(--line);border-radius:12px;background:#fff;padding:11px 12px;margin-bottom:8px;">'+(UI.batchMode==='mistake'?batchPickBox('mistake',m.id):'')+'<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;"><div style="flex:1;min-width:0"><div style="font-size:13px;font-weight:600;cursor:pointer" data-act="view-mistake" data-id="'+m.id+'">'+esc(m.module||'未分模块')+(m.subModule?' · '+esc(m.subModule):'')+(m.qNo?'　第'+esc(m.qNo)+'题':'')+(m.stemImgId?' <span class="pill" style="background:#F5E9CC;color:#7A5B12;font-size:10px">共用题干</span>':'')+'</div><div class="tiny muted" style="margin-top:3px">'+esc(m.sourceType||'')+' · '+esc(m.sourceName||'')+(m.sourceDetail?' · '+esc(m.sourceDetail):'')+' '+fdTags(m)+'</div></div>'+(m.imgId?'<img class="thumb" data-img="'+m.imgId+'" data-act="view-mistake" data-id="'+m.id+'" style="cursor:pointer" alt="错题">':'')+'</div>';
+   s+='<div class="mistake" style="border:.5px solid var(--line);border-radius:12px;background:#fff;padding:11px 12px;margin-bottom:8px;">'+(UI.batchMode==='mistake'?batchPickBox('mistake',m.id):'')+'<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;"><div style="flex:1;min-width:0"><div style="font-size:13px;font-weight:600;cursor:pointer" data-act="view-mistake" data-id="'+m.id+'">'+esc(m.module||'未分模块')+(m.subModule?' · '+esc(m.subModule):'')+(m.qNo?'　第'+esc(m.qNo)+'题':'')+(m.stemImgId?' <span class="pill" style="background:#F5E9CC;color:#7A5B12;font-size:10px">共用题干</span>':'')+((dmap[mistakeDupKey(m)]||0)>1?' <span class="pill amber" style="font-size:10px">重复 ×'+dmap[mistakeDupKey(m)]+'</span>':'')+'</div><div class="tiny muted" style="margin-top:3px">'+esc(m.sourceType||'')+' · '+esc(m.sourceName||'')+(m.sourceDetail?' · '+esc(m.sourceDetail):'')+' '+fdTags(m)+'</div></div>'+(m.imgId?'<img class="thumb" data-img="'+m.imgId+'" data-act="view-mistake" data-id="'+m.id+'" style="cursor:pointer" alt="错题">':'')+'</div>';
    s+='<div class="small" style="margin-top:7px;color:var(--muted2)">'+esc((m.category||'').replace(/（.*/,''))+(m.reasonCode?' · '+m.reasonCode+' '+esc(d?d[1]:''):'')+'</div>';
   var ivCur=(m.srs&&m.srs.interval)||0,rr=m.rounds||[],cntA=rr.filter(function(x){return x.status==='未过关'}).length,cntH=rr.filter(function(x){return x.status==='半掌握'}).length,cntG=rr.filter(function(x){return x.status==='过关'}).length;
   s+='<div class="tiny" style="margin-top:5px;color:#0F6E56">未过关 '+cntA+' · 半掌握 '+cntH+' · 过关 '+cntG+(ivCur?' · 下次间隔 '+ivCur+' 天':'')+' · '+(isDue?'<b>今日到期</b>':'下次 '+cnDate(m.srs&&m.srs.due||m.due||m.baseDate))+'</div>';
@@ -10596,7 +10556,6 @@ function tierPlanRate(tier,mk,sk){var t=kindTierGet(tier)||{},md=t[mk];var allM=
  return null}
 /* 练习册记录：取某专题全部历史，按日期正序；默认展示最新一次 */
 function practiceLogsOf(mid,tid){return (ST.practiceLogs||[]).filter(function(x){return x.materialId===mid&&(!tid||x.topicId===tid)}).sort(function(a,b){return (a.date||'')<(b.date||'')?-1:1})}
-function practiceLatest(mid,tid){var l=practiceLogsOf(mid,tid);return l.length?l[l.length-1]:null}
 /* 模块下拉选完即刻保存（资料/网课），不必再点「保存分类」，避免"选了没反应" */
 function quickModule(kind,id,val){
  var obj=(kind==='material'?ST.materials:ST.courses).find(function(x){return x.id===id});if(!obj)return;
@@ -10673,7 +10632,6 @@ function syncBatchApplyLabel(){
  b.textContent='应用到所选（'+n+' 条 · '+(UI.tagPick.batchTag||[]).length+' 个标签）';
 }
 function refreshTagPick(scope){var box=document.getElementById('tagpick-'+scope);if(box)box.innerHTML=tagChipsHTML(scope);if(scope==='batchTag')syncBatchApplyLabel();return !!box}
-function showTagCreate(scope){UI.tagCreateScope=scope||'';showSheet('<h2>新建标签</h2><div class="note">标签是你自己建的另一种分类，比如「真题速刷」「2027冲刺」。建好后点它就能贴上。</div><div class="field"><label>标签名</label><input id="tag-new-name" placeholder="如：真题速刷"></div><button class="btn primary wide" data-act="tag-create">新建标签</button>');setTimeout(function(){var e=document.getElementById('tag-new-name');if(e)e.focus()},80)}
 function materialSheet(){
  UI.tagPick=UI.tagPick||{};UI.tagPick.newMat=[];
  showSheet('<h2>添加资料</h2><div class="note">按专题记，不必从头到尾顺着学。模块是大类，标签是你自己建的另一种分类。</div><div class="field" style="margin-top:12px"><label>资料名称</label><input id="ma-name" placeholder="如：判断推理专项 3000 题"></div><div class="field"><label>模块</label><select id="ma-module">'+moduleOptions('其他')+'</select></div>'+tagPickerHTML('newMat',[])+'<div class="field"><label>专题清单（每行一个，可留空以后加）</label><textarea id="ma-topics" placeholder="图形推理&#10;定义判断&#10;类比推理"></textarea></div><button class="btn primary wide" data-act="save-material">添加资料</button>');
@@ -10872,7 +10830,7 @@ function manageCourse(id){
 }
 
 /* ===== 今日安排 · 限时训练：设题量，逐题计时，超时题一键进错题本 ===== */
-function fmtClock(s){s=Math.max(0,Math.floor(num(s)||0));return pad(Math.floor(s/60))+':'+pad(s%60)}
+function fmtSecClock(s){s=Math.max(0,Math.floor(num(s)||0));return pad(Math.floor(s/60))+':'+pad(s%60)}
 /* ===== 专注板块：正/倒计时 + 关联任务 + 结束先问完成 + 日/周统计 + 周习惯打卡 ===== */
 var FOCUS_COLORS=['#E7C9B8','#C9DCCF','#CAD8E8','#E5D4E8','#F0E0BE','#D9D3EA','#C7E3E0','#EBD3D3'];
 /* 习惯管理：改名 / 删除（删习惯会同时清掉所有日期的打卡记录，避免留孤儿数据） */
@@ -10904,14 +10862,14 @@ function focusCardHTML(){
  var sec=logs.reduce(function(a,x){return a+(num(x.sec)||0)},0);
  var hs=ST.focusHabits||[],on=ST.focusHabitLog[d]||[],hd=hs.filter(function(hb){return on.indexOf(hb.id)>=0}).length;
  var h='<div class="card"><div class="head" style="margin-bottom:8px"><h2>专注</h2><div><button class="toggle" data-act="focus-stats">日 · 周 · 月统计</button> · <button class="btn sm primary" data-act="focus-sheet">开始专注</button></div></div>';
- h+='<div class="tiny muted" style="margin-bottom:8px;">今日专注 <b style="color:var(--teal)">'+fmtClock(sec)+'</b> · '+logs.length+' 段。今日安排是计划，这里是实际执行与复盘。</div>';
+ h+='<div class="tiny muted" style="margin-bottom:8px;">今日专注 <b style="color:var(--teal)">'+fmtSecClock(sec)+'</b> · '+logs.length+' 段。今日安排是计划，这里是实际执行与复盘。</div>';
  var lapLogs=(ST.focusLog||[]).filter(function(x){return x.laps&&x.laps.length});
  if(lapLogs.length)h+='<div class="row" style="margin:-2px 0 8px"><span class="tiny muted grow">已记录分段专注 '+lapLogs.length+' 次</span><button class="toggle" data-act="focus-lap-review">分段复盘</button></div>';
  h+='<div class="focus-habit-box"><div class="row" style="margin-bottom:5px;"><span class="tiny" style="font-weight:600;">今日习惯 · 点圆点打卡（'+hd+'/'+hs.length+'）</span><span><button class="toggle" data-act="focus-habit-add">+ 加习惯</button> · <button class="toggle" data-act="focus-habit-manage">管理</button></span></div>'+focusHabitRowHTML(d,true)+'<div class="tiny muted" style="margin-top:5px;">点圆点打卡或取消；「管理」里可改名、删除习惯。</div></div>';
  if(logs.length){
   h+='<div class="tiny muted" style="margin:9px 0 2px;">最近专注</div>';
   logs.slice(-3).reverse().forEach(function(x){
-   h+='<div class="row" style="padding:5px 0;border-top:.5px solid #EFEFE9"><span class="grow tiny">'+esc(x.label||'自由专注')+(x.mode==='down'?' <span class="pill blue">倒计时</span>':'')+'</span><span class="tiny muted">'+fmtClock(x.sec)+'</span><span class="pill '+(x.done?'teal':'gray')+'">'+(x.done?'已完成':'只记时')+'</span></div>';
+   h+='<div class="row" style="padding:5px 0;border-top:.5px solid #EFEFE9"><span class="grow tiny">'+esc(x.label||'自由专注')+(x.mode==='down'?' <span class="pill blue">倒计时</span>':'')+'</span><span class="tiny muted">'+fmtSecClock(x.sec)+'</span><span class="pill '+(x.done?'teal':'gray')+'">'+(x.done?'已完成':'只记时')+'</span></div>';
   });
  }
  return h+'</div>';
@@ -10974,7 +10932,7 @@ function focusLap(){
  var cum=focusSec(),prev=f.laps.length?f.laps[f.laps.length-1].cum:0;
  var seg=Math.max(0,cum-prev);
  f.laps.push({no:f.laps.length+1,cum:cum,sec:seg});
- toast('已记第 '+f.laps.length+' 段 · '+fmtClock(seg));
+ toast('已记第 '+f.laps.length+' 段 · '+fmtSecClock(seg));
  if(document.getElementById('focushud')){var badge=document.getElementById('fh-laps');if(badge)badge.textContent='已记 '+f.laps.length+' 段'}
  if(document.getElementById('fd-laps'))focusDetailRenderLaps();
 }
@@ -10992,7 +10950,7 @@ function focusLapsHTML(laps,allowDel){
  laps=laps||[];if(!laps.length)return '<div class="tiny muted">还没记段。做题时点「记一次」或浮窗的「记次」，每完成一篇/一个模块点一下，自动记这一段用时。</div>';
  var h='<div class="tiny muted" style="margin-bottom:4px">段号 · 单次 / 累计（休息不计入）</div>';
  laps.forEach(function(l){
-  h+='<div class="row" style="padding:4px 0;border-top:.5px solid var(--line)"><span class="pill blue" style="margin:0 8px 0 0;">'+l.no+'</span><span class="grow tiny">第 '+l.no+' 段</span><span class="tiny">'+fmtClock(l.sec)+' / '+fmtClock(l.cum)+'</span>'+(allowDel?'<button class="toggle" data-act="focus-lap-del" data-no="'+l.no+'" style="margin-left:6px;font-size:11px;">删</button>':'')+'</div>';
+  h+='<div class="row" style="padding:4px 0;border-top:.5px solid var(--line)"><span class="pill blue" style="margin:0 8px 0 0;">'+l.no+'</span><span class="grow tiny">第 '+l.no+' 段</span><span class="tiny">'+fmtSecClock(l.sec)+' / '+fmtSecClock(l.cum)+'</span>'+(allowDel?'<button class="toggle" data-act="focus-lap-del" data-no="'+l.no+'" style="margin-left:6px;font-size:11px;">删</button>':'')+'</div>';
  });
  return h;
 }
@@ -11033,7 +10991,7 @@ function focusHUDCreate(){
  if(UI.fhMini)hud.classList.add('mini');
  hud.innerHTML='<div class="fh-grip"></div><button class="fh-fold" data-act="fh-fold" title="缩小/展开">'+(UI.fhMini?'▢':'—')+'</button>'
   +'<div class="fh-name">'+esc(UI.focus.label)+'</div>'
-  +'<div id="fh-clock" data-act="focus-detail" title="点开详情">'+(UI.focus.mode==='down'?fmtClock(UI.focus.target):'00:00')+'</div>'
+  +'<div id="fh-clock" data-act="focus-detail" title="点开详情">'+(UI.focus.mode==='down'?fmtSecClock(UI.focus.target):'00:00')+'</div>'
   +'<div class="fh-mode" id="fh-mode"></div>'
   +'<div class="tiny muted" id="fh-laps" style="margin-top:3px;min-height:12px;font-size:10px;">'+(UI.focus.laps&&UI.focus.laps.length?'已记 '+UI.focus.laps.length+' 段':'')+'</div>'
   +'<div class="fh-acts"><button data-act="focus-lap" title="记一段（点一下小旗）">⚑ 记次</button><button data-act="focus-pause" id="fh-pause">暂停</button><button data-act="focus-detail">详情</button>'
@@ -11048,13 +11006,13 @@ function focusHUDPaint(){
  if(!f.paused){
   hud.classList.remove('rest');
   var s=focusSec();
-  if(clock)clock.textContent=f.mode==='down'?fmtClock(Math.max(0,f.target-s)):fmtClock(s);
+  if(clock)clock.textContent=f.mode==='down'?fmtSecClock(Math.max(0,f.target-s)):fmtSecClock(s);
   if(mode)mode.textContent=f.mode==='down'?'⏳ 倒计时 · '+f.minutes+' 分钟':'⏱ 正计时';
   if(pause){pause.textContent='暂停';pause.classList.remove('fh-play')}
  }else{
   hud.classList.add('rest');
   var rest=f.restSec+Math.floor((Date.now()-f.restStart)/1000);
-  if(clock)clock.textContent=fmtClock(rest);
+  if(clock)clock.textContent=fmtSecClock(rest);
   if(mode)mode.textContent='☕ 休息中 · 正计时';
   if(pause){pause.textContent='继续';pause.classList.add('fh-play')}
  }
@@ -11077,12 +11035,12 @@ function focusDetailSheet(){
  var f=UI.focus,down=f.mode==='down',rest=f.restSec+(f.paused?Math.floor((Date.now()-f.restStart)/1000):0);
  var s=focusSec(),left=down?Math.max(0,f.target-s):s;
  var h='<h2 id="fd-title">'+(f.paused?'休息中':'专注中')+'</h2>';
- h+='<div class="note blue" style="margin-bottom:10px;">'+esc(f.label)+(f.key?'':' · 自由专注')+'<br><span class="tiny">'+(down?'⏳ 倒计时 '+f.minutes+' 分钟':'⏱ 正计时')+' · 目标 '+(down?fmtClock(f.target):'不限')+'</span></div>';
- h+='<div class="fh-detail-clock'+(f.paused?' rest':'')+'" id="fd-clock">'+fmtClock(f.paused?rest:left)+'</div>';
- h+='<div class="fh-detail-sub" id="fd-sub">'+(f.paused?'☕ 休息中 · 已休息 '+fmtClock(rest)+' · 暂停时间不计入专注':(down?'距离结束 · 到点会响铃提醒':'已用时长 · 做完点结束'))+'</div>';
+ h+='<div class="note blue" style="margin-bottom:10px;">'+esc(f.label)+(f.key?'':' · 自由专注')+'<br><span class="tiny">'+(down?'⏳ 倒计时 '+f.minutes+' 分钟':'⏱ 正计时')+' · 目标 '+(down?fmtSecClock(f.target):'不限')+'</span></div>';
+ h+='<div class="fh-detail-clock'+(f.paused?' rest':'')+'" id="fd-clock">'+fmtSecClock(f.paused?rest:left)+'</div>';
+ h+='<div class="fh-detail-sub" id="fd-sub">'+(f.paused?'☕ 休息中 · 已休息 '+fmtSecClock(rest)+' · 暂停时间不计入专注':(down?'距离结束 · 到点会响铃提醒':'已用时长 · 做完点结束'))+'</div>';
  h+='<div class="grid2" style="margin-bottom:8px"><button class="btn" data-act="focus-pause" id="fd-pause">'+(f.paused?'继续专注':'暂停休息')+'</button><button class="btn primary" data-act="focus-finish">结束并记录</button></div>';
  h+='<div style="border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:8px 0;"><div class="row" style="justify-content:space-between;align-items:center;margin-bottom:4px;"><span class="tiny" style="font-weight:600;">分段计时</span><button class="btn sm" data-act="focus-lap">⚑ 记一次</button></div><div id="fd-laps">'+focusLapsHTML(f.laps,true)+'</div></div>';
- h+='<div class="tiny muted" style="text-align:center;margin:8px 0 10px;">已专注 '+fmtClock(s)+' · 已休息 '+fmtClock(rest)+' · 悬浮窗可拖动、可缩小，点时间回到这里。</div>';
+ h+='<div class="tiny muted" style="text-align:center;margin:8px 0 10px;">已专注 '+fmtSecClock(s)+' · 已休息 '+fmtSecClock(rest)+' · 悬浮窗可拖动、可缩小，点时间回到这里。</div>';
  h+='<button class="btn wide" data-act="sheet-close">返回</button>';
  showSheet(h);
  UI.fdTick=setInterval(focusDetailTick,250);
@@ -11091,9 +11049,9 @@ function focusDetailTick(){
  var el=document.getElementById('fd-clock');if(!el||!UI.focus){if(UI.fdTick)clearInterval(UI.fdTick);UI.fdTick=null;return}
  focusHUDPaint();
  var f=UI.focus,s=focusSec(),rest=f.restSec+(f.paused?Math.floor((Date.now()-f.restStart)/1000):0);
- el.textContent=fmtClock(f.paused?rest:(f.mode==='down'?Math.max(0,f.target-s):s));
+ el.textContent=fmtSecClock(f.paused?rest:(f.mode==='down'?Math.max(0,f.target-s):s));
  el.className='fh-detail-clock'+(f.paused?' rest':'');
- var sub=document.getElementById('fd-sub');if(sub)sub.textContent=f.paused?('☕ 休息中 · 已休息 '+fmtClock(rest)+' · 暂停时间不计入专注'):(f.mode==='down'?'距离结束 · 到点会响铃提醒':'已用时长 · 做完点结束');
+ var sub=document.getElementById('fd-sub');if(sub)sub.textContent=f.paused?('☕ 休息中 · 已休息 '+fmtSecClock(rest)+' · 暂停时间不计入专注'):(f.mode==='down'?'距离结束 · 到点会响铃提醒':'已用时长 · 做完点结束');
  var pb=document.getElementById('fd-pause');if(pb)pb.textContent=f.paused?'继续专注':'暂停休息';
  var ti=document.getElementById('fd-title');if(ti)ti.textContent=f.paused?'休息中':'专注中';
 }
@@ -11142,10 +11100,10 @@ function focusFinish(){
  }
  UI.focusPending={sec:s,key:f.key,label:f.label,module:f.module,projectKind:f.projectKind||drDrillKind(f.label),drillId:f.drillId||'',drillDate:f.drillDate||'',mode:f.mode,minutes:f.minutes,target:f.target,over:over,restSec:f.restSec+(f.paused?Math.floor((Date.now()-f.restStart)/1000):0),laps:(f.laps||[]).slice(),autoLap:autoLap,drill:f.drill||null};
  var hud=document.getElementById('focushud');if(hud)hud.remove();UI.focus=null;
- var fb=over?'<div class="note" style="background:var(--amberbg);color:var(--amber);margin-bottom:10px;">⏰ 目标 '+fmtClock(f.target)+' 已到，实际专注 '+fmtClock(s)+'（超出 '+(f.warned?'已响铃提醒':'')+'）。</div>'
-  :(hit?'<div class="note teal" style="margin-bottom:10px;">提前完成目标 '+fmtClock(f.target)+'，实际专注 '+fmtClock(s)+'。</div>':'');
- var lapNote=(UI.focusPending.laps&&UI.focusPending.laps.length)?'<div class="note blue" style="margin-bottom:10px">已记 <b>'+UI.focusPending.laps.length+'</b> 段：'+UI.focusPending.laps.map(function(l){return l.no+'.'+fmtClock(l.sec)}).join('　')+(autoLap?'（末段自动补记）':'')+'</div>':'';
- showSheet('<h2>专注结束</h2>'+fb+'<div class="note" style="margin-bottom:12px;">本次专注 <b>'+fmtClock(s)+'</b>'+(f.mode==='down'?' · ⏳ 倒计时 '+f.minutes+' 分钟':' · ⏱ 正计时')+(f.key?' · '+esc(f.label):'')+'。'+((UI.focusPending.restSec||0)>0?'其中休息 '+fmtClock(UI.focusPending.restSec)+'（不计入）。':'')+'这件事做完了吗？'+(f.drill?'选完直接进入题单交卷记分；':'只有选「完成了」才会给关联任务打勾。')+'</div>'+lapNote+'<button class="btn primary wide" data-act="focus-commit" data-v="1" style="margin-bottom:8px">完成了，记耗时'+(f.drill?'并交卷记分':'并打勾')+'</button><button class="btn wide" data-act="focus-commit" data-v="0">'+(f.drill?'没完成，进入交卷记分':'没完成，只记耗时')+'</button><button class="btn wide" data-act="sheet-close" style="margin-top:8px">先不记</button>');
+ var fb=over?'<div class="note" style="background:var(--amberbg);color:var(--amber);margin-bottom:10px;">⏰ 目标 '+fmtSecClock(f.target)+' 已到，实际专注 '+fmtSecClock(s)+'（超出 '+(f.warned?'已响铃提醒':'')+'）。</div>'
+  :(hit?'<div class="note teal" style="margin-bottom:10px;">提前完成目标 '+fmtSecClock(f.target)+'，实际专注 '+fmtSecClock(s)+'。</div>':'');
+ var lapNote=(UI.focusPending.laps&&UI.focusPending.laps.length)?'<div class="note blue" style="margin-bottom:10px">已记 <b>'+UI.focusPending.laps.length+'</b> 段：'+UI.focusPending.laps.map(function(l){return l.no+'.'+fmtSecClock(l.sec)}).join('　')+(autoLap?'（末段自动补记）':'')+'</div>':'';
+ showSheet('<h2>专注结束</h2>'+fb+'<div class="note" style="margin-bottom:12px;">本次专注 <b>'+fmtSecClock(s)+'</b>'+(f.mode==='down'?' · ⏳ 倒计时 '+f.minutes+' 分钟':' · ⏱ 正计时')+(f.key?' · '+esc(f.label):'')+'。'+((UI.focusPending.restSec||0)>0?'其中休息 '+fmtSecClock(UI.focusPending.restSec)+'（不计入）。':'')+'这件事做完了吗？'+(f.drill?'选完直接进入题单交卷记分；':'只有选「完成了」才会给关联任务打勾。')+'</div>'+lapNote+'<button class="btn primary wide" data-act="focus-commit" data-v="1" style="margin-bottom:8px">完成了，记耗时'+(f.drill?'并交卷记分':'并打勾')+'</button><button class="btn wide" data-act="focus-commit" data-v="0">'+(f.drill?'没完成，进入交卷记分':'没完成，只记耗时')+'</button><button class="btn wide" data-act="sheet-close" style="margin-top:8px">先不记</button>');
 }
 function focusCommit(v){
  var p=UI.focusPending;if(!p)return;
@@ -11154,7 +11112,7 @@ function focusCommit(v){
  actual[k]=(num(actual[k])||0)+Math.round(p.sec/60);
  ST.focusLog.push({id:uid(),date:d,sec:p.sec,key:p.key,label:p.label,module:p.module,projectKind:p.projectKind||drDrillKind(p.label),drillId:p.drillId||'',drillDate:p.drillDate||'',mode:p.mode,minutes:p.minutes,target:p.target,over:!!p.over,restSec:p.restSec||0,laps:(p.laps||[]).slice(),done:done,createdAt:Date.now()});
  if(done&&p.key&&/^t/.test(p.key))toggleDone(d,p.key);
- UI.focusPending=null;hideSheet();renderWork();toast('已记 '+fmtClock(p.sec)+(done&&p.key&&/^t/.test(p.key)?'，任务已打勾':''));
+ UI.focusPending=null;hideSheet();renderWork();toast('已记 '+fmtSecClock(p.sec)+(done&&p.key&&/^t/.test(p.key)?'，任务已打勾':''));
  if(p.drill)classDrillSheet(p.drill.d,p.drill.id);
 }
 /* v162-14 分段复盘：列出所有带分段的专注，每次各段用时 + 按任务汇总平均 */
@@ -11168,11 +11126,11 @@ function focusLapReviewSheet(){
  h+='<div class="small" style="font-weight:600;margin:4px 0 6px;">按任务汇总（平均每段）</div>';
  Object.keys(agg).sort(function(a,b){return agg[b].sec-agg[a].sec}).forEach(function(k){
   var a=agg[k],avg=a.n?Math.round(a.sec/a.n):0;
-  h+='<div class="row" style="padding:5px 0;border-top:.5px solid var(--line)"><span class="grow tiny">'+esc(k)+'</span><span class="tiny muted">'+a.n+' 段 · 平均 '+fmtClock(avg)+'</span></div>';
+  h+='<div class="row" style="padding:5px 0;border-top:.5px solid var(--line)"><span class="grow tiny">'+esc(k)+'</span><span class="tiny muted">'+a.n+' 段 · 平均 '+fmtSecClock(avg)+'</span></div>';
  });
  h+='<div class="small" style="font-weight:600;margin:12px 0 6px;">历次记录</div>';
  logs.slice(0,40).forEach(function(x){
-  h+='<div style="border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-bottom:8px;"><div class="row" style="justify-content:space-between"><b class="tiny">'+esc(x.label||x.module||'自由专注')+'</b><span class="tiny muted">'+cnDate(x.date)+' · 共 '+fmtClock(x.sec)+'</span></div><div class="row" style="flex-wrap:wrap;gap:5px;margin-top:5px;">'+x.laps.map(function(l){return '<span class="pill blue" style="margin:0">'+l.no+' · '+fmtClock(l.sec)+'</span>'}).join('')+'</div></div>';
+  h+='<div style="border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-bottom:8px;"><div class="row" style="justify-content:space-between"><b class="tiny">'+esc(x.label||x.module||'自由专注')+'</b><span class="tiny muted">'+cnDate(x.date)+' · 共 '+fmtSecClock(x.sec)+'</span></div><div class="row" style="flex-wrap:wrap;gap:5px;margin-top:5px;">'+x.laps.map(function(l){return '<span class="pill blue" style="margin:0">'+l.no+' · '+fmtSecClock(l.sec)+'</span>'}).join('')+'</div></div>';
  });
  showSheet(h);
 }
@@ -11191,8 +11149,8 @@ function focusDonutHTML(by,total,centerLabel){
  if(!total||!keys.length)return '<div class="empty" style="padding:14px">这段时间还没有专注记录</div>';
  var acc=0,stops=keys.map(function(k,i){var pct=by[k]/total*100,s=acc+'% '+(acc+pct)+'%';acc+=pct;return FOCUS_COLORS[i%FOCUS_COLORS.length]+' '+s}).join(',');
  var h='<div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">';
- h+='<div class="focus-donut" style="background:conic-gradient('+stops+')"><div class="inner"><b>'+fmtClock(total)+'</b><span class="tiny muted">'+esc(centerLabel||'总专注')+'</span></div></div>';
- h+='<div style="flex:1;min-width:110px;">'+keys.map(function(k,i){return '<div class="row" style="padding:3px 0"><span class="dot" style="background:'+FOCUS_COLORS[i%FOCUS_COLORS.length]+'"></span><span class="grow tiny">'+esc(k)+'</span><span class="tiny muted">'+Math.round(by[k]/total*100)+'% · '+fmtClock(by[k])+'</span></div>'}).join('')+'</div></div>';
+ h+='<div class="focus-donut" style="background:conic-gradient('+stops+')"><div class="inner"><b>'+fmtSecClock(total)+'</b><span class="tiny muted">'+esc(centerLabel||'总专注')+'</span></div></div>';
+ h+='<div style="flex:1;min-width:110px;">'+keys.map(function(k,i){return '<div class="row" style="padding:3px 0"><span class="dot" style="background:'+FOCUS_COLORS[i%FOCUS_COLORS.length]+'"></span><span class="grow tiny">'+esc(k)+'</span><span class="tiny muted">'+Math.round(by[k]/total*100)+'% · '+fmtSecClock(by[k])+'</span></div>'}).join('')+'</div></div>';
  return h+'</div>';
 }
 function focusStatsRender(){
@@ -11213,7 +11171,7 @@ function focusStatsRender(){
  var hd=logs.filter(function(x){return x.done}).length,up=logs.filter(function(x){return x.mode==='up'}).length,dn=logs.length-up;
  var h='<div class="card tight" style="margin-bottom:10px"><div class="row"><span class="tiny muted">'+esc(title)+'</span><span>';
  if(tab!=='day')h+='<button class="btn sm" data-act="focus-range" data-v="-1" style="padding:3px 9px">‹</button> <button class="btn sm" data-act="focus-range" data-v="1" style="padding:3px 9px">›</button>';
- h+='</span></div><div style="font-size:24px;font-weight:600;margin:2px 0;color:var(--teal)">'+fmtClock(total)+'</div><div class="tiny muted">'+logs.length+' 段 · 完成 '+hd+' 段 · ⏱正计时 '+up+' / ⏳倒计时 '+dn+'</div></div>';
+ h+='</span></div><div style="font-size:24px;font-weight:600;margin:2px 0;color:var(--teal)">'+fmtSecClock(total)+'</div><div class="tiny muted">'+logs.length+' 段 · 完成 '+hd+' 段 · ⏱正计时 '+up+' / ⏳倒计时 '+dn+'</div></div>';
  h+='<div class="card tight" style="margin-bottom:10px"><div class="tiny muted" style="margin-bottom:8px">专注模块分布</div>'+focusDonutHTML(by,total,'总专注')+'</div>';
  if(tab==='day'){
   var days=[],max=1;
@@ -11258,8 +11216,8 @@ function timerRender(){
  var tm=UI.timer;if(!tm)return;
  var avg=tm.limit/Math.max(1,tm.count);
  var h='<h2>限时训练 · '+esc(tm.mod)+'</h2>';
- h+='<div class="card tight"><div class="row"><span class="pill teal">第 '+(tm.idx+1)+' / '+tm.count+' 题</span><span class="small muted">总用时 <b id="tm-clock">'+fmtClock(tm.sec)+'</b> / '+fmtClock(tm.limit)+'</span></div>';
- h+='<div class="tiny muted" style="margin-top:6px;">本题 <b id="tm-cur">0:00</b> · 平均 '+fmtClock(Math.round(avg))+' · 超时 '+tm.records.filter(function(x){return x.over}).length+' 道</div>';
+ h+='<div class="card tight"><div class="row"><span class="pill teal">第 '+(tm.idx+1)+' / '+tm.count+' 题</span><span class="small muted">总用时 <b id="tm-clock">'+fmtSecClock(tm.sec)+'</b> / '+fmtSecClock(tm.limit)+'</span></div>';
+ h+='<div class="tiny muted" style="margin-top:6px;">本题 <b id="tm-cur">0:00</b> · 平均 '+fmtSecClock(Math.round(avg))+' · 超时 '+tm.records.filter(function(x){return x.over}).length+' 道</div>';
  h+='<div class="tiny muted" id="tm-warn" style="display:none;color:var(--red);margin-top:6px;">已超过目标总时长</div></div>';
  h+='<div class="grid2" style="margin-top:10px;"><button class="btn primary" data-act="timer-next">下一题（记用时）</button><button class="btn" data-act="timer-done">结束</button></div>';
  h+='<div class="tiny muted" style="margin-top:8px;">关掉弹层会停止计时；没点「下一题」的最后一题，结束时按 0 秒补记，不会算超时。</div>';
@@ -11269,8 +11227,8 @@ function timerRender(){
  tm.interval=setInterval(function(){
   if(!UI.timer||UI.timer!==tm){clearInterval(tm.interval);return}
   tm.sec=Math.floor((Date.now()-tm.startedAt)/1000);
-  var e=document.getElementById('tm-clock');if(e)e.textContent=fmtClock(tm.sec);
-  var c=document.getElementById('tm-cur');if(c)c.textContent=fmtClock(Math.floor((Date.now()-tm.qStart)/1000));
+  var e=document.getElementById('tm-clock');if(e)e.textContent=fmtSecClock(tm.sec);
+  var c=document.getElementById('tm-cur');if(c)c.textContent=fmtSecClock(Math.floor((Date.now()-tm.qStart)/1000));
   var w=document.getElementById('tm-warn');if(w)w.style.display=tm.sec>tm.limit?'block':'none';
  },250);
 }
@@ -11287,8 +11245,8 @@ function timerFinish(){
  if(tm.interval){clearInterval(tm.interval);tm.interval=null}
  while(tm.records.length<tm.count)tm.records.push({no:tm.records.length+1,sec:0,over:false});
  var over=tm.records.filter(function(x){return x.over}),h='<h2>限时训练完成</h2>';
- h+='<div class="note" style="margin-bottom:10px;">'+esc(tm.mod)+' · '+tm.records.length+' 题 · 总用时 '+fmtClock(tm.sec)+' · <b>'+over.length+'</b> 道超时题</div>';
- h+='<div class="row" style="flex-wrap:wrap;gap:4px;margin-bottom:10px;">'+tm.records.map(function(r){return '<span class="pill '+(r.over?'amber':'teal')+'">'+r.no+' · '+fmtClock(r.sec)+'</span>'}).join('')+'</div>';
+ h+='<div class="note" style="margin-bottom:10px;">'+esc(tm.mod)+' · '+tm.records.length+' 题 · 总用时 '+fmtSecClock(tm.sec)+' · <b>'+over.length+'</b> 道超时题</div>';
+ h+='<div class="row" style="flex-wrap:wrap;gap:4px;margin-bottom:10px;">'+tm.records.map(function(r){return '<span class="pill '+(r.over?'amber':'teal')+'">'+r.no+' · '+fmtSecClock(r.sec)+'</span>'}).join('')+'</div>';
  h+='<button class="btn wide" data-act="timer-to-mistake">把 '+over.length+' 道超时题记进错题本</button>';
  h+='<button class="btn wide" data-act="timer-to-note" style="margin-top:8px;">把这次训练记成知识点</button>';
  h+='<button class="btn wide" data-act="timer-close" style="margin-top:8px;">关闭</button>';
