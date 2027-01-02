@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v315';
+var APP_VER='v316';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -984,9 +984,9 @@ var AI_HANDOFF_SKILL=[
 ].join('\n');
 
 var DR_SL_SCORES=[{k:'points',name:'要点契合度',max:5},{k:'structure',name:'逻辑结构力',max:2},{k:'summary',name:'归纳概括力',max:3},{k:'counter',name:'对策有效性',max:2},{k:'language',name:'语言规范性',max:2},{k:'neat',name:'卷面与字数',max:1}];
-var DR_SCHEMA_NOTE='字段口径与「考公诊断与重排」5 项一一对应：wake=起床时间(HH:MM)；done/total=今日完成数/应完成数(自动读今日安排打勾，可手填覆盖)；xingce=行测各模块[{module,total,correct,minutes,overtime}]；politics=政治理论{total,correct,minutes,pitfalls}；shenlun=申论{type,full,score,misses}（照抄小程序：题型 + 预计得分/满分 + 遗漏要点；不再填六项评分，旧数据里可能残留 scores 字段可忽略）；recite=背诵历史字段（不再手填张数与达标，用户无实测个数）；note=自由备注。缺项留空，不要臆测。';
+var DR_SCHEMA_NOTE='字段口径与「考公诊断与重排」5 项一一对应：wake=起床时间(HH:MM)；done/total=今日完成数/应完成数(自动读今日安排打勾，可手填覆盖)；xingce=行测各模块[{module,total,correct,minutes,overtime}]；politics=政治理论{total,correct,minutes,pitfalls}；shenlun=申论{type,full,score,minutes,misses}（照抄小程序：题型 + 预计得分/满分 + 遗漏要点；不再填六项评分，旧数据里可能残留 scores 字段可忽略）；focusProjects=当天「开始专注」按项目汇总的真实时长[{project,kind,minutes,logs}]（自动读取 ST.focusLog，手动改下方各项目用时不会被覆盖）；recite=背诵历史字段（不再手填张数与达标，用户无实测个数）；note=自由备注。缺项留空，不要臆测。';
 function drEmpty(date){
- return {date:date,wake:'',done:null,total:null,doneAuto:true,xingce:[],politics:{total:null,correct:null,minutes:null,pitfalls:''},shenlun:{type:'',full:null,score:null,scores:{points:null,structure:null,summary:null,counter:null,language:null,neat:null},misses:'',points:null,hits:null},recite:{cards:null,passed:''},note:'',updatedAt:'',source:'manual'};
+ return {date:date,wake:'',done:null,total:null,doneAuto:true,xingce:[],politics:{total:null,correct:null,minutes:null,pitfalls:''},shenlun:{type:'',full:null,score:null,minutes:null,scores:{points:null,structure:null,summary:null,counter:null,language:null,neat:null},misses:'',points:null,hits:null},focusProjects:[],recite:{cards:null,passed:''},note:'',updatedAt:'',source:'manual'};
 }
 function drNum(x){if(x===''||x==null||x===undefined)return null;var n=Number(x);return isFinite(n)?n:null}
 function drOf(date){
@@ -998,10 +998,11 @@ function drOf(date){
  o.politics=Object.assign({},e.politics,r.politics||{});
  ['total','correct','minutes'].forEach(function(k){o.politics[k]=drNum(o.politics[k])});
  o.shenlun=Object.assign({},e.shenlun,r.shenlun||{});
- ['full','score','points','hits'].forEach(function(k){o.shenlun[k]=drNum(o.shenlun[k])});
+ ['full','score','minutes','points','hits'].forEach(function(k){o.shenlun[k]=drNum(o.shenlun[k])});
  o.shenlun.scores=Object.assign({},e.shenlun.scores,r.shenlun.scores||{});
  DR_SL_SCORES.forEach(function(c){o.shenlun.scores[c.k]=drNum(o.shenlun.scores[c.k])});
  o.shenlun.misses=String(r.shenlun.misses||'');
+ o.focusProjects=Array.isArray(r.focusProjects)?r.focusProjects.filter(function(x){return x&&typeof x==='object'}).map(function(x){return {project:String(x.project||''),kind:String(x.kind||''),minutes:drNum(x.minutes),logs:drNum(x.logs)}}):[];
  o.recite=Object.assign({},e.recite,r.recite||{});o.recite.cards=drNum(o.recite.cards);
  o.note=String(r.note||'');o.updatedAt=r.updatedAt||'';o.source=r.source||'manual';
  return o;
@@ -1018,7 +1019,8 @@ function drTaskStats(date){
  }catch(e){}
  return {done:Math.round(done),total:total};
 }
-/* v295：从当日「今日题单」交卷 + 背诵实测预填复盘（行测模块 / 政治理论 / 背诵与检测达标） */
+/* v316：开始专注时读取项目内容（label/归类/题单 id），结束时按真实 sec 入 focusLog；
+   今日复盘按项目汇总真实时长并自动预填到对应模块的「用时(分)」。 */
 function drDrillModule(title){
  var s=String(title||'');
  if(/政治/.test(s))return {kind:'politics',module:'政治理论'};
@@ -1029,6 +1031,58 @@ function drDrillModule(title){
  if(/判断/.test(s))return {kind:'xingce',module:'判断推理'};
  return null;
 }
+function drDrillKind(title){
+ var s=String(title||'');
+ if(/申论/.test(s))return '申论';
+ if(/背诵|闪卡|规范词|默写|常识/.test(s)&&!/政治/.test(s))return /常识/.test(s)?'常识':'其他';
+ var m=drDrillModule(s);
+ return m?m.module:'其他';
+}
+function drFocusEntries(date){var d=date||today();return (ST.focusLog||[]).filter(function(x){return x&&x.date===d})}
+function drFocusProjects(date){
+ var logs=drFocusEntries(date),agg={},total=0;
+ logs.forEach(function(x){
+  var kind=x.projectKind||drDrillKind(x.label||x.project)||'其他';
+  var project=x.label||x.project||'自由专注';
+  var key=kind+'|'+project,mins=Math.round(num(x.sec)/60);
+  if(!agg[key])agg[key]={project:project,kind:kind,minutes:0,logs:0,drillId:x.drillId||''};
+  agg[key].minutes+=mins;agg[key].logs++;total+=mins;
+ });
+ return {items:Object.keys(agg).map(function(k){return agg[k]}).sort(function(a,b){return b.minutes-a.minutes}),total:total,count:logs.length};
+}
+function drFocusMinutesByKind(date){
+ var o={};drFocusProjects(date).items.forEach(function(x){o[x.kind]=(o[x.kind]||0)+x.minutes});return o;
+}
+function drFocusByDrill(date){
+ var o={};drFocusEntries(date).forEach(function(x){if(x.drillId)o[x.drillId]=(o[x.drillId]||0)+Math.round(num(x.sec)/60)});return o;
+}
+/* 把当天专注时长预填进复盘草稿各项目用时：空值必填，force=true 时连之前自动填的一起刷新，手改值保留 */
+function drFocusPrefill(date,draft,force){
+ var d=date||today(),fp=drFocusProjects(d),by={};
+ fp.items.forEach(function(x){by[x.kind]=(by[x.kind]||0)+x.minutes});
+ draft.focusProjects=fp.items;
+ var auto=UI.drFocusAuto=UI.drFocusAuto||{},touched=0;
+ function put(key,cur,set,autoKey){
+  var v=by[key];if(v==null)return;autoKey=autoKey||key;
+  if(cur==null||(force&&auto[d+'|'+autoKey])){set(v);auto[d+'|'+autoKey]=true;touched++}
+ }
+ /* 政治理论有独立卡片④，不进③行测模块行 */
+ var mods=Object.keys(by).filter(function(k){return k!=='政治理论'&&(XC||[]).some(function(m){return m.name===k})});
+ if(!draft.xingce||!draft.xingce.length){
+  if(mods.length){draft.xingce=mods.map(function(k){return {module:k,total:null,correct:null,minutes:by[k],overtime:null}});mods.forEach(function(k){auto[d+'|xc|'+k]=true});touched+=mods.length}
+ }else{
+  draft.xingce.forEach(function(row){if(row.module)put(row.module,row.minutes,function(v){row.minutes=v},'xc|'+row.module)});
+  mods.forEach(function(k){
+   if(!draft.xingce.some(function(r){return r.module===k})){
+    draft.xingce.push({module:k,total:null,correct:null,minutes:by[k],overtime:null});auto[d+'|xc|'+k]=true;touched++;
+   }
+  });
+ }
+ if(draft.politics)put('政治理论',draft.politics.minutes,function(v){draft.politics.minutes=v});
+ if(draft.shenlun)put('申论',draft.shenlun.minutes,function(v){draft.shenlun.minutes=v});
+ return {touched:touched,items:fp.items,total:fp.total,count:fp.count};
+}
+/* v295：从当日「今日题单」交卷 + 背诵实测预填复盘（行测模块 / 政治理论 / 背诵与检测达标） */
 function drParseScorePair(s){
  var m=String(s||'').match(/(\d+(?:\.\d+)?)\s*[\/／]\s*(\d+(?:\.\d+)?)/);
  if(m)return {correct:Number(m[1]),total:Number(m[2])};
@@ -1037,10 +1091,13 @@ function drParseScorePair(s){
 }
 function drPrefillFromDrills(date){
  var d=date||today(),c=classState(),ds=c.drills[d]||[],lg=c.log[d]||{};
+ var fmins=drFocusMinutesByKind(d),fdrill=drFocusByDrill(d);
  var xc={},pol=null,polPass=null,sl=null,notes=[];
  ds.forEach(function(x){
   var rec=lg[x.id];if(!rec||!rec.submitted)return;
-  var sp=drParseScorePair(rec.score),mins=num(x.mins)||null,mod=drDrillModule(x.title);
+  var sp=drParseScorePair(rec.score),mod=drDrillModule(x.title);
+  /* v316：用时优先取「开始专注」真实时长（按题单 id 或模块归类），没有专注记录才回退题单限时 */
+  var mins=fdrill[x.id]!=null?fdrill[x.id]:((mod&&fmins[mod.module]!=null)?fmins[mod.module]:(num(x.mins)||null));
   if(mod){
    if(mod.kind==='politics'){
     pol={total:sp.total,correct:sp.correct,minutes:mins,pitfalls:''};
@@ -1055,7 +1112,8 @@ function drPrefillFromDrills(date){
    notes.push(mod.module+' '+(rec.score||'—')+(rec.pass?' 达标':' 未达标'));
   }else if(/申论/.test(String(x.title||''))){
    var tm=String(x.title).match(/归纳概括|综合分析|提出对策|应用文|大作文/);
-   sl={type:tm?tm[0]:'',correct:sp.correct,total:sp.total,pass:!!rec.pass,score:rec.score};
+   sl={type:tm?tm[0]:'',correct:sp.correct,total:sp.total,pass:!!rec.pass,score:rec.score,
+       minutes:fdrill[x.id]!=null?fdrill[x.id]:(fmins['申论']!=null?fmins['申论']:null)};
   }
  });
  var rs=(d===today())?reciteSessionStats():{total:0,good:0,hard:0,again:0,minutes:0};
@@ -1118,12 +1176,13 @@ function drHandoffPack(){
   fieldGuide:DR_SCHEMA_NOTE,
   reviews:drRecent(7),
   plan:drPlanSummary(),
+  focusProjects:drFocusProjects(today()),
   imported:drHandoffExtras()
  };
  var h='# 考公罗盘 · 每日复盘 AI 交接包\n\n生成时间：'+pack.generatedAt+' · 版本：'+APP_VER+' · 目标线 210（行测115+申论95，陕西300分制）\n\n';
  h+='## 一、给 AI 的话术（必读）\n\n'+AI_HANDOFF_SKILL+'\n\n';
  h+='## 二、我的每日复盘数据（最近 7 天，机器可读）\n\n字段说明：'+DR_SCHEMA_NOTE+'\n\n```json\n'+JSON.stringify(pack,null,2)+'\n```\n\n';
- h+='## 三、回写格式（别的 AI 录入用）\n\n如果要替我录入某天复盘，只输出一个 json 代码块，结构如下（可只含要录入的日期；字段可只填有的，缺项留空）：\n\n```json\n{"schema":"kaogong-daily-review/v1","reviews":[{"date":"'+today()+'","wake":"","done":null,"total":null,"xingce":[],"politics":{"total":null,"correct":null,"minutes":null,"pitfalls":""},"shenlun":{"type":"","full":null,"score":null,"misses":""},"note":""}]}\n```\n\n';
+ h+='## 三、回写格式（别的 AI 录入用）\n\n如果要替我录入某天复盘，只输出一个 json 代码块，结构如下（可只含要录入的日期；字段可只填有的，缺项留空）：\n\n```json\n{"schema":"kaogong-daily-review/v1","reviews":[{"date":"'+today()+'","wake":"","done":null,"total":null,"xingce":[],"politics":{"total":null,"correct":null,"minutes":null,"pitfalls":""},"shenlun":{"type":"","full":null,"score":null,"minutes":null,"misses":""},"focusProjects":[],"note":""}]}\n```\n\n';
  h+='把这段贴回 APP「记卷 → 每日复盘 → 粘贴 AI 录入」即可入库，并自动云同步到手机/平板/电脑端。\n\n';
  h+='## 四、给有仓库权限的 AI：直接读写云端\n\n私有同步仓库 eiheiha/kaogong-sync 的 data.json 即为同一份数据：{_ts:毫秒时间戳,_device:设备名,_app:版本,data:ST}，其中 data.dailyReviews 是按日期索引的复盘、data.mistakes 是全部错题、data.notes 是全部知识点（含闪卡与从错题提炼的知识点）、data.classMode.log 是题单交卷实测、data.overdueArchived 是归档旧账。题目截图在仓库 kindle-imgs/index.json 按 imgId/stemImgId/answerImgId 索引。读取直接解码 gzip+base64；写入需保留 data 里的其它字段，gzip 后 base64 PUT，带 sha 与更大的 _ts。为避免和手机抢写，优先走 APP 内粘贴录入。\n\n';
  h+='## 五、错题与知识点怎么读\n\n上面的 imported 已带「最近 3 天导入的错题与知识点摘要（各最多 60 条）」、全量错题的模块/错因/来源分布，以及近 3 天题单交卷实测 drillLogs。错题的 sourceDetail（如背诵手册 PDF 第196–202页、资20 第83篇）可直接定位回炉范围；notes 的 mistakeId 指向对应错题；需要完整题干与图片时按第四节读云端 data.mistakes 与 kindle-imgs/index.json。\n';
@@ -2120,7 +2179,7 @@ function classDrillHTML(d){
 function classDrillFocusSheet(d,id){
  var x=classFindDrill(d,id);if(!x)return;
  var key=classDrillLinks(d)[id],w=classDrillWindow(d,x),mn=num(x.mins)||25;
- UI.focusDraft={mode:'down',min:mn,taskKey:key,taskLabel:x.title,customMin:'',drill:{d:d,id:id}};
+ UI.focusDraft={mode:'down',min:mn,taskKey:key,taskLabel:x.title,customMin:'',drill:{d:d,id:id},projectKind:drDrillKind(x.title),drillId:id,drillDate:d};
  var h='<h2>开始专注 · 题单</h2><div class="note blue" style="margin-bottom:10px;"><b>'+esc(x.title)+'</b><br>'
   +(w.label?'规定时段 <b>'+esc(w.label)+'</b> · ':'')+'限时 <b>'+mn+' 分钟</b> · 达标 '+esc(x.target||'—')+'<br>'
   +(classGraceDay(d)?'今晚不判超时，按按时档计分；':'按时交卷达标 +30 / 未达标 +10 两，超时达标 +15 / 未达标 0 两；')
@@ -6703,7 +6762,8 @@ function drCollectForm(){
  return {
   wake:g('dr-wake'),done:drNum(g('dr-done')),total:drNum(g('dr-total')),xingce:xc,
   politics:{total:drNum(g('dr-pol-t')),correct:drNum(g('dr-pol-c')),minutes:drNum(g('dr-pol-m')),pitfalls:g('dr-pol-p')},
-  shenlun:(function(){var old=(UI.drDraft&&UI.drDraft.shenlun&&UI.drDraft.shenlun.scores)||drOf(UI.drDate).shenlun.scores||{};return {type:g('dr-sl-type'),full:drNum(g('dr-sl-full')),score:drNum(g('dr-sl-score')),scores:old,misses:g('dr-sl-miss')}})(),
+  shenlun:(function(){var old=(UI.drDraft&&UI.drDraft.shenlun&&UI.drDraft.shenlun.scores)||drOf(UI.drDate).shenlun.scores||{};return {type:g('dr-sl-type'),full:drNum(g('dr-sl-full')),score:drNum(g('dr-sl-score')),minutes:drNum(g('dr-sl-m')),scores:old,misses:g('dr-sl-miss')}})(),
+  focusProjects:(UI.drDraft&&UI.drDraft.focusProjects)||drOf(UI.drDate).focusProjects||drFocusProjects(UI.drDate).items,
   recite:(UI.drDraft&&UI.drDraft.recite)||drOf(UI.drDate).recite||{cards:null,passed:''},
   note:g('dr-note'),source:'manual'
  };
@@ -6759,15 +6819,29 @@ function renderDailyReview(){
  if(!UI.drDate)UI.drDate=today();
  if(!UI.drDraft){var cached=drDraftLoad(UI.drDate);if(cached)UI.drDraft=cached}
  var r=UI.drDraft||drOf(UI.drDate),saved=!!((ST.dailyReviews||{})[UI.drDate]);
+ /* v316：打开复盘即自动读取当天「开始专注」的真实项目时长，只填空值，手填过的不覆盖 */
+ var fp=drFocusPrefill(UI.drDate,r);
  var at=drTaskStats(UI.drDate),isAuto=r.doneAuto!==false;
  var dv=isAuto?at.done:r.done,tv=isAuto?at.total:r.total,rate=drRate({done:dv,total:tv});
  var h='<div class="head"><h1>每日复盘 · AI 交接</h1><button class="btn sm" data-act="aiw-open">🧭 换 AI 全流程</button><button class="btn sm" data-act="daily-back">返回记卷</button></div>';
- h+='<div class="note blue" style="margin-bottom:10px"><b>草稿自动暂存</b>：切换日期或退出再回来，没点保存的内容仍在。点「↻ 从题单预填」带出交卷的模块正确率与申论得分/题型；点「📋 粘贴评分自动填」把小程序批改文本贴进来自动拆出得分/满分＋题型＋遗漏要点；点「复制给 AI」打包话术＋近 7 天复盘＋最近导入错题/知识点＋题单实测。保存后自动云同步。</div>';
+ h+='<div class="note blue" style="margin-bottom:10px"><b>草稿自动暂存</b>：切换日期或退出再回来，没点保存的内容仍在。点「开始专注」时会自动读取项目内容与限时，结束后按真实用时记下；进复盘页即自动把各项目时长预填到下方「用时(分)」，也可点「↻ 用专注记录刷新」。点「↻ 从题单预填」带出交卷的模块正确率与申论得分/题型；点「📋 粘贴评分自动填」把小程序批改文本贴进来自动拆出得分/满分＋题型＋遗漏要点；点「复制给 AI」打包话术＋近 7 天复盘＋最近导入错题/知识点＋题单实测。保存后自动云同步。</div>';
  h+='<button class="btn primary wide" data-act="daily-copy-pack" style="margin-bottom:8px">📋 复制给 AI（话术 + 数据，一键交接）</button>';
  h+='<div class="grid2" style="margin-bottom:12px"><button class="btn" data-act="daily-import-sheet">🤖 粘贴 AI 录入</button><button class="btn" data-act="daily-skill-sheet">📄 话术 skill</button></div>';
  h+='<div class="card"><div class="row" style="align-items:center"><span style="font-weight:600">复盘日期</span><input type="date" id="dr-date" value="'+esc(UI.drDate)+'" style="flex:1;margin-left:8px"><span class="pill '+(saved?'teal':'gray')+'">'+(saved?'已存':'未填')+'</span></div></div>';
- /* 1 起床 + 2 完成率（对应诊断口径前两项） */
+ /* 1 起床 */
  h+='<div class="card"><div class="head" style="margin-bottom:8px"><h2>① 起床时间</h2><span class="tiny muted">与作息渐进对照</span></div><input type="time" id="dr-wake" value="'+drVal(r.wake)+'"></div>';
+ /* v316 项目时长：从开始专注记录自动读取 */
+ h+='<div class="card"><div class="head" style="margin-bottom:8px;flex-wrap:nowrap;gap:6px"><h2 style="white-space:nowrap">⏱ 项目时长</h2><div class="row" style="gap:6px;flex:none"><span class="pill '+(fp.items.length?'teal':'gray')+'">'+(fp.items.length?fp.total+' 分 · '+fp.count+' 次':'未记录')+'</span><button class="btn sm" data-act="daily-focus-refresh" style="white-space:nowrap">↻ 刷新</button></div></div>'
+  +'<div class="tiny muted" style="margin-bottom:8px">按「开始专注」真实计时汇总，自动预填到 ③行测 / ④政治 / ⑤申论 的「用时(分)」；手改过的值不会被覆盖。</div>';
+ if(!fp.items.length){
+  h+='<div class="tiny muted">这天没有专注记录。学习时在「今日安排 / 今日题单」点「⏱ 开始专注」，结束记耗时后这里就会带出时长。</div>';
+ }else{
+  fp.items.forEach(function(x){
+   h+='<div class="row" style="padding:5px 0;border-top:.5px solid var(--line)"><span class="grow small">'+esc(x.project)+'</span><span class="pill blue" style="margin:0 6px 0 0">'+esc(x.kind)+'</span><b class="small">'+num(x.minutes)+' 分</b><span class="tiny muted" style="margin-left:6px">'+num(x.logs)+' 次</span></div>';
+  });
+ }
+ h+='</div>';
+ /* 2 完成率（对应诊断口径前两项） */
  h+='<div class="card"><div class="head" style="margin-bottom:8px"><h2>② 任务完成率</h2><span class="pill '+(rate==null?'gray':(rate>=70?'teal':'amber'))+'">'+(rate==null?'未填':rate+'%')+'</span></div><div class="tiny muted" style="margin-bottom:8px">'+(isAuto?'自动读取「今日安排」打勾：'+at.done+' / '+at.total+' 条（手动改数字即转为手填）':'当前为手填；可点「恢复自动读取」改回按打勾计算。')+'</div><div class="grid2"><div class="field" style="margin:0"><label>已完成条数</label><input type="number" inputmode="numeric" id="dr-done" value="'+drVal(dv)+'" placeholder="—"></div><div class="field" style="margin:0"><label>应完成条数</label><input type="number" inputmode="numeric" id="dr-total" value="'+drVal(tv)+'" placeholder="—"></div></div><div class="row" style="margin-top:8px"><button class="btn sm grow" data-act="daily-done-refresh">↻ 用今日打勾刷新</button>'+(isAuto?'':'<button class="btn sm primary grow" data-act="daily-done-auto">恢复自动读取</button>')+'</div></div>';
  /* 3 行测各模块正确率与超时题数 */
  var xcRows=(r.xingce&&r.xingce.length)?r.xingce:[{module:'',total:null,correct:null,minutes:null,overtime:null}];
@@ -6785,6 +6859,7 @@ function renderDailyReview(){
  var sl=r.shenlun||{};
  h+='<div class="card"><div class="head" style="margin-bottom:8px"><h2>⑤ 申论 · 批改得分</h2><div class="row" style="gap:6px"><button class="btn sm" data-act="daily-prefill-drills">↻ 从题单预填</button><button class="btn sm primary" data-act="daily-sl-paste">📋 粘贴评分自动填</button></div></div><div class="tiny muted" style="margin-bottom:8px">只记题型＋得分/满分＋遗漏要点；评分标准常变，不再填六项评分。</div>';
  h+='<div class="grid2"><div class="field" style="margin:0"><label>题型</label><select id="dr-sl-type"><option value="">选择题型</option>'+['归纳概括','综合分析','提出对策','应用文','大作文','整卷'].map(function(t){return '<option '+(sl.type===t?'selected':'')+' value="'+t+'">'+t+'</option>'}).join('')+((sl.type&&['归纳概括','综合分析','提出对策','应用文','大作文','整卷'].indexOf(sl.type)<0)?'<option selected value="'+esc(sl.type)+'">'+esc(sl.type)+'</option>':'')+'</select></div><div class="field" style="margin:0"><label>预计得分 / 满分</label><div class="row" style="gap:6px"><input type="number" step="0.1" inputmode="decimal" id="dr-sl-score" value="'+drVal(sl.score)+'" placeholder="得分"><span class="tiny muted">/</span><input type="number" step="0.1" inputmode="decimal" id="dr-sl-full" value="'+drVal(sl.full)+'" placeholder="满分"></div></div></div>';
+ h+='<div class="field" style="margin-top:8px"><label>用时(分) <span class="tiny muted">（来自「开始专注」真实计时，可手改）</span></label><input type="number" step="0.1" inputmode="decimal" id="dr-sl-m" value="'+drVal(sl.minutes)+'" placeholder="—"></div>';
  h+='<div class="field" style="margin-top:8px"><label>遗漏要点 / 改进方向（可贴小程序「问题与改进建议」）</label><textarea id="dr-sl-miss" style="min-height:70px" placeholder="例：漏设立基金、红色力量、需求资源对接；分类交叉…">'+drVal(sl.misses)+'</textarea></div></div>';
  /* 备注（不再填背诵张数与检测达标：无实测个数，不臆测） */
  h+='<div class="card"><div class="head" style="margin-bottom:8px"><h2>补充 · 状态与备注</h2><span class="tiny muted">背诵个数不显示就留空</span></div><div class="field"><label>今天卡在哪 / 明天想怎么调（自由写）</label><textarea id="dr-note" style="min-height:66px" placeholder="例：资料分析前两篇超时，明天先限时再对答案；起床有点晚，中午补了 20 分钟">'+drVal(r.note)+'</textarea></div><button class="btn primary wide" data-act="daily-save" style="margin-top:10px">保存今日复盘</button></div>';
@@ -6804,6 +6879,16 @@ function renderDailyReview(){
    var t=e.target;if(!t||!/^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName))return;
    if(t.id==='dr-date'&&/^\d{4}-\d{2}-\d{2}$/.test(t.value)){
     drSnapshot();drDraftSave(UI.drDate,UI.drDraft);UI.drDate=t.value;UI.drDraft=null;renderAdd();return;
+   }
+   /* v316：手改任何项目用时即解除该项目的自动跟随，刷新不再覆盖 */
+   if(UI.drFocusAuto){
+    var ak=null;
+    if(t.getAttribute&&t.getAttribute('data-xc-k')==='minutes'){
+     var rr=t.closest('[data-xc-i]'),mn=rr&&rr.querySelector('[data-xc-k="module"]');
+     if(mn&&mn.value)ak='xc|'+mn.value;
+    }else if(t.id==='dr-pol-m')ak='政治理论';
+    else if(t.id==='dr-sl-m')ak='申论';
+    if(ak)delete UI.drFocusAuto[UI.drDate+'|'+ak];
    }
    clearTimeout(drDraftTimer);
    drDraftTimer=setTimeout(function(){try{drSnapshot();drDraftSave(UI.drDate,UI.drDraft)}catch(err){}},250);
@@ -10840,7 +10925,7 @@ function taskFocusSheet(key,est,label){
  /* 预填时长口径：按钮传来的「这段时间规定的分钟数」优先（背诵时段 est=0 但 dispEst=时段长），
     其次这条任务的显示时长/预估；都不存在才用 25。背诵 15 分钟不能再回退成 25。 */
  var mn=num(est)||num(hit&&hit.dispEst)||num(hit&&hit.est)||num(x&&x.dispEst)||num(x&&x.est)||25;
- UI.focusDraft={mode:'down',min:mn,taskKey:key,taskLabel:label,customMin:''};
+ UI.focusDraft={mode:'down',min:mn,taskKey:key,taskLabel:label,customMin:'',projectKind:drDrillKind(label)};
  var h='<h2>开始专注</h2>';
  h+='<div class="note blue" style="margin-bottom:10px;">即将专注：<b>'+esc(label)+'</b><br>这段时间计划 <b>'+mn+' 分钟</b>。确认后自动关联这条任务并开始倒计时，到点响铃；结束时问你有没有做完，选完成才给任务打勾。</div>';
  h+='<div class="field"><label>专注时长（分钟）</label><div class="chips">'+[15,25,45,60,90].map(function(n){return '<button class="chip'+(!UI.focusDraft.customMin&&n===mn?' on':'')+'" data-act="focus-min" data-v="'+n+'">'+n+'</button>'}).join('')+'</div>'
@@ -10934,7 +11019,7 @@ function focusGo(){
   }
   if(!(num(d.min)>=1&&num(d.min)<=600))d.min=25; // 兜底：预设被清空且没填自定义时用 25
  }
- UI.focus={mode:d.mode,target:d.mode==='down'?d.min*60:0,minutes:d.min,key:key,label:label||'自由专注',module:module,acc:0,pausedAt:Date.now(),paused:false,tick:null,warned:false,restStart:0,restSec:0,laps:[],drill:d.drill||null};
+ UI.focus={mode:d.mode,target:d.mode==='down'?d.min*60:0,minutes:d.min,key:key,label:label||'自由专注',module:module,projectKind:d.projectKind||drDrillKind(label),drillId:d.drillId||'',drillDate:d.drillDate||'',acc:0,pausedAt:Date.now(),paused:false,tick:null,warned:false,restStart:0,restSec:0,laps:[],drill:d.drill||null};
  UI.focusDraft=null;   /* 下一次从专注板块进来不继承这条任务的预置 */
  hideSheet();
  focusHUDCreate();
@@ -11055,7 +11140,7 @@ function focusFinish(){
   var lastCum=f.laps[f.laps.length-1].cum;
   if(s-lastCum>=60){f.laps.push({no:f.laps.length+1,cum:s,sec:s-lastCum});autoLap=true}
  }
- UI.focusPending={sec:s,key:f.key,label:f.label,module:f.module,mode:f.mode,minutes:f.minutes,target:f.target,over:over,restSec:f.restSec+(f.paused?Math.floor((Date.now()-f.restStart)/1000):0),laps:(f.laps||[]).slice(),autoLap:autoLap,drill:f.drill||null};
+ UI.focusPending={sec:s,key:f.key,label:f.label,module:f.module,projectKind:f.projectKind||drDrillKind(f.label),drillId:f.drillId||'',drillDate:f.drillDate||'',mode:f.mode,minutes:f.minutes,target:f.target,over:over,restSec:f.restSec+(f.paused?Math.floor((Date.now()-f.restStart)/1000):0),laps:(f.laps||[]).slice(),autoLap:autoLap,drill:f.drill||null};
  var hud=document.getElementById('focushud');if(hud)hud.remove();UI.focus=null;
  var fb=over?'<div class="note" style="background:var(--amberbg);color:var(--amber);margin-bottom:10px;">⏰ 目标 '+fmtClock(f.target)+' 已到，实际专注 '+fmtClock(s)+'（超出 '+(f.warned?'已响铃提醒':'')+'）。</div>'
   :(hit?'<div class="note teal" style="margin-bottom:10px;">提前完成目标 '+fmtClock(f.target)+'，实际专注 '+fmtClock(s)+'。</div>':'');
@@ -11067,7 +11152,7 @@ function focusCommit(v){
  var done=v==='1',d=today(),dp=ST.dayPlan[d]=ST.dayPlan[d]||{},actual=dp.actual=dp.actual||{};
  var k=p.key||('focus-'+uid());
  actual[k]=(num(actual[k])||0)+Math.round(p.sec/60);
- ST.focusLog.push({id:uid(),date:d,sec:p.sec,key:p.key,label:p.label,module:p.module,mode:p.mode,minutes:p.minutes,target:p.target,over:!!p.over,restSec:p.restSec||0,laps:(p.laps||[]).slice(),done:done,createdAt:Date.now()});
+ ST.focusLog.push({id:uid(),date:d,sec:p.sec,key:p.key,label:p.label,module:p.module,projectKind:p.projectKind||drDrillKind(p.label),drillId:p.drillId||'',drillDate:p.drillDate||'',mode:p.mode,minutes:p.minutes,target:p.target,over:!!p.over,restSec:p.restSec||0,laps:(p.laps||[]).slice(),done:done,createdAt:Date.now()});
  if(done&&p.key&&/^t/.test(p.key))toggleDone(d,p.key);
  UI.focusPending=null;hideSheet();renderWork();toast('已记 '+fmtClock(p.sec)+(done&&p.key&&/^t/.test(p.key)?'，任务已打勾':''));
  if(p.drill)classDrillSheet(p.drill.d,p.drill.id);
@@ -11296,6 +11381,8 @@ document.addEventListener('click',function(e){
  if(a==='daily-xc-del'){drSnapshot();var xi=parseInt(el.getAttribute('data-i'),10);UI.drDraft.xingce.splice(xi,1);if(!UI.drDraft.xingce.length)UI.drDraft.xingce.push({module:'',total:null,correct:null,minutes:null,overtime:null});drDraftSave(UI.drDate,UI.drDraft);renderAdd();return}
  if(a==='daily-save'){var o=drCollectForm(),at2=drTaskStats(UI.drDate);o.doneAuto=(o.done===at2.done&&o.total===at2.total);if(drSave(UI.drDate,o)){UI.drDraft=null;drDraftClear(UI.drDate);renderAdd();toast('已保存复盘 · 自动云同步')}return}
  if(a==='daily-done-refresh'||a==='daily-done-auto'){var at3=drTaskStats(UI.drDate);drSnapshot();UI.drDraft.done=at3.done;UI.drDraft.total=at3.total;UI.drDraft.doneAuto=true;drDraftSave(UI.drDate,UI.drDraft);renderAdd();toast('已按今日安排打勾读取：'+at3.done+' / '+at3.total+' 条');return}
+ /* v316：按当天「开始专注」真实时长刷新并预填各项目用时 */
+ if(a==='daily-focus-refresh'){drSnapshot();var fr=drFocusPrefill(UI.drDate,UI.drDraft,true);drDraftSave(UI.drDate,UI.drDraft);renderAdd();toast(fr.count?('已读取 '+fr.count+' 次专注 · 共 '+fr.total+' 分，预填 '+fr.touched+' 项用时（手改值保留）'):'这天还没有「开始专注」记录');return}
  if(a==='daily-pick'){if(UI.drDraft){drSnapshot();drDraftSave(UI.drDate,UI.drDraft)}UI.drDate=el.getAttribute('data-v');UI.drDraft=null;renderAdd();return}
  if(a==='daily-copy-pack'){drCopy(drHandoffPack(),'已复制话术+近7天复盘+导入错题/知识点，贴给任意 AI');return}
  if(a==='daily-skill-sheet'){showSheet('<h2>考公诊断与重排 · AI 话术</h2><div class="note blue" style="margin-bottom:10px">任何 AI 读了这段，都会按同一口径接手诊断与重排；配合「复制给 AI」的复盘数据一起贴过去即可。</div><div style="max-height:50vh;overflow:auto;white-space:pre-wrap;font-size:12px;line-height:1.7;border:1px solid var(--line);border-radius:10px;padding:10px;background:var(--bg)">'+esc(AI_HANDOFF_SKILL)+'</div><div class="grid2" style="margin-top:10px"><button class="btn primary" data-act="daily-skill-copy">复制话术</button><button class="btn" data-act="daily-skill-dl">下载 .md</button></div><button class="btn wide" data-act="sheet-close" style="margin-top:8px">关闭</button>',true);return}
@@ -11317,9 +11404,11 @@ document.addEventListener('click',function(e){
    if(pf.shenlun.type&&!d.shenlun.type)d.shenlun.type=pf.shenlun.type;
    if(pf.shenlun.correct!=null&&d.shenlun.score==null)d.shenlun.score=pf.shenlun.correct;
    if(pf.shenlun.total!=null&&d.shenlun.full==null)d.shenlun.full=pf.shenlun.total;
+   if(pf.shenlun.minutes!=null&&d.shenlun.minutes==null)d.shenlun.minutes=pf.shenlun.minutes;
   }
+  var fm=drFocusPrefill(UI.drDate,d);
   drDraftSave(UI.drDate,d);renderAdd();
-  toast(pf.count?('已按今日题单预填 '+pf.count+' 条交卷'+(pf.note?'：'+pf.note:'')+'（手填值保留，用时按限时）'):'这天还没有已交的题单可预填');
+  toast((pf.count?('已按今日题单预填 '+pf.count+' 条交卷'+(pf.note?'：'+pf.note:'')):'这天还没有已交的题单')+(fm.count?'；已按 '+fm.count+' 次专注带入真实时长 '+fm.total+' 分':'（用时按题单限时）')+'，手填值保留');
   return;
  }
  if(a==='daily-sl-paste'){
