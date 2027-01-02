@@ -1,6 +1,6 @@
 'use strict';
 /* 当前版本号：只改这里，「我的」板块底部会同步显示；发布时 sw.js 的 CACHE 也升到对应 tjfp-vNN */
-var APP_VER='v318';
+var APP_VER='v319';
 var KEY='tjfp_v5',OLDKEY='tjfp_v3';
 var XC=[
  {key:'politics',name:'政治理论',total:20,subs:[]},
@@ -1487,7 +1487,7 @@ function drillImportApplyDay(day,mode){
 }
 function drillImportSheet(){
  UI.drImport=null;
- showSheet('<h2>⬇ 导入题单（kaogong-drills）</h2><div class="note blue" style="margin-bottom:10px">把 AI 输出的 <b>kaogong-drills json 代码块</b>整段贴进来。App 会一次落三件：题单卡、今日安排自定义块（taskKey 接线）、任务库条目；解析后<b>逐日选</b>合并 / 覆盖 / 跳过。让 AI 生成的话术见「🧭 换 AI 接手」第⑨块。</div><textarea id="drill-import-text" style="min-height:170px" placeholder=\'{"type":"kaogong-drills","version":1,"days":[…]}\'></textarea><button class="btn primary wide" data-act="drill-import-parse" style="margin-top:10px">解析并预览</button><button class="btn wide" data-act="sheet-close" style="margin-top:6px">取消</button>',true);
+ showSheet('<h2>⬇ 导入题单（kaogong-drills）</h2><button class="btn wide sm" data-act="drill-import-copyfmt" style="margin-bottom:8px;background:var(--purplebg);border-color:#DCDAF8;color:var(--purple)">📋 复制格式话术 · 直接发给 AI（日常导题单免进向导页）</button><div class="note blue" style="margin-bottom:10px">日常流程：复制话术发给 AI → AI 回一个 <b>kaogong-drills json 代码块</b> → 贴到下面。App 会一次落三件：题单卡、今日安排自定义块（taskKey 接线）、任务库条目；解析后<b>逐日选</b>合并 / 覆盖 / 跳过。完整交接流程仍在「🧭 换 AI 接手」第⑨块。</div><textarea id="drill-import-text" style="min-height:170px" placeholder=\'{"type":"kaogong-drills","version":1,"days":[…]}\'></textarea><button class="btn primary wide" data-act="drill-import-parse" style="margin-top:10px">解析并预览</button><button class="btn wide" data-act="sheet-close" style="margin-top:6px">取消</button>',true);
 }
 function drillImportRender(){
  var days=UI.drImport.days;
@@ -1962,6 +1962,15 @@ function classDrillWindow(d,x){
 /* ===== v315：今日题单时段提醒（开始 / 结束各通知一次） ===== */
 function drillAlertEnabled(){return classState().alertOn!==false}
 function drillAlertWg(){return (window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.WatchGuard)||null}
+/* v319：专注计时上流体云——开始起正计时胶囊，结束/暂停期间收掉 */
+function liveFocusSync(on){
+ try{var wg=drillAlertWg();
+  if(wg&&wg.liveFocusStart&&wg.liveFocusEnd){
+   if(on)Promise.resolve(wg.liveFocusStart({title:String((UI.focus&&UI.focus.label)||'专注中')}).catch(function(){}));
+   else Promise.resolve(wg.liveFocusEnd().catch(function(){}));
+  }
+ }catch(e){}
+}
 function drillAlertItems(d){
  d=d||today();var c=classState();if(!c.enabled||!drillAlertEnabled())return [];
  var ds=classDrillsOf(d),log=classLogOf(d),out=[];
@@ -1973,7 +1982,8 @@ function drillAlertItems(d){
   var wl=w.label||(fmtMin(w.start)+'–'+fmtMin(w.end));
   out.push({key:d+'|'+x.id+'|start',atMs:midnight+w.start*60000,kind:'start',
    title:'⏱ 题单开始 · '+title,
-   text:wl+' · 限时 '+(num(x.mins)||15)+' 分钟 · 达标 '+String(x.target||'—').slice(0,36)});
+   text:wl+' · 限时 '+(num(x.mins)||15)+' 分钟 · 达标 '+String(x.target||'—').slice(0,36),
+   liveTitle:title,chip:((num(x.mins)||15)+'分'),endMs:midnight+w.end*60000});
   out.push({key:d+'|'+x.id+'|end',atMs:midnight+w.end*60000,kind:'end',
    title:'✅ 题单时段结束 · '+title,
    text:wl+' 到点 · 记得交卷记分并复盘'});
@@ -2301,6 +2311,101 @@ function guideBarInner(t){
  h+='<div class="gd-n" style="margin-top:2px">💡 指引不算任务、不占时间轴、不影响完成率与奖学金；3 天后自动收成一行，随时可在「我的」查完整说明书。</div></div>';
  return h;
 }
+/* ===== v319：目标因果条（收起一行三段，展开四行说明；折叠态仅存会话） ===== */
+function goalChainHTML(t){
+ t=t||today();var ro=t!==today(),d=new Date(t+'T00:00:00');
+ var tg=ST.settings.target||210;
+ var p=classPhaseOf(d),dayNo=dayDiff(p.start,t)+1;
+ var info=aiwStageInfo(),win=info.win;
+ var wtxt=win+' 天窗口';
+ var ds=classDrillsOf(t),n=ds.length;
+ var open=!!UI.goalChainOpen;
+ var node='<span class="chain-node" style="display:inline-block;background:var(--purplebg,#EFEFFB);border:1px solid #DCDAF8;border-radius:8px;padding:2px 8px;font-weight:600;color:var(--purple,#5B54C8);font-size:12px">210 分<em style="font-style:normal;font-weight:400;color:#7B77B8;font-size:10.5px;margin-left:3px">行测115+申论95</em></span>';
+ var node2='<span class="chain-node" style="display:inline-block;background:var(--tealbg,#E3F2EF);border:1px solid #BFDDD6;border-radius:8px;padding:2px 8px;font-weight:600;color:var(--teal,#2E6E5E);font-size:12px">'+esc(p.name)+' 第 '+dayNo+' 天<em style="font-style:normal;font-weight:400;color:#5E8B80;font-size:10.5px;margin-left:3px">'+esc(wtxt)+'</em></span>';
+ var node3='<span class="chain-node" style="display:inline-block;background:#FFF7E8;border:1px solid #EAD9B0;border-radius:8px;padding:2px 8px;font-weight:600;color:#8A6A1C;font-size:12px">'+(ro?'那天 '+n+' 张题单':'今日 '+n+' 张题单')+'</span>';
+ var h='<div class="card" style="padding:10px 12px;margin-bottom:10px" id="goal-chain">';
+ h+='<div style="display:flex;align-items:center;gap:6px;flex-wrap:nowrap;overflow:hidden">'+node+'<span style="color:#9AA0C0;flex:none">→</span>'+node2+'<span style="color:#9AA0C0;flex:none">→</span>'+node3+'</div>';
+ if(open){
+  var first=ds.length?ds[0].title:'—';
+  var arOn=classState().alertOn!==false;
+  h+='<div style="border-top:1px dashed var(--line);margin-top:8px;padding-top:8px;font-size:12px;line-height:1.9">';
+  h+='<div style="display:flex;justify-content:space-between"><span class="muted">阶段进度</span><span>'+esc(p.name)+' '+dayNo+' / '+p.days+' 天 · '+esc(wtxt)+'</span></div>';
+  h+='<div style="display:flex;justify-content:space-between"><span class="muted">今日主线</span><span style="max-width:60%;text-align:right">'+esc(String(first).slice(0,26))+(ds.length>1?(' 等 '+n+' 张'):'')+'</span></div>';
+  h+='<div style="display:flex;justify-content:space-between"><span class="muted">午休避让</span><span>12:00–14:00 零排题 · 起止提醒'+(arOn?'开':'关')+'</span></div>';
+  h+='<div style="display:flex;justify-content:space-between"><span class="muted">目标拆解</span><span>行测 115 ＋ 申论 95 ＝ 210</span></div>';
+  h+='</div>';
+ }
+ h+='<button class="toggle" data-act="goal-chain-toggle" style="margin-top:6px;font-size:11.5px;color:#7B77B8">'+(open?'收起 ▴':'只看当前这一支 · 展开因果 ▾')+'</button>';
+ h+='</div>';
+ return h;
+}
+/* ===== v319：允许起伏曲线（复盘页，7 日滑动平均 vs 70% 参考线，断档空心点） ===== */
+function paceDayValue(dt){
+ var o=ST.taskDone[dt],done=o&&Object.keys(o).length?1:0;
+ var rev=(ST.dailyReviews||{})[dt];
+ var fl=(ST.focusLog||[]).filter(function(x){return x&&x.date===dt});
+ var focusMin=fl.reduce(function(a,x){return a+Math.round(num(x.sec)/60)},0);
+ var st=drTaskStats(dt);
+ var rate=st.total>0?st.done/st.total:(rev?1:0);
+ var focusN=Math.min(1,focusMin/120);
+ var active=done||fl.length||rev?1:0;
+ return {v:active?0.7*rate+0.3*focusN:null,active:active};
+}
+function paceCurveHTML(){
+ var keys={};
+ Object.keys(ST.taskDone||{}).forEach(function(k){if(ST.taskDone[k]&&Object.keys(ST.taskDone[k]).length)keys[k]=1});
+ Object.keys(ST.dailyReviews||{}).forEach(function(k){keys[k]=1});
+ (ST.focusLog||[]).forEach(function(x){if(x&&x.date)keys[x.date]=1});
+ var days=Object.keys(keys).sort();
+ if(days.length<3)return '<div class="card"><div class="head" style="margin-bottom:6px"><h2>📈 节奏曲线</h2><span class="pill gray">攒数据中</span></div><div class="tiny muted">记录满 3 天后这里会画出趋势。先说好：<b>断一天不算归零</b>，理想线只是参考。</div></div>';
+ var from=days[0],to=days[days.length-1];
+ var seq=[],d0=new Date(from+'T00:00:00'),d1=new Date(to+'T00:00:00');
+ for(var dd=d0;dd<=d1;dd.setDate(dd.getDate()+1)){
+  var ds=dd.toISOString().slice(0,10);
+  seq.push(paceDayValue(ds));
+ }
+ /* 7 日滑动平均（不足 7 天取已有均值），断档日不产生新值但连线不断 */
+ var vals=[],win=[];
+ seq.forEach(function(x,i){
+  if(x.active){win.push(x.v);if(win.length>7)win.shift()}
+  vals.push(win.length?win.reduce(function(a,b){return a+b},0)/win.length:null);
+ });
+ var W=460,H=190,L=40,R=16,T=14,B=34,innerW=W-L-R,innerH=H-T-B;
+ var path='',pts='';
+ var started=false;
+ seq.forEach(function(x,i){
+  if(vals[i]==null)return;
+  var fx=L+innerW*(seq.length<2?0:i/(seq.length-1)),fy=T+innerH*(1-vals[i]);
+  var pt=fx+' '+fy;
+  if(!started){path='M'+pt;started=true}else path+=' L'+pt;
+  pts+=seq[i].active?'<circle cx="'+fx+'" cy="'+fy+'" r="3.5" fill="#2563EB" stroke="#fff" stroke-width="1"/>'
+                     :'<circle cx="'+fx+'" cy="'+fy+'" r="4" fill="#FFF" stroke="#D97706" stroke-width="2"/>';
+ });
+ /* 理想参考线 70% */
+ var y70=T+innerH*0.3;
+ /* 日期刻度：最多 6 个 */
+ var tickN=Math.min(6,seq.length),tickHtml='';
+ for(var i2=0;i2<tickN;i2++){
+  var idx2=Math.round(i2*(seq.length-1)/Math.max(1,tickN-1));
+  var dt2=addDays(from,idx2),d2v=new Date(dt2+'T00:00:00');
+  var x=L+innerW*idx2/Math.max(1,seq.length-1);
+  tickHtml+='<text x="'+x+'" y="'+(H-12)+'" text-anchor="middle" font-size="9.5" fill="#94A3B8">'+(d2v.getMonth()+1)+'/'+d2v.getDate()+'</text>';
+ }
+ var svg='<svg viewBox="0 0 '+W+' '+H+'" width="100%" style="background:#fff;border:1px solid var(--line);border-radius:10px">'
+  +'<line x1="'+L+'" y1="'+T+'" x2="'+L+'" y2="'+(T+innerH)+'" stroke="#CBD5E1"/>'
+  +'<line x1="'+L+'" y1="'+(T+innerH)+'" x2="'+(L+innerW)+'" y2="'+(T+innerH)+'" stroke="#CBD5E1"/>'
+  +'<text x="8" y="'+(T+10)+'" font-size="10" fill="#94A3B8">100%</text>'
+  +'<text x="14" y="'+(T+innerH*0.5+4)+'" font-size="10" fill="#94A3B8">50%</text>'
+  +'<line x1="'+L+'" y1="'+y70+'" x2="'+(L+innerW)+'" y2="'+y70+'" stroke="#94A3B8" stroke-width="1.5" stroke-dasharray="5 4"/>'
+  +'<text x="'+(L+innerW-4)+'" y="'+(y70-5)+'" text-anchor="end" font-size="9.5" fill="#7A6A45">理想参考 70%（仅对照，不判定）</text>'
+  +(started?'<path d="'+path+'" fill="none" stroke="#2563EB" stroke-width="2.2" stroke-linejoin="round"/>':'')
+  +pts+tickHtml+'</svg>';
+ return '<div class="card"><div class="head" style="margin-bottom:6px"><h2>📈 节奏曲线</h2><span class="pill teal">'+days.length+' 天有记录</span></div>'
+  +'<div style="display:flex;gap:14px;font-size:11px;color:var(--muted,#8A8A8A);margin-bottom:6px;flex-wrap:wrap"><span><i style="display:inline-block;width:14px;border-top:2px solid #2563EB;vertical-align:middle;margin-right:4px"></i>真实进度（7 日滑动：完成率0.7+专注0.3）</span><span><i style="display:inline-block;width:8px;height:8px;border:2px solid #D97706;background:#fff;border-radius:50%;vertical-align:middle;margin-right:4px"></i>断档日（顺延，不归零）</span></div>'
+  +svg
+  +'<div class="note teal" style="margin-top:8px">断一天不算归零，理想线只是参考。回到节奏就能继续长，欠下的按窗口顺延。</div></div>';
+}
+
 function guideBarHTML(t){return viewIsToday()?guideBarInner(t):''}
 function wakeCheckGuideHTML(t){
  if(!viewIsToday())return '';
@@ -4332,7 +4437,7 @@ function overdueSheet(){
   if(ar&&ar.length){showSheet('<h2>逾期旧账已归档 · '+ar.length+' 项</h2><div class="note" style="margin-bottom:10px">这些任务没有删除，仍留在原定日期；回看那天可以补打卡。以后新产生的逾期仍会正常提醒。</div><button class="btn wide" data-act="overdue-unarchive">恢复这 '+ar.length+' 项逾期提醒</button>');return}
   toast('没有逾期任务');return
  }
- var h='<h2>逾期未完成 · '+list.length+' 项</h2><div class="note amber" style="margin-bottom:10px">这些任务仍留在原定日期，<b>不会自动推移</b>。你可以在这里逐条改到今天，或回到那天补打卡。打卡记录按原日期保存。</div>';
+ var h='<h2>顺延待办 · '+list.length+' 项</h2><div class="note amber" style="margin-bottom:10px">断一天不算欠账，也不扣分。这些任务仍留在原定日期，你可以在这里逐条改到今天，或回到那天补打卡——补上就是回到节奏，不补就按窗口顺延。</div>';
  var lastDate='';
  list.forEach(function(x){
   if(x.date!==lastDate){lastDate=x.date;h+='<div class="tiny muted" style="margin:10px 0 4px;">原定 '+cnDate(x.date)+'</div>'}
@@ -4600,7 +4705,7 @@ function weekCard(){
   var dt=new Date(x.date+'T00:00:00'),wd=['日','一','二','三','四','五','六'][dt.getDay()];
   h+='<div class="row" style="padding:4px 0"><span class="pill '+(x.today?'teal':'gray')+'" style="width:52px;text-align:center">周'+wd+'</span><span class="grow tiny muted">'+cnDate(x.date)+' · '+x.n+' 项</span><span class="tiny">'+(+x.done.toFixed(1))+'/'+x.n+'</span><span class="tiny" style="width:34px;text-align:right">'+x.pct+'%</span></div>';
  });
- if(pending)h+='<div class="note amber" style="margin-top:8px">有 '+pending+' 项逾期未完成（仍留在原定日期）。<button class="toggle" data-act="overdue-sheet">查看处理</button></div>';
+ if(pending)h+='<div class="note amber" style="margin-top:8px">有 '+pending+' 项顺延待办（原定日期没做完，已按当前窗口往后排，<b>不算欠账</b>）。<button class="toggle" data-act="overdue-sheet">查看处理</button></div>';
  h+='<button class="btn wide" data-act="week-roll" style="margin-top:8px">把本周未完成批量顺延到今天</button></div>';
  return h;
 }
@@ -6406,7 +6511,9 @@ function renderWorkInner(){
  total+=auto.length+reciteTasks.length;auto.forEach(function(x){doneN+=doneScore(t,x.key)});reciteTasks.forEach(function(x){doneN+=doneScore(t,x.key)});
  var pendingN=ST.milestones.reduce(function(a,ms){return a+reciteQueue(ms).need},0);
  var parts={};
- var h='<div class="head"><div><h1>工作台</h1><div class="small muted">'+(d.getMonth()+1)+'月'+d.getDate()+'日 周'+wk+(ro?' · 日期回看':'')+'</div></div><span class="pill teal">连续 '+streak()+' 天</span></div>';
+ var totalDoneDays=Object.keys(ST.taskDone||{}).filter(function(k){var o=ST.taskDone[k];return o&&Object.keys(o).length}).length;
+ var h='<div class="head"><div><h1>工作台</h1><div class="small muted">'+(d.getMonth()+1)+'月'+d.getDate()+'日 周'+wk+(ro?' · 日期回看':'')+'</div></div><span class="pill teal">连续 '+streak()+' 天 · 累计 '+totalDoneDays+' 天</span></div>';
+ h+=goalChainHTML(t);   /* v319：目标因果条（默认收起；回看日期随日期变化） */
  if(!ro)h+=guideBarHTML(t);
  if(pendingN&&!ro)h+='<div class="note" style="margin-bottom:10px">今天还有 <b>'+pendingN+'</b> 项背诵没完成 · <button class="toggle" data-act="go-recite">去背错题和知识点</button></div>';
  if(!ro)h+=rampBannerHTML(t);
@@ -6422,7 +6529,7 @@ function renderWorkInner(){
    var ods={};ovd.forEach(function(x){ods[x.date]=(ods[x.date]||0)+1});
    var odTxt=Object.keys(ods).sort().map(function(d){return cnDate(d)+' '+ods[d]+' 项'}).join('、');
    parts.arrange+='<div class="note amber" style="margin-bottom:8px;display:flex;justify-content:space-between;gap:8px;align-items:center;">'+
-    '<span>有 <b>'+ovd.length+'</b> 项逾期未完成（原定 '+odTxt+'），仍留在原定日期不会自动推移</span>'+
+    '<span>有 <b>'+ovd.length+'</b> 项顺延待办（原定 '+odTxt+'），已按当前窗口往后排，<b>不算欠账</b></span>'+
     '<button class="toggle" data-act="overdue-sheet" style="flex:none;">查看处理</button></div>';
   }
   var rld=rolledTasks();
@@ -7060,6 +7167,7 @@ function renderDailyReview(){
   h+='<div class="row" style="border-top:1px solid var(--line);padding:7px 0"><button class="toggle grow" data-act="daily-pick" data-v="'+x.date+'" style="text-align:left;text-transform:none"><b>'+x.date+'</b> · 起'+(x.wake||'—')+' · 完成'+(rt==null?'—':rt+'%')+' · 行测'+x.xingce.length+'条 · 政治'+(po.correct!=null&&po.total?po.correct+'/'+po.total:'—')+' · 申论'+(slx.score!=null?slx.score:'—')+'</button></div>';
  });
  h+='<div class="tiny muted" style="margin-top:8px">所有复盘都存在 <b>data.dailyReviews</b>，随云同步；我和别的 AI 直接读这段就能灵活排后面计划，不需要重新口述。</div></div>';
+ h+=paceCurveHTML();   /* v319：允许起伏曲线 */
  document.getElementById('page-add').innerHTML=h;
  var pa=document.getElementById('page-add');
  if(pa)['input','change'].forEach(function(ev){
@@ -11206,6 +11314,7 @@ function focusGo(){
  UI.focusDraft=null;   /* 下一次从专注板块进来不继承这条任务的预置 */
  hideSheet();
  focusHUDCreate();
+ liveFocusSync(true);   /* v319：流体云胶囊 */
  UI.focus.tick=setInterval(focusTick,250);focusTick();
  /* v224：不再自动开摄像头——电脑在手机没在时无需两边同时开。改为 HUD 上「📷 监督」按钮由用户自己选。 */
 }
@@ -11311,6 +11420,7 @@ function focusPause(){
 }
 function focusFinish(){
  var f=UI.focus;if(!f)return;
+ liveFocusSync(false);   /* v319：收流体云胶囊 */
  /* v201：专注结束自动关摄像头值守界面 */
  try{if(window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.WatchGuard&&window.Capacitor.Plugins.WatchGuard.closeCameraWatch){window.Capacitor.Plugins.WatchGuard.closeCameraWatch().catch(function(){})}}catch(e){}
  if(!f.paused)f.acc+=Math.floor((Date.now()-f.pausedAt)/1000);
@@ -11519,6 +11629,8 @@ document.addEventListener('click',function(e){
  if(a==='drill-alert-sheet'){drillAlertSheet();return}
  if(a==='drill-import-sheet'){drillImportSheet();return}
  if(a==='drill-import-parse'){drillImportParse();return}
+ if(a==='drill-import-copyfmt'){drCopy(String(DRILLFMT_TEXT||''),'格式话术已复制 · 直接发给 AI');return}
+ if(a==='goal-chain-toggle'){UI.goalChainOpen=!UI.goalChainOpen;renderWork();return}
  if(a==='drill-import-mode'){var md=el.getAttribute('data-date'),mv=el.getAttribute('data-mode');if(UI.drImport&&UI.drImport.modes){UI.drImport.modes[md]=mv;drillImportRender()}return}
  if(a==='drill-import-confirm'){drillImportConfirm();return}
  if(a==='drill-alert-toggle'){
